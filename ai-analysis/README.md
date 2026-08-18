@@ -4,14 +4,14 @@
 
 | 軌道 | 內容 | 狀態 |
 |---|---|---|
-| 1. docs-zh 翻譯 | `docs/concepts/` 全量 105 頁 + Rust authoring 五檔 → 繁中 | 🔧 進行中（[EP](execution-plans/ep-docs-zh-translation.md)） |
+| 1. docs-zh 翻譯 | `docs/concepts/` 全量 105 頁 + Rust authoring 五檔 → 繁中 | 🔧 進行中——**EP 啟動完成（22/110 頁）**，進入滾動模式（[EP](execution-plans/ep-docs-zh-translation.md)） |
 | 2. use-cases 導讀 | 量化公司日常 → call graph + class 清單 | ⬜ 未開工 |
 | 3. rust-study 練習場 | `rust-study/` 獨立 workspace：indicator → strategy → catalog → adapter | ⬜ 未開工 |
 | 4. crates 導覽 | `crates/<crate>/docs/` illustrate 式內部導覽 | ⬜ 未開工 |
 
 ## 連結與錨點慣例（全 corpus 共用）
 
-- **相對前綴按鏡像深度計算**：根層鏡像頁（`docs-zh/concepts/x.md`）連原文用 `../../../docs/...`；子目錄鏡像頁（`docs-zh/concepts/<sub>/x.md`）用 `../../../../docs/...`；連 glossary/README 對應 `../` 或 `../../`
+- **相對前綴按鏡像深度計算**：根層鏡像頁（`docs-zh/concepts/x.md`）連原文用 `../../../docs/...`、連 glossary/README 用 `../../`；子目錄鏡像頁（`docs-zh/concepts/<sub>/x.md`）連原文用 `../../../../docs/...`、連 glossary/README 用 `../../../`
 - **行號僅供參考**：link text 可帶 `path:line` 資訊，但 fork main 持續 rebase on upstream nightly，行號會 rot——錨點以 **path + symbol** 為主（rg/LSP 可搜）
 - **譯文內容中的內部連結一律連原文** `docs/` 路徑（原文恆存在、錨點穩定），中文版從本 README 導航
 - **金句 blockquote**：原文關鍵句以 `>` blockquote 保留原文（afml 風格）
@@ -186,6 +186,15 @@
 4. `python3 ai-analysis/scripts/link_check.py` 本檔連結全綠
 5. 本表更新（✅）
 6. commit（`git add ai-analysis/`）
+
+## drift 使用說明（rebase 後必跑）
+
+`python3 ai-analysis/scripts/link_check.py --drift` 對每個已譯頁，以其檔頭「最後對齊 `<hash>`」跑 `git diff` 檢查對應原文：
+
+- `[OK] N clean / 0 drifted`：全部譯文與原文同步，無事可做
+- `[DRIFT] <頁>`：原文在譯文對齊後被 upstream 改過 → 排程重譯/補譯該頁的變動節，完成後更新檔頭 hash
+- `[MANUAL] <頁>`：對齊 hash 因 rebase 後 gc 變 unreachable → 該頁人工比對原文（導讀+節標題掃一遍），完成後以當下 HEAD 更新檔頭 hash
+- upstream **新增** concepts 頁不會出現在 drift（無對應譯文）→ 每次 rebase 後另跑 `fd -e md . docs/concepts/ | wc -l` 與本表行數對帳
 
 ## 後續滾動順序（S5 後適用）
 
