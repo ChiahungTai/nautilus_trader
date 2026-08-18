@@ -28,7 +28,7 @@
 | accounting | [docs](../docs/concepts/accounting.md) | — | ⬜ |
 | actors | [docs](../docs/concepts/actors.md) | — | ⬜ |
 | adapters | [docs](../docs/concepts/adapters.md) | — | ⬜ |
-| architecture | [docs](../docs/concepts/architecture.md) | — | ⬜ |
+| architecture | [docs](../docs/concepts/architecture.md) | [譯文](docs-zh/concepts/architecture.md) | ✅ |
 | cache | [docs](../docs/concepts/cache.md) | — | ⬜ |
 | configuration | [docs](../docs/concepts/configuration.md) | — | ⬜ |
 | continuous_futures | [docs](../docs/concepts/continuous_futures.md) | — | ⬜ |
@@ -44,7 +44,7 @@
 | networking | [docs](../docs/concepts/networking.md) | — | ⬜ |
 | options | [docs](../docs/concepts/options.md) | — | ⬜ |
 | order_book | [docs](../docs/concepts/order_book.md) | — | ⬜ |
-| overview | [docs](../docs/concepts/overview.md) | — | ⬜ |
+| overview | [docs](../docs/concepts/overview.md) | [譯文](docs-zh/concepts/overview.md) | ✅ |
 | portfolio | [docs](../docs/concepts/portfolio.md) | — | ⬜ |
 | positions | [docs](../docs/concepts/positions.md) | — | ⬜ |
 | reconciliation | [docs](../docs/concepts/reconciliation.md) | — | ⬜ |
@@ -100,7 +100,7 @@
 | order_emulated | [docs](../docs/concepts/events/order_emulated.md) | — | ⬜ |
 | order_expired | [docs](../docs/concepts/events/order_expired.md) | — | ⬜ |
 | order_fill_voided | [docs](../docs/concepts/events/order_fill_voided.md) | — | ⬜ |
-| order_filled | [docs](../docs/concepts/events/order_filled.md) | — | ⬜ |
+| order_filled | [docs](../docs/concepts/events/order_filled.md) | [譯文](docs-zh/concepts/events/order_filled.md) | ✅ |
 | order_initialized | [docs](../docs/concepts/events/order_initialized.md) | — | ⬜ |
 | order_modify_rejected | [docs](../docs/concepts/events/order_modify_rejected.md) | — | ⬜ |
 | order_pending_cancel | [docs](../docs/concepts/events/order_pending_cancel.md) | — | ⬜ |

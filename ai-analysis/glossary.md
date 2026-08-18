@@ -20,12 +20,19 @@
 | actor | NT 元件模型核心詞（`Actor`） |
 | strategy | （`Strategy`） |
 | venue | 交易場所（保持英文——與 `Venue` 型別族群一致；prose 首現可括注「venue（交易場所）」一次） |
-| catalog | 資料目錄（`ParquetDataCatalog` 語境） |
+| catalog | 資料目錄**型別語境**（`ParquetDataCatalog`、`catalog` API 名）保留；prose「資料目錄（data catalog）」為 B 類 |
 | live | 即時執行環境形容詞（live execution / live trading 中的 live 保留；名詞環境見 B「即時交易（live trading）」）|
 | sandbox | 沙箱環境（保留） |
+| demo / paper | 帳戶環境語境（demo account / paper account）保留 |
 | emulated / emulation | 訂單模擬機制（`OrderEmulator` 語境） |
-| reconciliation | 對帳（保留——`Reconciliation` 型別語境高頻） |
-| PyO3 / maturin / cargo / crate / trait | Rust 生態詞 |
+| reconciliation | ——（已改 B 類，見下表） |
+| PyO3 / maturin / cargo / crate / trait / FFI / panic / abort | Rust 生態詞 |
+| kernel | `NautilusKernel` 語境（核心組件名） |
+| runtime | 名詞/形容詞保留（at runtime 副詞語境譯「執行時」） |
+| async / task / future / channel / MPSC / worker / handle / throttler | Rust 併發生態詞 |
+| book / order book deltas | 訂簿語境 |
+| workspace / release build / node runner | Rust/部署生態詞 |
+| quote / trade | tick 資料族（`QuoteTick`/`TradeTick`） |
 
 ## B. 中譯＋每次括注
 
@@ -47,6 +54,55 @@
 | backtesting | 回測（backtesting）——作為過程/方法論時；「跑一個 backtest」名詞語境用 C 類「回測」 |
 | handler | 處理器（handler）（如 `on_bar` handler） |
 | callback | 回呼（callback） |
+| control plane | 控制平面（control plane） |
+| time-in-force | 有效時間（time-in-force） |
+| iceberg | 冰山單（iceberg） |
+| contingency order | 連動委託（contingency order）（OCO/OUO/OTO 家族） |
+| market making | 造市（market making） |
+| liquidity side | 流動性方向（liquidity side） |
+| value type | 值型別（value type）（NT 固定點型別語境：Price/Quantity/Money） |
+| precision mode | 精度模式（precision mode） |
+| data catalog | 資料目錄（data catalog） |
+| reconciliation | 對帳（reconciliation） |
+| quality attribute | 品質屬性（quality attribute） |
+| environment context | 環境情境（environment context） |
+| fail-fast | 快速失敗（fail-fast） |
+| data integrity | 資料完整性（data integrity） |
+| invariant | 不變量（invariant） |
+| messaging pattern | 訊息傳遞模式（messaging pattern） |
+| request/response | 請求/回應（request/response） |
+| point-to-point | 點對點（point-to-point） |
+| graceful shutdown | 優雅關閉（graceful shutdown） |
+| supervisor | 監督器（supervisor） |
+| backing store | 後備儲存（backing store） |
+| event store | 事件儲存（event store） |
+| topic | 主題（topic）（msgbus 語境） |
+| notional | 名目金額（notional） |
+| PnL | 損益（PnL） |
+| exposure | 曝險（exposure） |
+| mark price | 標記價格（mark price） |
+| execution report | 執行回報（execution report） |
+| depth snapshot | 深度快照（depth snapshot） |
+| order flow | 委託流（order flow） |
+| registry | 登錄表（registry） |
+| thread-local | 執行緒區域（thread-local） |
+| undefined behavior | 未定義行為（undefined behavior） |
+| feature flag | 功能旗標（feature flag） |
+| binding | 繫結（binding） |
+| facade | 門面（facade） |
+| allocator | 配置器（allocator） |
+| heap | 堆積（heap） |
+| hot loop | 熱迴圈（hot loop） |
+| resident memory | 常駐記憶體（resident memory） |
+| system boundary | 系統邊界（system boundary） |
+| high-assurance | 高保證（high-assurance） |
+| ownership | 所有權（ownership）（Rust 語境） |
+| property test | 屬性測試（property test） |
+| fuzzer | 模糊測試器（fuzzer） |
+| backtest-live parity | 回測-live 一致性（backtest-live parity） |
+| acknowledgment | 確認（acknowledgment） |
+| assurance-driven engineering | 保證驅動工程（assurance-driven engineering） |
+| portfolio（泛指概念） | 投資組合（portfolio）——指涉 NT 元件 `Portfolio` 時依機械規則保留原文 |
 
 ## C. 自然化中譯（不括注）
 
@@ -66,3 +122,9 @@
 | slippage | 滑價 |
 | latency | 延遲 |
 | throughput | 吞吐量 |
+| deterministic | 確定性 |
+| reinforcement learning | 強化學習 |
+| bar aggregation | bar 聚合（bar 為 A 類 + 聚合自然化，不加括注） |
+| adapter | adapter（生態慣用詞保留原文，同 crate 名族；架構模式名「埠與轉接器（ports and adapters）」為 B 類） |
+| market data | 市場資料 |
+| 關鍵路徑 / 溢位 / 下溢 / 序列化 / 反序列化 / 保證金 / 速率限制 / 有限狀態機 / 經紀商 / 區塊鏈 / 物件儲存 / 編排 | 自然化技術詞 |

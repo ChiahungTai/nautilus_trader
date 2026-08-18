@@ -20,7 +20,13 @@ REPO_ROOT = os.path.dirname(AI_DIR)
 DOCS_ZH = os.path.join(AI_DIR, "docs-zh")
 
 LINK_RE = re.compile(r"\]\(([^)#\s]+?)(?:#[^)]*)?\)")
+FENCE_RE = re.compile(r"```.*?```", re.DOTALL)
+INLINE_CODE_RE = re.compile(r"`[^`\n]*`")
 ALIGNED_RE = re.compile(r"最後對齊\s*`?([0-9a-f]{7,40})")
+
+
+def strip_non_prose(text: str) -> str:
+    return INLINE_CODE_RE.sub("", FENCE_RE.sub("", text))
 
 
 def iter_md_files():
@@ -37,7 +43,7 @@ def check_links() -> int:
     fails = []
     for path in iter_md_files():
         with open(path, encoding="utf-8") as f:
-            text = f.read()
+            text = strip_non_prose(f.read())
         for match in LINK_RE.finditer(text):
             href = match.group(1)
             if href.startswith(("http://", "https://", "mailto:")):

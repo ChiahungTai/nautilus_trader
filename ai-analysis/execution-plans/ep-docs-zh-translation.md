@@ -93,7 +93,7 @@ corpus 的三份地基。依賴：無。與 S2-S5 的整合點：進度表是唯
 1. `ai-analysis/README.md`：
    - 四軌道總進度表（本 EP 只填 docs-zh 軌，其他三軌佔位標 ⬜ 未開工：use-cases / rust-study / crates 導覽）
    - docs-zh 進度表：105 + 5 頁全列（來源清單機械生成：`fd -e md . docs/concepts/` + 五檔 Rust 文檔），欄位：頁 / 原文連結 | 譯文 | 狀態 | 備註
-   - **錨點與連結慣例**（全 corpus 共用，顯式寫出；F-2）：markdown 相對連結一律指向真實路徑，**相對前綴按鏡像深度計算**——根層鏡像頁（`docs-zh/concepts/x.md`、`docs-zh/how_to/x.md`）用 `../../../docs/...`；子目錄鏡像頁（`docs-zh/concepts/<sub>/x.md`）用 `../../../../docs/...`（76 頁屬此類）；glossary/README 對應 `../../` 或 `../../../`。link text 可帶 `path:line` 行號資訊但**行號僅供參考**（rebase 會 rot）；譯文內容中的內部連結一律連原文路徑不連未譯鏡像（SM-7）
+   - **錨點與連結慣例**（全 corpus 共用，顯式寫出；F-2）：markdown 相對連結一律指向真實路徑，**相對前綴按鏡像深度計算**——根層鏡像頁（`docs-zh/concepts/x.md`、`docs-zh/how_to/x.md`）連原文用 `../../../docs/...`、連 glossary/README 用 `../../...`；子目錄鏡像頁（`docs-zh/concepts/<sub>/x.md`）連原文用 `../../../../docs/...`、連 glossary/README 用 `../../../...`（76 頁屬此類）。link text 可帶 `path:line` 行號資訊但**行號僅供參考**（rebase 會 rot）；譯文內容中的內部連結一律連原文路徑不連未譯鏡像（SM-7）
 2. `ai-analysis/glossary.md`：抄 afml 三類制（A/B/C + 機械規則 + longest-match-first）；種子詞彙首批（從 afml glossary 繼承通用交易域詞 + 新增 v2 專有名詞：MessageBus、Cache、Actor、Strategy、ExecutionEngine、DataEngine、Portfolio、Venue、Instrument、Catalog、BacktestEngine/LiveNode 等——A 類為主）
 3. `ai-analysis/scripts/link_check.py`（stdlib only：`re`/`os`/`sys`/`subprocess`）：
    - **check 模式**（預設）：掃 `ai-analysis/**/*.md` 所有 markdown 相對連結，驗證目標檔存在；輸出 `[OK] n links / [FAIL] 清單`
@@ -124,7 +124,7 @@ corpus 的三份地基。依賴：無。與 S2-S5 的整合點：進度表是唯
 # <頁名>（<English Title>）
 
 > 原文：[docs/<相對路徑>.md](../../../docs/<相對路徑>.md) · 最後對齊 `<短hash>`
-> 譯名依據：[glossary](../glossary.md) · [目錄](../README.md)
+> 譯名依據：[glossary](../../glossary.md) · [目錄](../../README.md)
 
 ## 導讀
 （3-5 句：這頁講什麼、在系統/分層（crates/AGENTS.md L0-L7）的位置、對應 crate、與哪些頁互補）
