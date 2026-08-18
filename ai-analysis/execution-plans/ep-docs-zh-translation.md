@@ -11,7 +11,7 @@ baseline: `26bd89c6d5`（2026-08-18，EP 建立當下 `git rev-parse --short HEA
 - **翻譯範圍（三個來源區）**：
   1. `docs/concepts/` **全量 105 頁**（根目錄 29 長文頁 + backtesting/ 9 + data/ 13 + events/ 22 + instruments/ 20 + orders/ 12，含各 index.md）——系統概念的主體
   2. **Rust authoring 六檔**：`concepts/rust.md`（已在 105 內）+ `developer_guide/rust.md` + `how_to/run_rust_backtest.md`、`run_rust_live_trading.md`、`write_rust_actor.md`、`write_rust_strategy.md`——服務 rust-study 軌與 mosaic W1（indicator crate / Rust strategy）的實作前讀物
-  3. **擴充候選五檔（🟡 選譯，S5 時再決定）**：`developer_guide/ffi.md`（PyO3 邊界）、`testing.md`（cargo-nextest 體系）、`adapters.md`（SJ adapter 前哨）、`design_principles.md`、`environment_setup.md`（rust-study 開工環境頁）
+  3. **developer_guide 全量 18 檔（2026-08-19 使用者裁定擴充——「都做」，學習 NT 開發與測試流程）**：ffi、testing、adapters、design_principles、environment_setup（原五候選）+ spec_exec_testing、spec_data_testing、test_datasets、benchmarking、releases、security、docs、shell、coding_standards、markdown_style、python、plugins、index
 - **明確不譯**：root `README.md` 與 `crates/*/README.md`（門面/cargo 樣板）、`MIGRATION_V2.md`（查閱型參考、已有 rename 表）、`docs/integrations/`（各 adapter 零散頁）、tutorials（上游自認 v1 殘留未補強）
 - **產出位置**：`ai-analysis/docs-zh/` **鏡像 `docs/` 相對路徑**（concepts/x.md → docs-zh/concepts/x.md；how_to、developer_guide 同理）
 - **工作流**：完全沿用 afml 翻譯專案已驗證的模式（mlfinlab repo `ai-analysis/afml/`）——品質優先慢慢翻、一頁完成才算數、多 session 由 README 進度表接續

@@ -4,7 +4,7 @@
 
 | 軌道 | 內容 | 狀態 |
 |---|---|---|
-| 1. docs-zh 翻譯 | `docs/concepts/` 全量 105 頁 + Rust authoring 五檔 → 繁中 | 🔧 進行中——**EP 啟動完成（22/110 頁）**，進入滾動模式（[EP](execution-plans/ep-docs-zh-translation.md)） |
+| 1. docs-zh 翻譯 | `docs/concepts/` 全量 105 頁 + Rust authoring 五檔 + **developer_guide 全量 18 檔**（2026-08-19 擴充）→ 繁中 | 🔧 進行中——**EP 啟動完成（22/128 頁）**，進入滾動模式（[EP](execution-plans/ep-docs-zh-translation.md)） |
 | 2. use-cases 導讀 | 量化公司日常 → call graph + class 清單 | ⬜ 未開工 |
 | 3. rust-study 練習場 | `rust-study/` 獨立 workspace：indicator → strategy → catalog → adapter | ⬜ 未開工 |
 | 4. crates 導覽 | `crates/<crate>/docs/` illustrate 式內部導覽 | ⬜ 未開工 |
@@ -166,15 +166,28 @@
 | how_to/write_rust_strategy | [docs](../docs/how_to/write_rust_strategy.md) | [譯文](docs-zh/how_to/write_rust_strategy.md) | ✅ |
 | developer_guide/rust | [docs](../docs/developer_guide/rust.md) | [譯文](docs-zh/developer_guide/rust.md) | ✅ |
 
-### 擴充候選（🟡 未承諾，S5 決定）
+### developer_guide 其餘（18；使用者 2026-08-19 決策全譯——學習 NT 開發與測試流程）
 
-| 頁 | 原文 | 備註 |
-|---|---|---|
-| developer_guide/ffi | [docs](../docs/developer_guide/ffi.md) | PyO3 邊界 |
-| developer_guide/testing | [docs](../docs/developer_guide/testing.md) | cargo-nextest 體系 |
-| developer_guide/adapters | [docs](../docs/developer_guide/adapters.md) | SJ adapter 前哨 |
-| developer_guide/design_principles | [docs](../docs/developer_guide/design_principles.md) | 架構設計原則 |
-| developer_guide/environment_setup | [docs](../docs/developer_guide/environment_setup.md) | rust-study 開工環境 |
+| 頁 | 原文 | 譯文 | 狀態 |
+|---|---|---|---|
+| adapters | [docs](../docs/developer_guide/adapters.md) | [譯文](docs-zh/developer_guide/adapters.md) | ✅ |
+| benchmarking | [docs](../docs/developer_guide/benchmarking.md) | [譯文](docs-zh/developer_guide/benchmarking.md) | ✅ |
+| coding_standards | [docs](../docs/developer_guide/coding_standards.md) | [譯文](docs-zh/developer_guide/coding_standards.md) | ✅ |
+| design_principles | [docs](../docs/developer_guide/design_principles.md) | [譯文](docs-zh/developer_guide/design_principles.md) | ✅ |
+| docs | [docs](../docs/developer_guide/docs.md) | [譯文](docs-zh/developer_guide/docs.md) | ✅ |
+| environment_setup | [docs](../docs/developer_guide/environment_setup.md) | [譯文](docs-zh/developer_guide/environment_setup.md) | ✅ |
+| ffi | [docs](../docs/developer_guide/ffi.md) | [譯文](docs-zh/developer_guide/ffi.md) | ✅ |
+| index | [docs](../docs/developer_guide/index.md) | [譯文](docs-zh/developer_guide/index.md) | ✅ |
+| markdown_style | [docs](../docs/developer_guide/markdown_style.md) | [譯文](docs-zh/developer_guide/markdown_style.md) | ✅ |
+| plugins | [docs](../docs/developer_guide/plugins.md) | [譯文](docs-zh/developer_guide/plugins.md) | ✅ |
+| python | [docs](../docs/developer_guide/python.md) | [譯文](docs-zh/developer_guide/python.md) | ✅ |
+| releases | [docs](../docs/developer_guide/releases.md) | [譯文](docs-zh/developer_guide/releases.md) | ✅ |
+| security | [docs](../docs/developer_guide/security.md) | [譯文](docs-zh/developer_guide/security.md) | ✅ |
+| shell | [docs](../docs/developer_guide/shell.md) | [譯文](docs-zh/developer_guide/shell.md) | ✅ |
+| spec_data_testing | [docs](../docs/developer_guide/spec_data_testing.md) | [譯文](docs-zh/developer_guide/spec_data_testing.md) | ✅ |
+| spec_exec_testing | [docs](../docs/developer_guide/spec_exec_testing.md) | [譯文](docs-zh/developer_guide/spec_exec_testing.md) | ✅ |
+| test_datasets | [docs](../docs/developer_guide/test_datasets.md) | [譯文](docs-zh/developer_guide/test_datasets.md) | ✅ |
+| testing | [docs](../docs/developer_guide/testing.md) | [譯文](docs-zh/developer_guide/testing.md) | ✅ |
 
 狀態：⬜ 未開始 · 🔶 部分完成（附已完成節）· ✅ 完成（全節 + gate + 連結檢查通過）
 

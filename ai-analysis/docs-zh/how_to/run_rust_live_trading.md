@@ -40,7 +40,7 @@ tokio = { version = "1", features = ["full"] }
 ## 建置節點
 
 `LiveNode` 使用 builder 模式（builder pattern）。為你的 venue 加入資料與執行
-client 的工廠、配置日誌，然後建置。
+client 的 factory、配置日誌，然後建置。
 
 ```rust
 use log::LevelFilter;

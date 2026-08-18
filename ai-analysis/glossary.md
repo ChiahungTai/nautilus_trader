@@ -33,6 +33,7 @@
 | guard / hook / wire / stub / spec / builder / client / production / payload / metadata / fence / typestate | 框架與生態詞（`ActorRef` guard、Strategy hook、wire enums、`.pyi` stub、bon builder、adapter client 等） |
 | market-by-order / market-by-price | 資料模態術語（L3/L2） |
 | maker / taker / BBO / tearsheet | 微結構與報表生態詞 |
+| factory / mock / nonce / dry-run / happy path / harness / fuzz target / codec / feed / pipeline / slug / doctest / profile / governor / unwind | 測試與協定生態詞（factory 依 `concepts/rust.md` 先例保留，全 corpus 統一不用「工廠」） |
 | book / order book deltas | 訂簿語境 |
 | workspace / release build / node runner | Rust/部署生態詞 |
 | quote / trade | tick 資料族（`QuoteTick`/`TradeTick`） |
@@ -139,6 +140,38 @@
 | funding / funding rate | 資金費用（funding）／資金費率（funding rate） |
 | top of book | 最佳報價層（top of book） |
 | price increment | 價格最小變動單位（price increment）（prose 語境） |
+| conformance | 符合規範（conformance） |
+| symbol | 代號（symbol）（venue symbol 語境，非「符號」） |
+| mass status / mass cancel | 大量狀態（mass status）／大量取消（mass cancel） |
+| fuzzing / differential fuzzing | 模糊測試（fuzzing）／差分模糊測試（differential fuzzing） |
+| hot path | 熱路徑（hot path） |
+| tombstone | 墓碑（tombstone） |
+| fail closed | 失敗封閉（fail closed） |
+| cancel-replace | 取消重送（cancel-replace） |
+| epoch | 世代（epoch）（連線世代語境，僅首現括注） |
+| stop order | 停損單（stop order） |
+| take-profit / stop-loss | 停利（take-profit）／停損（stop-loss） |
+| open order | 未成交委託（open order） |
+| limit order | 限價委託（limit order） |
+| smoke test / smoke run | 煙霧測試（smoke test） |
+| aggressive / passive price | 主動價（aggressive）／被動價（passive） |
+| memory leak | 記憶體洩漏（memory leak） |
+| wall-clock | 掛鐘（wall-clock） |
+| typed publish | 型別化發布（typed publish） |
+| teardown | 清理（teardown） |
+| gate | 閘門（gate） |
+| ambient non-determinism | 環境性非確定性（ambient non-determinism） |
+| entitlement | 權限（entitlement） |
+| double free | 雙重釋放（double free） |
+| sentinel | 哨兵值（sentinel） |
+| opaque pointer | 不透明指標（opaque pointer） |
+| exactly-once | 恰好一次（exactly-once） |
+| dereference | 提領（dereference） |
+| target triple | 目標三元組（target triple） |
+| message immutability | 訊息不可變性（message immutability） |
+| dead-letter | 死信（dead-letter） |
+| flamegraph | 火焰圖（flamegraph） |
+| fingerprint | 指紋（fingerprint） |
 
 ## C. 自然化中譯（不括注）
 
@@ -173,3 +206,7 @@
 | queue（撮合語境） | 佇列 |
 | latency model / margin model / simulated exchange | 延遲模型／保證金模型／模擬交易所（`LatencyModel` 等型別依機械規則保留） |
 | intrabar / settle / settlement / exit-only / flatten | bar 內／結算／只出不進／出清 |
+| 插件 / 回歸 / 效能基準 / 校驗和 / 列群組 / 再散布 / 供應商 / 儲存桶 / 效能剖析 / 觸發價 / 冪等 / 選擇權 | plug-in／regression／benchmark／checksum／row group／redistribution／vendor／bucket／profiling／trigger price／idempotent／options |
+| 標準基準測試 / 共享基線 / 能力矩陣 / 啟動程序 / 回報（泛指 report） | canonical benchmark／shared baseline／capability matrix／bootstrap／report |
+
+**拼法註記**：原文 `in-flight`／`acknowledgement`（英式）與本表 `inflight`／`acknowledgment` 為同一詞，譯文括注跟隨原文拼法。
