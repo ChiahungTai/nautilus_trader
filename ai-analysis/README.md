@@ -195,7 +195,7 @@
 
 1. 全節翻譯（對照原文無略節；`:::` directive 語法完整）
 2. 譯註涵蓋該頁 v1 殘留（若有：rg 該頁 `nautilus_trader\.(model|common)\.` 深 import）
-3. glossary 一致性：B 類詞每次出現皆全形括注；無未登錄譯名
+3. glossary 一致性：`python3 ai-analysis/scripts/term_gate.py`（179 strict B 詞對 longest-match 檢查；碰撞詞為 advisory，見 glossary 決策原則 5）
 4. `python3 ai-analysis/scripts/link_check.py` 本檔連結全綠
 5. 本表更新（✅）
 6. commit（`git add ai-analysis/`）
