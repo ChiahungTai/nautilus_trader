@@ -29,7 +29,8 @@
 | PyO3 / maturin / cargo / crate / trait / FFI / panic / abort | Rust 生態詞 |
 | kernel | `NautilusKernel` 語境（核心組件名） |
 | runtime | 名詞/形容詞保留（at runtime 副詞語境譯「執行時」） |
-| async / task / future / channel / MPSC / worker / handle / throttler | Rust 併發生態詞 |
+| async / task / future / channel / MPSC / worker / handle / throttler | Rust 併發生態詞（技術名語境保留，如 async runtime、`async fn`；**一般形容詞語境自然化「非同步」**，如非同步網路、非同步 I/O——同 runtime 條目的語境先例） |
+| guard / hook / wire / stub / spec / builder / client / production / payload / metadata / fence / typestate | 框架與生態詞（`ActorRef` guard、Strategy hook、wire enums、`.pyi` stub、bon builder、adapter client 等） |
 | book / order book deltas | 訂簿語境 |
 | workspace / release build / node runner | Rust/部署生態詞 |
 | quote / trade | tick 資料族（`QuoteTick`/`TradeTick`） |
@@ -103,6 +104,22 @@
 | acknowledgment | 確認（acknowledgment） |
 | assurance-driven engineering | 保證驅動工程（assurance-driven engineering） |
 | portfolio（泛指概念） | 投資組合（portfolio）——指涉 NT 元件 `Portfolio` 時依機械規則保留原文 |
+| macro | 巨集（macro） |
+| matching engine | 撮合引擎（matching engine） |
+| market order | 市價委託（market order） |
+| live trading | 即時交易（live trading）——名詞語境；形容詞 live 依 A 表保留 |
+| bid-ask spread | 買賣價差（bid-ask spread） |
+| client order ID | 客戶端委託 ID（client order ID） |
+| chunk | 分塊（chunk）／分塊大小（chunk size） |
+| builder pattern | builder 模式（builder pattern） |
+| requote | 重新報價（requote） |
+| design by contract | 合約式設計（design by contract） |
+| soundness | 健全性（soundness）（Rust 語境） |
+| provenance | 溯源（provenance）（指標語境） |
+| seam | 接縫（seam） |
+| fixture | 夾具（fixture）（測試語境） |
+| hash-flooding | 雜湊洪水（hash-flooding） |
+| discriminant | 判別值（discriminant）（Rust enum 語境） |
 
 ## C. 自然化中譯（不括注）
 
@@ -128,3 +145,8 @@
 | adapter | adapter（生態慣用詞保留原文，同 crate 名族；架構模式名「埠與轉接器（ports and adapters）」為 B 類） |
 | market data | 市場資料 |
 | 關鍵路徑 / 溢位 / 下溢 / 序列化 / 反序列化 / 保證金 / 速率限制 / 有限狀態機 / 經紀商 / 區塊鏈 / 物件儲存 / 編排 | 自然化技術詞 |
+| borrow | 借用（Rust 術語） |
+| wiring | 接線（runtime wiring 語境） |
+| constructor | 建構子 |
+| state recovery | 狀態恢復 |
+| documentation | 文件（「文檔集」為本 corpus 自稱慣例，不變） |

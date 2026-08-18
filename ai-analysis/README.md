@@ -49,7 +49,7 @@
 | positions | [docs](../docs/concepts/positions.md) | — | ⬜ |
 | reconciliation | [docs](../docs/concepts/reconciliation.md) | — | ⬜ |
 | reports | [docs](../docs/concepts/reports.md) | — | ⬜ |
-| rust | [docs](../docs/concepts/rust.md) | — | ⬜ |
+| rust | [docs](../docs/concepts/rust.md) | [譯文](docs-zh/concepts/rust.md) | ✅ |
 | strategies | [docs](../docs/concepts/strategies.md) | — | ⬜ |
 | synthetics | [docs](../docs/concepts/synthetics.md) | — | ⬜ |
 | value_types | [docs](../docs/concepts/value_types.md) | — | ⬜ |
@@ -160,11 +160,11 @@
 
 | 頁 | 原文 | 譯文 | 狀態 |
 |---|---|---|---|
-| how_to/run_rust_backtest | [docs](../docs/how_to/run_rust_backtest.md) | — | ⬜ |
-| how_to/run_rust_live_trading | [docs](../docs/how_to/run_rust_live_trading.md) | — | ⬜ |
-| how_to/write_rust_actor | [docs](../docs/how_to/write_rust_actor.md) | — | ⬜ |
-| how_to/write_rust_strategy | [docs](../docs/how_to/write_rust_strategy.md) | — | ⬜ |
-| developer_guide/rust | [docs](../docs/developer_guide/rust.md) | — | ⬜ |
+| how_to/run_rust_backtest | [docs](../docs/how_to/run_rust_backtest.md) | [譯文](docs-zh/how_to/run_rust_backtest.md) | ✅ |
+| how_to/run_rust_live_trading | [docs](../docs/how_to/run_rust_live_trading.md) | [譯文](docs-zh/how_to/run_rust_live_trading.md) | ✅ |
+| how_to/write_rust_actor | [docs](../docs/how_to/write_rust_actor.md) | [譯文](docs-zh/how_to/write_rust_actor.md) | ✅ |
+| how_to/write_rust_strategy | [docs](../docs/how_to/write_rust_strategy.md) | [譯文](docs-zh/how_to/write_rust_strategy.md) | ✅ |
+| developer_guide/rust | [docs](../docs/developer_guide/rust.md) | [譯文](docs-zh/developer_guide/rust.md) | ✅ |
 
 ### 擴充候選（🟡 未承諾，S5 決定）
 
