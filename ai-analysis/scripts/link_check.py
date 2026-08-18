@@ -48,10 +48,10 @@ def check_links() -> int:
             href = match.group(1)
             if href.startswith(("http://", "https://", "mailto:")):
                 continue
+            if href.startswith("#"):
+                continue
             if "<" in href or ">" in href:
                 continue  # 模板 placeholder（如 <相對路徑>），非真連結
-            if not href.startswith((".", "/")):
-                continue
             target = (
                 os.path.normpath(os.path.join(REPO_ROOT, href.lstrip("/")))
                 if href.startswith("/")
