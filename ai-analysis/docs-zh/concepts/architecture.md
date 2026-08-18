@@ -29,7 +29,7 @@ NautilusTrader 使用以下架構技術與設計模式：
 - [訊息傳遞模式（messaging pattern）](https://en.wikipedia.org/wiki/Messaging_pattern)：發布/訂閱（publish/subscribe）、
   請求/回應（request/response）與點對點（point-to-point）
 - [埠與轉接器（ports and adapters）](https://en.wikipedia.org/wiki/Hexagonal_architecture_(software))
-- [崩潰即恢復設計（crash-only design）](#crash-only-design)
+- [崩潰即恢復設計（crash-only design）](../../../docs/concepts/architecture.md#crash-only-design)
 
 這些技術有助於達成特定的架構品質屬性（quality attributes）。
 
@@ -85,7 +85,7 @@ NautilusTrader 在處理無法復原的故障時借鑑[崩潰即恢復設計（c
 繼續正常清理可能不安全。
 :::
 
-此設計與[快速失敗（fail-fast）政策](#data-integrity-and-fail-fast-policy)互補：由無法復原的
+此設計與[快速失敗（fail-fast）政策](../../../docs/concepts/architecture.md#data-integrity-and-fail-fast-policy)互補：由無法復原的
 不變量（invariant）違規引發的 panic，會立即終止以本 repository release profile 建置的行程。
 
 **參考資料：**
@@ -164,7 +164,7 @@ let total_ns = timestamp1.checked_add(timestamp2.as_u64()); // Returns None on o
 
 ## 系統架構
 
-NautilusTrader 既提供組合交易系統的框架，也為多種[環境情境（environment contexts）](#environment-contexts)
+NautilusTrader 既提供組合交易系統的框架，也為多種[環境情境（environment contexts）](../../../docs/concepts/architecture.md#environment-contexts)
 提供預設實作。
 
 ```mermaid
@@ -607,7 +607,7 @@ Rust 實作之上提供 Python 門面（facade）與支援工具。
 - `network` 與 `cryptography`：網路客戶端、傳輸支援、簽章與密碼學供應器。
 - `infrastructure`、`persistence` 與 `event_store`：資料庫後備儲存（backing）、資料 catalog、
   物件儲存與事件儲存（event store）整合。
-- `system`：由回測、sandbox 與 live [環境情境（environment contexts）](#environment-contexts)
+- `system`：由回測、sandbox 與 live [環境情境（environment contexts）](../../../docs/concepts/architecture.md#environment-contexts)
   共用的 kernel。
 - `backtest` 與 `live`：依環境而異的引擎與節點。
 - `adapters/*`：venue、經紀商、資料、區塊鏈與 sandbox 整合。

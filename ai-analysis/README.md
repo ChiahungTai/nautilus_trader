@@ -26,21 +26,21 @@
 | 頁 | 原文 | 譯文 | 狀態 |
 |---|---|---|---|
 | accounting | [docs](../docs/concepts/accounting.md) | — | ⬜ |
-| actors | [docs](../docs/concepts/actors.md) | — | ⬜ |
+| actors | [docs](../docs/concepts/actors.md) | [譯文](docs-zh/concepts/actors.md) | ✅ |
 | adapters | [docs](../docs/concepts/adapters.md) | — | ⬜ |
 | architecture | [docs](../docs/concepts/architecture.md) | [譯文](docs-zh/concepts/architecture.md) | ✅ |
-| cache | [docs](../docs/concepts/cache.md) | — | ⬜ |
+| cache | [docs](../docs/concepts/cache.md) | [譯文](docs-zh/concepts/cache.md) | ✅ |
 | configuration | [docs](../docs/concepts/configuration.md) | — | ⬜ |
 | continuous_futures | [docs](../docs/concepts/continuous_futures.md) | — | ⬜ |
 | custom_data | [docs](../docs/concepts/custom_data.md) | — | ⬜ |
 | dst | [docs](../docs/concepts/dst.md) | — | ⬜ |
 | event_sourcing | [docs](../docs/concepts/event_sourcing.md) | — | ⬜ |
-| execution | [docs](../docs/concepts/execution.md) | — | ⬜ |
+| execution | [docs](../docs/concepts/execution.md) | [譯文](docs-zh/concepts/execution.md) | ✅ |
 | greeks | [docs](../docs/concepts/greeks.md) | — | ⬜ |
 | index | [docs](../docs/concepts/index.md) | — | ⬜ |
 | live | [docs](../docs/concepts/live.md) | — | ⬜ |
 | logging | [docs](../docs/concepts/logging.md) | — | ⬜ |
-| message_bus | [docs](../docs/concepts/message_bus.md) | — | ⬜ |
+| message_bus | [docs](../docs/concepts/message_bus.md) | [譯文](docs-zh/concepts/message_bus.md) | ✅ |
 | networking | [docs](../docs/concepts/networking.md) | — | ⬜ |
 | options | [docs](../docs/concepts/options.md) | — | ⬜ |
 | order_book | [docs](../docs/concepts/order_book.md) | — | ⬜ |
@@ -59,15 +59,15 @@
 
 | 頁 | 原文 | 譯文 | 狀態 |
 |---|---|---|---|
-| accounts-and-margin | [docs](../docs/concepts/backtesting/accounts-and-margin.md) | — | ⬜ |
-| apis-and-runs | [docs](../docs/concepts/backtesting/apis-and-runs.md) | — | ⬜ |
-| bar-execution | [docs](../docs/concepts/backtesting/bar-execution.md) | — | ⬜ |
-| data-and-venues | [docs](../docs/concepts/backtesting/data-and-venues.md) | — | ⬜ |
-| execution-flow | [docs](../docs/concepts/backtesting/execution-flow.md) | — | ⬜ |
-| fill-models | [docs](../docs/concepts/backtesting/fill-models.md) | — | ⬜ |
-| fill-prices-and-matching | [docs](../docs/concepts/backtesting/fill-prices-and-matching.md) | — | ⬜ |
-| index | [docs](../docs/concepts/backtesting/index.md) | — | ⬜ |
-| trade-execution | [docs](../docs/concepts/backtesting/trade-execution.md) | — | ⬜ |
+| accounts-and-margin | [docs](../docs/concepts/backtesting/accounts-and-margin.md) | [譯文](docs-zh/concepts/backtesting/accounts-and-margin.md) | ✅ |
+| apis-and-runs | [docs](../docs/concepts/backtesting/apis-and-runs.md) | [譯文](docs-zh/concepts/backtesting/apis-and-runs.md) | ✅ |
+| bar-execution | [docs](../docs/concepts/backtesting/bar-execution.md) | [譯文](docs-zh/concepts/backtesting/bar-execution.md) | ✅ |
+| data-and-venues | [docs](../docs/concepts/backtesting/data-and-venues.md) | [譯文](docs-zh/concepts/backtesting/data-and-venues.md) | ✅ |
+| execution-flow | [docs](../docs/concepts/backtesting/execution-flow.md) | [譯文](docs-zh/concepts/backtesting/execution-flow.md) | ✅ |
+| fill-models | [docs](../docs/concepts/backtesting/fill-models.md) | [譯文](docs-zh/concepts/backtesting/fill-models.md) | ✅ |
+| fill-prices-and-matching | [docs](../docs/concepts/backtesting/fill-prices-and-matching.md) | [譯文](docs-zh/concepts/backtesting/fill-prices-and-matching.md) | ✅ |
+| index | [docs](../docs/concepts/backtesting/index.md) | [譯文](docs-zh/concepts/backtesting/index.md) | ✅ |
+| trade-execution | [docs](../docs/concepts/backtesting/trade-execution.md) | [譯文](docs-zh/concepts/backtesting/trade-execution.md) | ✅ |
 
 ### concepts/data（13）
 

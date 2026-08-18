@@ -1,0 +1,215 @@
+# 成交價與撮合（Fill Prices and Matching）
+
+> 原文：[docs/concepts/backtesting/fill-prices-and-matching.md](../../../../docs/concepts/backtesting/fill-prices-and-matching.md) · 最後對齊 `77ca77bd8d`
+> 譯名依據：[glossary](../../../glossary.md) · [目錄](../../../README.md)
+
+## 導讀
+
+本頁是撮合行為的總規則頁：歷史 order book 與 trade 資料不可變（模擬成交（fill）不回寫歷史 book），因此「同一份顯示流動性能否成交多張模擬委託（order）」需要顯式假設——`liquidity_consumption` 與成交模型（fill model）的 `random_seed` 是兩個控制。依序：L2/L3 與 L1 的成交價規則表、bar 觸發的市價委託（market order）成交（fill）（跳空 vs. 區間內）、價格保護、order book 不可變性與消耗追蹤、精度要求。與 trade-execution／bar-execution／fill-models 三頁互為交叉引用。
+
+## 正文
+
+回測撮合引擎（matching engine）將錄製的 order book 與 trade 資料視為不可變。模擬的成交（fill）不會
+編輯歷史 book。這保留了重放的市場，同時要求對「同一份顯示流動性能否成交多於一張模擬委託
+（order）」做出顯式假設。
+
+> The backtest matching engine treats recorded order book and trade data as immutable. Simulated fills
+> do not edit the historical book.
+
+引擎為這些假設提供兩個控制：
+
+- `liquidity_consumption=True` 追蹤每個價位層級被消耗的顯示量（displayed size）。
+- 為成交模型（fill model）固定 `random_seed`，可讓該模型的機率決策可重複。它不配置該模型以外的
+  隨機性或執行順序。
+
+## 成交價決定
+
+成交價取決於委託（order）型別、流動性方向（liquidity side）、book 型別，以及觸發該次撮合的市場
+狀態。
+
+### L2 與 L3 book
+
+有深度資料時，市價型委託（order）會走過交叉的 book 層級。限價型委託（order）在作為 taker 時收到
+交叉的 book 價格，在作為 maker 時使用其限價。
+
+| 委託（order）型別 | 成交行為 |
+| ---------------------- | ----------------------------------------------------------------- |
+| `MARKET` | 作為 taker 走過交叉的 book 層級。 |
+| `MARKET_TO_LIMIT` | 走過 book，之後以首次成交價讓剩餘數量掛著。 |
+| `LIMIT` | 作為 taker 用交叉層級，或作為 maker 用限價。 |
+| `STOP_MARKET` | 觸發後走過交叉層級。 |
+| `STOP_LIMIT` | 觸發後使用限價型規則。 |
+| `MARKET_IF_TOUCHED` | 觸發後走過交叉層級。 |
+| `LIMIT_IF_TOUCHED` | 觸發後使用限價型規則。 |
+| `TRAILING_STOP_MARKET` | 激活並觸發後走過交叉層級。 |
+| `TRAILING_STOP_LIMIT` | 激活並觸發後使用限價型規則。 |
+
+當可用的交叉量小於剩餘數量時，深度委託（order）可以部分成交（fill）。
+
+### L1 book
+
+在 L1 book 下，錄製的市場只暴露最佳 bid 與 ask：
+
+| 委託（order）類別 | 成交行為 |
+| ------ | ------ |
+| `MARKET`、`MARKET_IF_TOUCHED`、`STOP_MARKET` 與 `TRAILING_STOP_MARKET` | 使用市場價或觸發價規則，之後將任何殘量以差一 tick 的較差價格成交。 |
+| `MARKET_TO_LIMIT` | 使用最佳對側報價，之後以首次成交價讓剩餘數量掛著。 |
+| 限價型 taker | 使用最佳交叉報價，以限價為界。 |
+| 限價型 maker | 被 trade 或市場移動撮合時，使用限價。 |
+
+在符合資格的市價型委託（order）耗盡 L1 顯示量之後，差一 tick 的殘餘成交（residual fill）規則便
+適用。若該殘餘成交（residual fill）會越過配置的邊界，價格保護可阻止它。這條確定性的殘餘規則，與
+成交模型（fill model）的機率性滑價是分開的。
+
+Trade 驅動的撮合還有一條額外規則。若一筆 trade 在 book 未含的價格上提供了成交證據，引擎會以委託
+（order）的限價成交（fill），並以該 trade 的量作為數量上限。見
+[基於 trade 的執行](../../../../docs/concepts/backtesting/trade-execution.md#trade-driven-matching)。
+
+成交模型（fill model）可以改變價格，或提供合成的深度 book。見
+[成交模型（fill model）](../../../../docs/concepts/backtesting/fill-models.md)。
+
+### 以 bar 觸發的市價委託（market order）成交（fill）
+
+bar 執行會為 `STOP_MARKET`、`MARKET_IF_TOUCHED` 與 `TRAILING_STOP_MARKET` 委託（order），區分跳空
+與 bar 內（intrabar）移動。
+
+若 bar 開在觸發價之外，委託（order）以模擬的市場價格成交（fill）。例如，觸發價 100 的 SELL stop，
+可在下一根 bar 開在 90 時以 90 成交（fill）。
+
+若 bar 開盤時尚未越過觸發價，而稍後的高、低或收盤穿越了它，引擎會使用觸發價。例如：
+
+1. 一張 SELL stop 的觸發價為 100。
+1. bar 開在 102。
+1. 低點來到 98。
+1. 委託（order）以 100 成交（fill）。
+
+此規則假設價格連續地穿越觸發價。當策略需要更精確的跳空與路徑行為時，請改用 quote、trade 或
+order book 資料。
+
+## 價格保護
+
+價格保護限制 `MARKET` 與 `STOP_MARKET` 委託（order）可以把 book 走多遠。以金融商品（instrument）
+價格最小變動單位（price increment）的點數來配置偏移：
+
+```python
+from nautilus_trader.config import BacktestVenueConfig
+from nautilus_trader.model import AccountType
+from nautilus_trader.model import BookType
+from nautilus_trader.model import OmsType
+
+venue = BacktestVenueConfig(
+    name="SIM",
+    oms_type=OmsType.NETTING,
+    account_type=AccountType.MARGIN,
+    book_type=BookType.L2_MBP,
+    starting_balances=["100_000 USDT"],
+    price_protection_points=100,
+)
+```
+
+引擎在成交（fill）時計算邊界：
+
+- BUY：`ask + (points * price_increment)`
+- SELL：`bid - (points * price_increment)`
+
+對價格最小變動單位（price increment）為 0.01 的金融商品（instrument），100 點允許一張 BUY 最多在
+當前 ask 之上 1.00 成交（fill）。邊界之外的層級會被排除，因此委託（order）可能維持部分成交
+（fill）。
+
+市價委託（market order）在被處理時取得其邊界。Stop-market 委託（order）則在觸發時取得邊界，使用
+當時的 bid 或 ask。設 `price_protection_points=0` 可停用保護。
+
+## Order book 不可變性
+
+模擬的成交（fill）永不遞減歷史 book。預設情況下，每次撮合迭代都可以使用完整的錄製量：
+
+```python
+from nautilus_trader.config import BacktestVenueConfig
+from nautilus_trader.model import AccountType
+from nautilus_trader.model import BookType
+from nautilus_trader.model import OmsType
+
+venue = BacktestVenueConfig(
+    name="SIM",
+    oms_type=OmsType.NETTING,
+    account_type=AccountType.CASH,
+    book_type=BookType.L1_MBP,
+    starting_balances=["100_000 USD"],
+    liquidity_consumption=True,
+)
+```
+
+在 `liquidity_consumption=True` 下，引擎為每個價位層級記錄原始量與已消耗量。可用量為
+`original_size - consumed`。該層級新鮮的 book 更新，會把記錄重置為新的顯示量（displayed size）。
+
+### L1 被動方（passive）成交（fill）
+
+當 L1 市場穿越一張被動限價單時：
+
+| `liquidity_consumption` | 剩餘數量的行為 |
+| ----------------------- | --------------------------------------------------------------------- |
+| `False` | 以限價成交完整剩餘數量的委託（order）。 |
+| `True` | 只成交未消耗的顯示量（displayed size），其餘保持未成交。 |
+
+例如：
+
+1. Ask 為 100.10、50 個單位。
+1. 一張 1,000 單位的 BUY LIMIT 掛在 100.05。
+1. 下一個 ask 為 100.00、30 個單位。
+1. 啟用消耗時，成交 30 個單位，970 個單位保持未成交。
+1. 之後的更新可以提供更多新鮮的量。
+
+### Trade 消耗
+
+一筆 trade 可以在當前 book 未含的價格上，提供可執行的量。啟用消耗時，trade 驅動的成交（fill）會
+共享該量，而不是讓每張委託（order）都消耗完整的 trade。
+
+對 L2 與 L3 book，觸發用的 trade 可能已經消耗了顯示深度。引擎會在被觸發的委託（order）使用剩餘
+層級之前，先扣除該部分量。當較新的 book 更新已經反映該 trade 時，引擎會跳過這項調整。
+
+成交模型（fill model）回傳的合成 book，不使用逐層消耗追蹤。模型必須自行表達其流動性假設。
+
+### 限制
+
+> Consumption tracking estimates available size, not order priority.
+
+消耗追蹤估計的是可用量，而不是委託（order）的優先序。要追蹤顯示佇列，請搭配 book 與 trade 資料
+設定 `queue_position=True`，或使用 `prob_fill_on_limit` 做機率近似。
+
+Trade 驅動的成交（fill）也是機會式的：一筆成交證明流動性曾經短暫存在，不代表它在該錄製 trade
+之後仍然可用。
+
+## 精度要求
+
+價格與數量必須使用金融商品（instrument）所配置的 `price_precision` 與 `size_precision`。不匹配的
+後果，取決於它從哪個位置進入撮合引擎（matching engine）：
+
+| 輸入 | 被驗證欄位 | 不匹配的後果 |
+| ------ | ------ | ------ |
+| `QuoteTick` | bid 與 ask 的價格及數量 | 記錄警告並跳過該 tick。 |
+| `TradeTick` | 價格與數量 | 記錄警告並跳過該 tick。 |
+| 可執行 `Bar` | 開、高、低、收與成交量 | 記錄警告並跳過該 bar。 |
+| 新委託（order） | 數量、顯示數量、價格與觸發價 | 拒絕該委託（order）。 |
+| 委託（order）更新 | 數量、價格與觸發價 | 拒絕該修改。 |
+| 產生的成交（fill） | 成交價與數量 | 相容時正規化；否則記錄警告並跳過該成交（fill）。 |
+
+連續 20 次市場資料精度不匹配後，引擎會記錄一則錯誤。在 `shutdown_on_error=True` 下，該錯誤可請求
+一次正常的回測關閉。一筆有效的 quote、trade 或可執行 bar，會重置連續不匹配的計數。
+
+`Bar.volume` 必須使用金融商品（instrument）的數量單位與 size 精度。建立 bar 之前，請先轉換資料
+供應商特定的 quote-volume 欄位。
+
+使用金融商品（instrument）的工廠方法來建構相容的值：
+
+```python
+price = instrument.make_price(raw_price)
+quantity = instrument.make_qty(raw_quantity)
+```
+
+同時也請確認金融商品（instrument）定義與資料來源相符，且自訂載入器保留了來源精度。
+
+## 譯註
+
+- 「跳空 vs. 區間內」規則假設價格連續穿越觸發價——跳空以模擬市價成交、區間內以觸發價成交；需要更真實的路徑行為時改用 tick 級資料。
+- 精度表「警告並跳過」的累積後果：連續 20 次 → 錯誤記錄 → 搭配 `shutdown_on_error=True` 可觸發正常關閉；有效的 quote／trade／bar 會重置計數（不會無限累積）。
+- `liquidity_consumption` 與 `queue_position` 是兩個正交控制：前者估可用量、後者模擬顯示佇列的優先序，`prob_fill_on_limit` 則是機率近似——三者的取捨見 trade-execution 與 fill-models 兩頁。

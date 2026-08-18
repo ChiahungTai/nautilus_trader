@@ -31,6 +31,8 @@
 | runtime | 名詞/形容詞保留（at runtime 副詞語境譯「執行時」） |
 | async / task / future / channel / MPSC / worker / handle / throttler | Rust 併發生態詞（技術名語境保留，如 async runtime、`async fn`；**一般形容詞語境自然化「非同步」**，如非同步網路、非同步 I/O——同 runtime 條目的語境先例） |
 | guard / hook / wire / stub / spec / builder / client / production / payload / metadata / fence / typestate | 框架與生態詞（`ActorRef` guard、Strategy hook、wire enums、`.pyi` stub、bon builder、adapter client 等） |
+| market-by-order / market-by-price | 資料模態術語（L3/L2） |
+| maker / taker / BBO / tearsheet | 微結構與報表生態詞 |
 | book / order book deltas | 訂簿語境 |
 | workspace / release build / node runner | Rust/部署生態詞 |
 | quote / trade | tick 資料族（`QuoteTick`/`TradeTick`） |
@@ -120,6 +122,23 @@
 | fixture | 夾具（fixture）（測試語境） |
 | hash-flooding | 雜湊洪水（hash-flooding） |
 | discriminant | 判別值（discriminant）（Rust enum 語境） |
+| egress / ingress | 出口（egress）／入口（ingress） |
+| purge | 清除（purge）（cache API 家族語境） |
+| envelope | 信封（envelope）（msgbus 自訂資料 JSON 外殼） |
+| autotrim | 自動修剪（autotrim）（Redis 串流） |
+| correlation ID | 關聯 ID（correlation ID） |
+| fill model | 成交模型（fill model） |
+| aggressor / aggressor side | 主動方（aggressor）／主動方（aggressor side） |
+| passive side | 被動方（passive） |
+| resting order | 掛單（resting order） |
+| queue position | 佇列位置（queue position） |
+| displayed size | 顯示量（displayed size） |
+| inflight | 在途（inflight） |
+| look-ahead | 前視（look-ahead） |
+| golden output | 黃金輸出（golden output） |
+| funding / funding rate | 資金費用（funding）／資金費率（funding rate） |
+| top of book | 最佳報價層（top of book） |
+| price increment | 價格最小變動單位（price increment）（prose 語境） |
 
 ## C. 自然化中譯（不括注）
 
@@ -150,3 +169,7 @@
 | constructor | 建構子 |
 | state recovery | 狀態恢復 |
 | documentation | 文件（「文檔集」為本 corpus 自稱慣例，不變） |
+| signal / custom data / replay / back-pressure / lookback window / bounded | 訊號／自訂資料／重放／背壓／回看窗口／有界 |
+| queue（撮合語境） | 佇列 |
+| latency model / margin model / simulated exchange | 延遲模型／保證金模型／模擬交易所（`LatencyModel` 等型別依機械規則保留） |
+| intrabar / settle / settlement / exit-only / flatten | bar 內／結算／只出不進／出清 |
