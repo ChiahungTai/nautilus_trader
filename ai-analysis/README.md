@@ -1,0 +1,193 @@
+# NT v2 學習文檔集（ai-analysis）
+
+理解 NautilusTrader v2 的四軌道學習 corpus。**本 README 是跨 session 進度權威**——任一 session 開場讀表接續（afml 模式）。
+
+| 軌道 | 內容 | 狀態 |
+|---|---|---|
+| 1. docs-zh 翻譯 | `docs/concepts/` 全量 105 頁 + Rust authoring 五檔 → 繁中 | 🔧 進行中（[EP](execution-plans/ep-docs-zh-translation.md)） |
+| 2. use-cases 導讀 | 量化公司日常 → call graph + class 清單 | ⬜ 未開工 |
+| 3. rust-study 練習場 | `rust-study/` 獨立 workspace：indicator → strategy → catalog → adapter | ⬜ 未開工 |
+| 4. crates 導覽 | `crates/<crate>/docs/` illustrate 式內部導覽 | ⬜ 未開工 |
+
+## 連結與錨點慣例（全 corpus 共用）
+
+- **相對前綴按鏡像深度計算**：根層鏡像頁（`docs-zh/concepts/x.md`）連原文用 `../../../docs/...`；子目錄鏡像頁（`docs-zh/concepts/<sub>/x.md`）用 `../../../../docs/...`；連 glossary/README 對應 `../` 或 `../../`
+- **行號僅供參考**：link text 可帶 `path:line` 資訊，但 fork main 持續 rebase on upstream nightly，行號會 rot——錨點以 **path + symbol** 為主（rg/LSP 可搜）
+- **譯文內容中的內部連結一律連原文** `docs/` 路徑（原文恆存在、錨點穩定），中文版從本 README 導航
+- **金句 blockquote**：原文關鍵句以 `>` blockquote 保留原文（afml 風格）
+- **程式碼塊原樣不譯**；`:::note`/`:::tip` directive 保留語法只譯內容；表格逐欄譯（欄位名/型別保留原文）
+
+## 軌道 1：docs-zh 翻譯進度
+
+> 執行依據：[EP](execution-plans/ep-docs-zh-translation.md) · 譯名權威：[glossary](glossary.md) · 完成定義（gate 六項）見 EP S2
+
+### concepts 根目錄（29）
+
+| 頁 | 原文 | 譯文 | 狀態 |
+|---|---|---|---|
+| accounting | [docs](../docs/concepts/accounting.md) | — | ⬜ |
+| actors | [docs](../docs/concepts/actors.md) | — | ⬜ |
+| adapters | [docs](../docs/concepts/adapters.md) | — | ⬜ |
+| architecture | [docs](../docs/concepts/architecture.md) | — | ⬜ |
+| cache | [docs](../docs/concepts/cache.md) | — | ⬜ |
+| configuration | [docs](../docs/concepts/configuration.md) | — | ⬜ |
+| continuous_futures | [docs](../docs/concepts/continuous_futures.md) | — | ⬜ |
+| custom_data | [docs](../docs/concepts/custom_data.md) | — | ⬜ |
+| dst | [docs](../docs/concepts/dst.md) | — | ⬜ |
+| event_sourcing | [docs](../docs/concepts/event_sourcing.md) | — | ⬜ |
+| execution | [docs](../docs/concepts/execution.md) | — | ⬜ |
+| greeks | [docs](../docs/concepts/greeks.md) | — | ⬜ |
+| index | [docs](../docs/concepts/index.md) | — | ⬜ |
+| live | [docs](../docs/concepts/live.md) | — | ⬜ |
+| logging | [docs](../docs/concepts/logging.md) | — | ⬜ |
+| message_bus | [docs](../docs/concepts/message_bus.md) | — | ⬜ |
+| networking | [docs](../docs/concepts/networking.md) | — | ⬜ |
+| options | [docs](../docs/concepts/options.md) | — | ⬜ |
+| order_book | [docs](../docs/concepts/order_book.md) | — | ⬜ |
+| overview | [docs](../docs/concepts/overview.md) | — | ⬜ |
+| portfolio | [docs](../docs/concepts/portfolio.md) | — | ⬜ |
+| positions | [docs](../docs/concepts/positions.md) | — | ⬜ |
+| reconciliation | [docs](../docs/concepts/reconciliation.md) | — | ⬜ |
+| reports | [docs](../docs/concepts/reports.md) | — | ⬜ |
+| rust | [docs](../docs/concepts/rust.md) | — | ⬜ |
+| strategies | [docs](../docs/concepts/strategies.md) | — | ⬜ |
+| synthetics | [docs](../docs/concepts/synthetics.md) | — | ⬜ |
+| value_types | [docs](../docs/concepts/value_types.md) | — | ⬜ |
+| visualization | [docs](../docs/concepts/visualization.md) | — | ⬜ |
+
+### concepts/backtesting（9）
+
+| 頁 | 原文 | 譯文 | 狀態 |
+|---|---|---|---|
+| accounts-and-margin | [docs](../docs/concepts/backtesting/accounts-and-margin.md) | — | ⬜ |
+| apis-and-runs | [docs](../docs/concepts/backtesting/apis-and-runs.md) | — | ⬜ |
+| bar-execution | [docs](../docs/concepts/backtesting/bar-execution.md) | — | ⬜ |
+| data-and-venues | [docs](../docs/concepts/backtesting/data-and-venues.md) | — | ⬜ |
+| execution-flow | [docs](../docs/concepts/backtesting/execution-flow.md) | — | ⬜ |
+| fill-models | [docs](../docs/concepts/backtesting/fill-models.md) | — | ⬜ |
+| fill-prices-and-matching | [docs](../docs/concepts/backtesting/fill-prices-and-matching.md) | — | ⬜ |
+| index | [docs](../docs/concepts/backtesting/index.md) | — | ⬜ |
+| trade-execution | [docs](../docs/concepts/backtesting/trade-execution.md) | — | ⬜ |
+
+### concepts/data（13）
+
+| 頁 | 原文 | 譯文 | 狀態 |
+|---|---|---|---|
+| bar | [docs](../docs/concepts/data/bar.md) | — | ⬜ |
+| funding_rate_update | [docs](../docs/concepts/data/funding_rate_update.md) | — | ⬜ |
+| index | [docs](../docs/concepts/data/index.md) | — | ⬜ |
+| index_price_update | [docs](../docs/concepts/data/index_price_update.md) | — | ⬜ |
+| instrument_close | [docs](../docs/concepts/data/instrument_close.md) | — | ⬜ |
+| instrument_status | [docs](../docs/concepts/data/instrument_status.md) | — | ⬜ |
+| mark_price_update | [docs](../docs/concepts/data/mark_price_update.md) | — | ⬜ |
+| option_greeks | [docs](../docs/concepts/data/option_greeks.md) | — | ⬜ |
+| order_book_delta | [docs](../docs/concepts/data/order_book_delta.md) | — | ⬜ |
+| order_book_deltas | [docs](../docs/concepts/data/order_book_deltas.md) | — | ⬜ |
+| order_book_depth10 | [docs](../docs/concepts/data/order_book_depth10.md) | — | ⬜ |
+| quote_tick | [docs](../docs/concepts/data/quote_tick.md) | — | ⬜ |
+| trade_tick | [docs](../docs/concepts/data/trade_tick.md) | — | ⬜ |
+
+### concepts/events（22）
+
+| 頁 | 原文 | 譯文 | 狀態 |
+|---|---|---|---|
+| index | [docs](../docs/concepts/events/index.md) | — | ⬜ |
+| account_state | [docs](../docs/concepts/events/account_state.md) | — | ⬜ |
+| order_accepted | [docs](../docs/concepts/events/order_accepted.md) | — | ⬜ |
+| order_cancel_rejected | [docs](../docs/concepts/events/order_cancel_rejected.md) | — | ⬜ |
+| order_canceled | [docs](../docs/concepts/events/order_canceled.md) | — | ⬜ |
+| order_denied | [docs](../docs/concepts/events/order_denied.md) | — | ⬜ |
+| order_emulated | [docs](../docs/concepts/events/order_emulated.md) | — | ⬜ |
+| order_expired | [docs](../docs/concepts/events/order_expired.md) | — | ⬜ |
+| order_fill_voided | [docs](../docs/concepts/events/order_fill_voided.md) | — | ⬜ |
+| order_filled | [docs](../docs/concepts/events/order_filled.md) | — | ⬜ |
+| order_initialized | [docs](../docs/concepts/events/order_initialized.md) | — | ⬜ |
+| order_modify_rejected | [docs](../docs/concepts/events/order_modify_rejected.md) | — | ⬜ |
+| order_pending_cancel | [docs](../docs/concepts/events/order_pending_cancel.md) | — | ⬜ |
+| order_pending_update | [docs](../docs/concepts/events/order_pending_update.md) | — | ⬜ |
+| order_rejected | [docs](../docs/concepts/events/order_rejected.md) | — | ⬜ |
+| order_released | [docs](../docs/concepts/events/order_released.md) | — | ⬜ |
+| order_submitted | [docs](../docs/concepts/events/order_submitted.md) | — | ⬜ |
+| order_triggered | [docs](../docs/concepts/events/order_triggered.md) | — | ⬜ |
+| order_updated | [docs](../docs/concepts/events/order_updated.md) | — | ⬜ |
+| position_changed | [docs](../docs/concepts/events/position_changed.md) | — | ⬜ |
+| position_closed | [docs](../docs/concepts/events/position_closed.md) | — | ⬜ |
+| position_opened | [docs](../docs/concepts/events/position_opened.md) | — | ⬜ |
+
+### concepts/instruments（20）
+
+| 頁 | 原文 | 譯文 | 狀態 |
+|---|---|---|---|
+| betting_instrument | [docs](../docs/concepts/instruments/betting_instrument.md) | — | ⬜ |
+| binary_option | [docs](../docs/concepts/instruments/binary_option.md) | — | ⬜ |
+| cfd | [docs](../docs/concepts/instruments/cfd.md) | — | ⬜ |
+| commodity | [docs](../docs/concepts/instruments/commodity.md) | — | ⬜ |
+| crypto_future | [docs](../docs/concepts/instruments/crypto_future.md) | — | ⬜ |
+| crypto_futures_spread | [docs](../docs/concepts/instruments/crypto_futures_spread.md) | — | ⬜ |
+| crypto_option | [docs](../docs/concepts/instruments/crypto_option.md) | — | ⬜ |
+| crypto_option_spread | [docs](../docs/concepts/instruments/crypto_option_spread.md) | — | ⬜ |
+| crypto_perpetual | [docs](../docs/concepts/instruments/crypto_perpetual.md) | — | ⬜ |
+| currency_pair | [docs](../docs/concepts/instruments/currency_pair.md) | — | ⬜ |
+| equity | [docs](../docs/concepts/instruments/equity.md) | — | ⬜ |
+| futures_contract | [docs](../docs/concepts/instruments/futures_contract.md) | — | ⬜ |
+| futures_spread | [docs](../docs/concepts/instruments/futures_spread.md) | — | ⬜ |
+| index | [docs](../docs/concepts/instruments/index.md) | — | ⬜ |
+| index_instrument | [docs](../docs/concepts/instruments/index_instrument.md) | — | ⬜ |
+| option_contract | [docs](../docs/concepts/instruments/option_contract.md) | — | ⬜ |
+| option_spread | [docs](../docs/concepts/instruments/option_spread.md) | — | ⬜ |
+| perpetual_contract | [docs](../docs/concepts/instruments/perpetual_contract.md) | — | ⬜ |
+| synthetic_instrument | [docs](../docs/concepts/instruments/synthetic_instrument.md) | — | ⬜ |
+| tokenized_asset | [docs](../docs/concepts/instruments/tokenized_asset.md) | — | ⬜ |
+
+### concepts/orders（12）
+
+| 頁 | 原文 | 譯文 | 狀態 |
+|---|---|---|---|
+| advanced | [docs](../docs/concepts/orders/advanced.md) | — | ⬜ |
+| emulated | [docs](../docs/concepts/orders/emulated.md) | — | ⬜ |
+| index | [docs](../docs/concepts/orders/index.md) | — | ⬜ |
+| limit | [docs](../docs/concepts/orders/limit.md) | — | ⬜ |
+| limit_if_touched | [docs](../docs/concepts/orders/limit_if_touched.md) | — | ⬜ |
+| market | [docs](../docs/concepts/orders/market.md) | — | ⬜ |
+| market_if_touched | [docs](../docs/concepts/orders/market_if_touched.md) | — | ⬜ |
+| market_to_limit | [docs](../docs/concepts/orders/market_to_limit.md) | — | ⬜ |
+| stop_limit | [docs](../docs/concepts/orders/stop_limit.md) | — | ⬜ |
+| stop_market | [docs](../docs/concepts/orders/stop_market.md) | — | ⬜ |
+| trailing_stop_limit | [docs](../docs/concepts/orders/trailing_stop_limit.md) | — | ⬜ |
+| trailing_stop_market | [docs](../docs/concepts/orders/trailing_stop_market.md) | — | ⬜ |
+
+### Rust authoring（5；concepts/rust.md 已列於根目錄表）
+
+| 頁 | 原文 | 譯文 | 狀態 |
+|---|---|---|---|
+| how_to/run_rust_backtest | [docs](../docs/how_to/run_rust_backtest.md) | — | ⬜ |
+| how_to/run_rust_live_trading | [docs](../docs/how_to/run_rust_live_trading.md) | — | ⬜ |
+| how_to/write_rust_actor | [docs](../docs/how_to/write_rust_actor.md) | — | ⬜ |
+| how_to/write_rust_strategy | [docs](../docs/how_to/write_rust_strategy.md) | — | ⬜ |
+| developer_guide/rust | [docs](../docs/developer_guide/rust.md) | — | ⬜ |
+
+### 擴充候選（🟡 未承諾，S5 決定）
+
+| 頁 | 原文 | 備註 |
+|---|---|---|
+| developer_guide/ffi | [docs](../docs/developer_guide/ffi.md) | PyO3 邊界 |
+| developer_guide/testing | [docs](../docs/developer_guide/testing.md) | cargo-nextest 體系 |
+| developer_guide/adapters | [docs](../docs/developer_guide/adapters.md) | SJ adapter 前哨 |
+| developer_guide/design_principles | [docs](../docs/developer_guide/design_principles.md) | 架構設計原則 |
+| developer_guide/environment_setup | [docs](../docs/developer_guide/environment_setup.md) | rust-study 開工環境 |
+
+狀態：⬜ 未開始 · 🔶 部分完成（附已完成節）· ✅ 完成（全節 + gate + 連結檢查通過）
+
+## 每頁 gate（完成定義，六項）
+
+1. 全節翻譯（對照原文無略節；`:::` directive 語法完整）
+2. 譯註涵蓋該頁 v1 殘留（若有：rg 該頁 `nautilus_trader\.(model|common)\.` 深 import）
+3. glossary 一致性：B 類詞每次出現皆全形括注；無未登錄譯名
+4. `python3 ai-analysis/scripts/link_check.py` 本檔連結全綠
+5. 本表更新（✅）
+6. commit（`git add ai-analysis/`）
+
+## 後續滾動順序（S5 後適用）
+
+strategies → live → adapters → networking → configuration → data/ 群 → orders/ 群 → events/ 群 → instruments/ 群 → 其餘根頁（dst → visualization → greeks → options → synthetics → continuous_futures → custom_data → event_sourcing → reconciliation → logging → portfolio → positions → accounting → reports → value_types → order_book → index）→ 擴充候選五檔
+
