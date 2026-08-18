@@ -299,9 +299,9 @@ external-client 訂閱會把 payload 型別註冊為可串流，而 `register_cu
 
 把 I/O 卸載到獨立 task，讓發布執行緒保持不阻塞。
 
-使用 MessagePack 或 JSON 時，Rust 原生外部出口（egress）會轉送可序列化的型別化發布，包括金融商品（instrument）、quote、trade、bar、book delta、depth-10 深度快照（depth snapshot）、標記/指數/資金費率更新、選擇權 greeks（`OptionGreeks`）、帳戶狀態、投資組合（portfolio）快照、委託（order）事件、部位（position）事件與自訂資料。啟用 `defi` feature 時還包括 DeFi 區塊、池、流動性更新、費用收取與 flash 事件。完整 order book 快照、`GreeksData` 紀錄、選擇權鏈切片與 DeFi 池交換不會被轉送，因為這些型別未實作 Serde 序列化。
+使用 MessagePack 或 JSON 時，Rust 原生外部出口（egress）會轉送可序列化的型別化發布（typed publish），包括金融商品（instrument）、quote、trade、bar、book delta、depth-10 深度快照（depth snapshot）、標記/指數/資金費率（funding / funding rate）更新、選擇權 greeks（`OptionGreeks`）、帳戶狀態、投資組合（portfolio）快照、委託（order）事件、部位（position）事件與自訂資料。啟用 `defi` feature 時還包括 DeFi 區塊、池、流動性更新、費用收取與 flash 事件。完整 order book 快照、`GreeksData` 紀錄、選擇權鏈切片與 DeFi 池交換不會被轉送，因為這些型別未實作 Serde 序列化。
 
-使用 SBE 或 Cap'n Proto 時，Rust 原生外部出口（egress）以 schema codec 轉送內建市場資料 payload：quote、trade、bar、book delta、depth-10 深度快照（depth snapshot）、標記價格（mark price）更新、指數價格更新、資金費率更新與選擇權 greeks。選用這些 schema 編碼時，其他 payload 型別會被丟棄並記錄一條 debug 日誌。
+使用 SBE 或 Cap'n Proto 時，Rust 原生外部出口（egress）以 schema codec 轉送內建市場資料 payload：quote、trade、bar、book delta、depth-10 深度快照（depth snapshot）、標記價格（mark price）更新、指數價格（index price）更新、資金費率（funding / funding rate）更新與選擇權 greeks。選用這些 schema 編碼時，其他 payload 型別會被丟棄並記錄一條 debug 日誌。
 
 ## 配置
 

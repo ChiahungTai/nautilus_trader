@@ -92,7 +92,7 @@ user-fetched 資料集在本機轉換步驟之後，也應以 Nautilus Parquet �
 - `tardis_BTCUSDT_2020-09-01_depth10.parquet`
 - `histdata_EURUSD.SIM_2020-01_quotes.parquet`
 
-## 編整工作流（Curation workflow）
+## 編整（curate / curated）工作流（Curation workflow）
 
 ### 簡單檔案（單一下載）
 
@@ -314,4 +314,4 @@ UV_PROJECT_ENVIRONMENT="$PWD/.venv" \
 1. 「Test runner serialization」的 serialization 指**循序執行**（`max-threads = 1` 讓下載大型檔案的測試 binary 一次跑一個），不是資料序列化——glossary 的「序列化（serialization）」條目不適用於此節。
 2. 原文「Adding a new dataset」清單七個項目、再生成流程五個步驟照常編號；「Curation workflow」各清單維持原文數字標記。
 3. 本頁為 v2 原生頁面，無 v1 殘留。
-4. 未登錄 glossary 的詞依以下方式處理（建議已列於翻譯報告，待裁決）：manifest、slug、pipeline、feed、check in、hosting（hosted）等保留英文，理由是與檔名／欄位／腳本生態詞直接綁定；curate（編整）、user-fetched（使用者自行取得）、entitlement（權限）、checksum（校驗和）、row group（列群組）、redistribution（再散布）、vendor（供應商）、bucket（儲存桶）採中譯（user-fetched／curate 括注）。文首對「legacy datasets」的頁內連結依 corpus 慣例改指原文錨點。
+4. 未登錄 glossary 的詞依以下方式處理（建議已列於翻譯報告，待裁決）：manifest、slug、pipeline、feed、check in、hosting（hosted）等保留英文，理由是與檔名／欄位／腳本生態詞直接綁定；curate（編整（curate / curated））、user-fetched（使用者自行取得）、entitlement（權限）、checksum（校驗和）、row group（列群組）、redistribution（再散布）、vendor（供應商）、bucket（儲存桶）採中譯（user-fetched／curate 括注）。文首對「legacy datasets」的頁內連結依 corpus 慣例改指原文錨點。

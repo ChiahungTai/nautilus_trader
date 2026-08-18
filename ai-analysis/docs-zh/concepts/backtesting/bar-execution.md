@@ -9,7 +9,7 @@ bar 只有 OHLCV，沒有區間內的先後順序——bar 執行因此是「合
 
 ## 正文
 
-Bar 資料記錄一個區間的開、高、低、收與成交量。它不記錄各價格在區間內發生的時刻，也不記錄高點是否
+Bar 資料記錄一個區間的開、高、低、收與成交（fill）量。它不記錄各價格在區間內發生的時刻，也不記錄高點是否
 先於低點。基於 bar 的執行因此模擬一條合理的 bar 內（intrabar）路徑，而非重構原始的 trade。
 
 > Bar-based execution therefore simulates a plausible intrabar path rather than reconstructing the
@@ -44,13 +44,13 @@ bar 執行僅在以下條件成立時適用：
 - venue 使用 `BookType.L1_MBP`。
 - bar 具有外部的聚合來源。
 
-內部聚合的 bar 與送往 L2 或 L3 venue 的 bar 仍會到達已訂閱的 strategy，但它們不會更新撮合引擎
+內部聚合的 bar 與送往 L2 或 L3 venue 的 bar 仍會到達已訂閱的 strategy，但它們不會更新撮合引擎（matching engine）
 （matching engine）的 book，也不會觸發撮合。
 
 對每根適用的 bar，引擎會：
 
 1. 為該金融商品（instrument）選擇已配置當中粒度最細的 bar 型別。
-1. 將 bar 成交量拆分到四個合成更新上。
+1. 將 bar 成交（fill）量拆分到四個合成更新上。
 1. 以配置的順序處理開、高、低，然後是收。
 1. 在每個合成更新之後撮合委託（order）。
 1. 將完整的 bar 派發給 actor 與 strategy。
@@ -60,7 +60,7 @@ bar 執行僅在以下條件成立時適用：
 
 ## OHLC 價格模擬
 
-引擎將 bar 成交量平均分配到四個價格點，並將任何餘數分配給收盤，使合成更新保留總成交量。若成交量
+引擎將 bar 成交（fill）量平均分配到四個價格點，並將任何餘數分配給收盤，使合成更新保留總成交（fill）量。若成交（fill）量
 的四分之一低於金融商品（instrument）的最小 `size_increment`，則每個價格點都使用該最小增量。
 
 venue 的 `bar_adaptive_high_low_ordering` 選項控制 bar 內（intrabar）路徑：
@@ -72,11 +72,11 @@ venue 的 `bar_adaptive_high_low_ordering` 選項控制 bar 內（intrabar）路
 
 > The adaptive path is a deterministic heuristic, not a reconstruction of the actual trade sequence.
 
-適應式路徑是確定性的啟發法，不是實際成交序列的重構。其準確度取決於市場、區間與資料來源。一篇
+適應式路徑是確定性的啟發法，不是實際成交（fill）序列的重構。其準確度取決於市場、區間與資料來源。一篇
 [探索性的 EUR/USD 分析](https://gist.github.com/stefansimik/d387e1d9ff784a8973feca0cde51e363)提出
 了距離啟發法的動機，但未確立通用的準確率。
 
-當保護性停損與獲利目標同時位於同一根 bar 內時，路徑順序就很重要——先被造訪的價位決定哪張委託
+當保護性停損與獲利目標同時位於同一根 bar 內時，路徑順序就很重要——先被造訪的價位決定哪張委託（order）
 （order）能先成交（fill）。
 
 在 venue 上配置適應式順序：
@@ -101,7 +101,7 @@ engine.add_venue(
 
 ## 委託（order）提交時機
 
-第 N 根 bar 的 OHLC 序列會在 `on_bar(N)` 之前跑完。沒有延遲模型時，從 `on_bar` 提交的委託
+第 N 根 bar 的 OHLC 序列會在 `on_bar(N)` 之前跑完。沒有延遲模型時，從 `on_bar` 提交的委託（order）
 （order）會立即對第 N 根 bar 收盤留下的 book 結算。
 
 延遲模型會推遲委託（order）的有效抵達時間。在只有 bar 的資料、且沒有中介計時器事件的情況下，於
@@ -121,8 +121,8 @@ engine.add_venue(
 ```
 
 :::note
-引擎不提供原生的「以下一根開盤價成交」模式。Strategy 可以從已完成的上一根 bar 形成訊號而不引入
-前視（look-ahead），但下一根 bar 的開盤會在該 bar 被派發之前就先被處理。在 `on_bar` 回呼
+引擎不提供原生的「以下一根開盤價成交（fill）」模式。Strategy 可以從已完成的上一根 bar 形成訊號而不引入
+前視（look-ahead），但下一根 bar 的開盤會在該 bar 被派發之前就先被處理。在 `on_bar` 回呼（callback）
 （callback）中使用當前 bar 的開盤價會引入前視（look-ahead）；在只有 bar 的資料上使用延遲，通常是
 對較晚的 book 狀態（而非下一個開盤）結算。
 :::

@@ -52,4 +52,4 @@ nautilus_plugin::nautilus_plugin! {
 
 1. host／guest 譯作「宿主（host）／客端（guest）」：host 於本頁為插件載入端程式，與 benchmarking 頁「主機（量測用的實體機）」語境不同。
 2. 本頁為 v2 原生頁面，無 v1 殘留。
-3. 未登錄 glossary 的詞依以下方式處理（建議已列於翻譯報告，待裁決）：plug-in 採自然化中譯「插件」（建議 C 類，不括注——高頻且已完全中文化）；entry symbol（進入點符號）、target triple（目標三元組）採中譯加括注；manifest、cdylib、ABI、alpha 保留英文（與檔案／欄位／生態詞綁定）。
+3. 未登錄 glossary 的詞依以下方式處理（建議已列於翻譯報告，待裁決）：plug-in 採自然化中譯「插件」（建議 C 類，不括注——高頻且已完全中文化）；entry symbol（進入點符號）、target triple（目標三元組（target triple））採中譯加括注；manifest、cdylib、ABI、alpha 保留英文（與檔案／欄位／生態詞綁定）。

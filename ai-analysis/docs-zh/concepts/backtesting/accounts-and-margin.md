@@ -36,7 +36,7 @@ flowchart LR
 > The settlement adjusts the open position and the matching account balance before the portfolio
 > observes the new state.
 
-`PositionAdjusted` 仍是部位（position）的會計事件。正的資金費率（funding rate）借記多頭部位
+`PositionAdjusted` 仍是部位（position）的會計事件。正的資金費率（funding rate）借記多頭部位（position）
 （position）、貸記空頭部位（position）。由此產生的調整會改變已實現損益（PnL），對應的帳戶餘額更新
 則記錄這筆現金流動。
 
@@ -107,4 +107,4 @@ venue = BacktestVenueConfig(
 ## 譯註
 
 - 資金費用（funding）結算的事件鏈為 `FundingSettlement` → `PositionAdjusted: Funding` / `AccountState` → `Portfolio`（見頁內 mermaid）；個別事件型別的說明在 events/ 子目錄。
-- 自訂保證金模型目前只能走低階 `BacktestEngine.add_venue()`（高階 `BacktestVenueConfig` 不從 class-path 載入）——與成交模型（fill model）的限制相同（見 fill-models 頁譯註）。
+- 自訂保證金模型目前只能走低階 `BacktestEngine.add_venue()`（高階 `BacktestVenueConfig` 不從 class-path 載入）——與成交（fill）模型（fill model）的限制相同（見 fill-models 頁譯註）。

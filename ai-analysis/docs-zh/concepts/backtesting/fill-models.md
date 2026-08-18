@@ -1,16 +1,16 @@
-# 成交模型（Fill Models）
+# 成交（fill）模型（Fill Models）
 
 > 原文：[docs/concepts/backtesting/fill-models.md](../../../../docs/concepts/backtesting/fill-models.md) · 最後對齊 `77ca77bd8d`
 > 譯名依據：[glossary](../../../glossary.md) · [目錄](../../../README.md)
 
 ## 導讀
 
-歷史資料無法顯示模擬委託（order）與其他市場參與者的互動，成交模型（fill model）就是控制這些假設的機制：限價被觸及時是否成交（`prob_fill_on_limit`）、每次成交（fill）的一 tick 滑價（`prob_slippage`）、以及可選的合成流動性（合成 L2 order book）。本頁依序：依 book 型別而異的行為、十一個內建模型表、配置方式（含自訂 Python 物件協定）、兩個機率參數、合成 order book。
+歷史資料無法顯示模擬委託（order）與其他市場參與者的互動，成交（fill）模型（fill model）就是控制這些假設的機制：限價被觸及時是否成交（`prob_fill_on_limit`）、每次成交（fill）的一 tick 滑價（`prob_slippage`）、以及可選的合成流動性（合成 L2 order book）。本頁依序：依 book 型別而異的行為、十一個內建模型表、配置方式（含自訂 Python 物件協定）、兩個機率參數、合成 order book。
 
 ## 正文
 
-歷史資料無法顯示一張模擬委託（order）當時會如何與其他市場參與者互動。成交模型（fill model）控制
-NautilusTrader 對限價委託（order）的成交資格、一 tick 滑價與可選合成流動性所做的假設。
+歷史資料無法顯示一張模擬委託（order）當時會如何與其他市場參與者互動。成交（fill）模型（fill model）控制
+NautilusTrader 對限價委託（order）的成交（fill）資格、一 tick 滑價與可選合成流動性所做的假設。
 
 > A fill model controls the assumptions NautilusTrader makes about limit-order eligibility, one-tick
 > slippage, and optional synthetic liquidity.
@@ -32,8 +32,8 @@ NautilusTrader 對限價委託（order）的成交資格、一 tick 滑價與可
 例如 `prob_slippage=0.5` 時，每筆 BUY 成交（fill）有 50% 機率高一 tick。當某次執行必須重現該模型的
 隨機抽籤時，請設定 `random_seed`。
 
-若 venue 未指定成交模型（fill model），它會使用 `DefaultFillModel`，且
-`prob_fill_on_limit=1.0`、`prob_slippage=0.0`。因此，該模型認為被觸及的限價單具有成交資格，而 L1
+若 venue 未指定成交（fill）模型（fill model），它會使用 `DefaultFillModel`，且
+`prob_fill_on_limit=1.0`、`prob_slippage=0.0`。因此，該模型認為被觸及的限價單具有成交（fill）資格，而 L1
 的成交（fill）預設不會有機率性的一 tick 滑價。這不會停用撮合引擎（matching engine）針對符合資格
 市價型委託（order）的另一條殘餘成交（residual fill）規則。
 
@@ -57,7 +57,7 @@ NautilusTrader 對限價委託（order）的成交資格、一 tick 滑價與可
 | `LimitOrderPartialFillModel` | 在最佳價放 5 個單位，其餘差一 tick。 |
 | `SizeAwareFillModel` | 在委託（order）量為 10 單位處改變 book 形狀。 |
 | `CompetitionAwareFillModel` | 在最佳價暴露 1,000 單位中可配置的比例。 |
-| `VolumeSensitiveFillModel` | 將其內部成交量的 25% 放在最佳價。 |
+| `VolumeSensitiveFillModel` | 將其內部成交（fill）量的 25% 放在最佳價。 |
 | `MarketHoursFillModel` | 使用正常、或寬一 tick 的合成價差。 |
 
 層級大小是以金融商品（instrument）數量單位表示的模型常數。使用分層模型之前，請先確認它們適合
@@ -67,7 +67,7 @@ NautilusTrader 對限價委託（order）的成交資格、一 tick 滑價與可
 將計算出的量鉗制（clamp）到至少一個金融商品（instrument）數量單位。
 
 目前的 Python 繫結（binding）未暴露 `VolumeSensitiveFillModel` 與 `MarketHoursFillModel` 的狀態
-setter。從 Python 端，它們會保持初始值：1,000 個近期成交量單位，以及正常流動性模式。
+setter。從 Python 端，它們會保持初始值：1,000 個近期成交（fill）量單位，以及正常流動性模式。
 
 ## 配置
 
@@ -113,7 +113,7 @@ venue = BacktestVenueConfig(
 )
 ```
 
-目前的高階 venue 配置接受內建的成交模型（fill model）。它不會從 import-path 的配置物件載入 fill
+目前的高階 venue 配置接受內建的成交（fill）模型（fill model）。它不會從 import-path 的配置物件載入 fill
 model。
 
 低階的 `BacktestEngine.add_venue()` 方法也接受自訂 Python 物件。該物件必須實作：
@@ -135,9 +135,9 @@ model。
 
 此值控制限價單在市場觸及（但未交叉）其價格時，是否成交（fill）：
 
-- `0.0`：觸及時永不成交。
-- `0.5`：平均有一半的合格觸及會成交。
-- `1.0`：觸及即成交。
+- `0.0`：觸及時永不成交（fill）。
+- `0.5`：平均有一半的合格觸及會成交（fill）。
+- `1.0`：觸及即成交（fill）。
 
 交叉限價是另一項獨立的撮合條件。若要明確追蹤佇列量，見
 [佇列位置（queue position）追蹤](../../../../docs/concepts/backtesting/trade-execution.md#queue-position-tracking)。
@@ -147,8 +147,8 @@ model。
 對 L1 book，此值控制每次成交（fill）上的一 tick 不利移動：
 
 - `0.0`：永不加模型滑價。
-- `0.5`：平均有一半的成交會加一 tick。
-- `1.0`：每筆成交都加一 tick。
+- `0.5`：平均有一半的成交（fill）會加一 tick。
+- `1.0`：每筆成交（fill）都加一 tick。
 
 此抽籤同時適用於 maker 與 taker 的成交（fill）。它不適用於 L2 或 L3 book。
 
@@ -162,6 +162,6 @@ model。
 
 ## 譯註
 
-- 預設 `DefaultFillModel(1.0, 0.0)`＝「觸及即成交、無機率滑價」——注意它與撮合引擎（matching engine）自身的殘餘成交（residual fill）規則（市價型殘量差一 tick）互不影響，是兩套獨立機制（見 fill-prices-and-matching 頁）。
+- 預設 `DefaultFillModel(1.0, 0.0)`＝「觸及即成交（fill）、無機率滑價」——注意它與撮合引擎（matching engine）自身的殘餘成交（residual fill）規則（市價型殘量差一 tick）互不影響，是兩套獨立機制（見 fill-prices-and-matching 頁）。
 - 分層模型的層級量是模型常數（以金融商品（instrument）數量單位計）：對規模差異大的商品直接套用會失真（例如整股 vs. 加密幣），使用前先核對規模。
-- 自訂成交模型（fill model）的 Python 物件協定只在低階 `add_venue()` 有效；高階 `BacktestVenueConfig` 只收內建模型——與自訂保證金模型的限制相同（見 accounts-and-margin 頁）。
+- 自訂成交（fill）模型（fill model）的 Python 物件協定只在低階 `add_venue()` 有效；高階 `BacktestVenueConfig` 只收內建模型——與自訂保證金模型的限制相同（見 accounts-and-margin 頁）。

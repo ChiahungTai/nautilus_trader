@@ -9,6 +9,7 @@
 2. **機械規則（A 類上級）**：任何 Rust/Python **型別名、函數名、方法名、欄位名、crate 名、config 鍵**（大駝峰或蛇形，如 `MessageBus`、`on_bar`、`venue_order_id`、`nautilus-common`）一律保留原文，不逐列於詞表
 3. 三類歸屬判準：① 高頻 jargon、zh quant 社群慣用英文 → A ② 中頻域詞、EN 對照有助回查 → B ③ 已完全中文化 → C
 4. **機械驗收 gate**（同 afml）：A 類出現該詞中譯 = finding；B 類裸譯名（無「（English）」括注）= finding；C 類出現括注 = finding；**longest-match-first**（先剝除較長複合詞再查組成詞）
+5. **碰撞詞為 advisory**：B 類詞的中譯若與日常中文同形（配置/回測/證明/確認/拒絕/駁回/介面/權限/清理/入口/出口/即時/主題/產物/摘要/世代/停損/停利/參考——`term_gate.py` 的 SKIP_ZH 清單為準），機械 gate 跳過、人工把關；標題行豁免（複合形式）
 
 ## A. 保留英文（不翻譯）
 
@@ -35,6 +36,7 @@
 | maker / taker / BBO / tearsheet | 微結構與報表生態詞 |
 | factory / mock / nonce / dry-run / happy path / harness / fuzz target / codec / feed / pipeline / slug / doctest / profile / governor / unwind | 測試與協定生態詞（factory 依 `concepts/rust.md` 先例保留，全 corpus 統一不用「工廠」） |
 | greeks / docstring / front matter / GIL / wheel / sdist / shebang / kebab-case / snake_case | 生態專名（Sigstore／cosign／SBOM／markdownlint／ATX／MDX 等 OSS 專名同此規則） |
+| debug build | 對稱 release build 條目保留英文 |
 | book / order book deltas | 訂簿語境 |
 | workspace / release build / node runner | Rust/部署生態詞 |
 | quote / trade | tick 資料族（`QuoteTick`/`TradeTick`） |
@@ -206,6 +208,29 @@
 | eager / lazy | 即時（eager）／惰性（lazy） |
 | materialize | 物化（materialize） |
 | predicate | 判斷述詞（predicate） |
+| denied / denial | 拒絕（denied）——`OrderDenied` 語境（風控本地否決） |
+| rejected / rejection | 駁回（rejected）——`OrderRejected` 語境（venue 端否決）；兩者為 NT 的刻意區分 |
+| primary order | 主委託（primary order）（OTO 母單） |
+| spawned order | 衍生委託（spawned order） |
+| execution algorithm | 執行演算法（execution algorithm） |
+| overfill | 超額成交（overfill） |
+| display quantity | 顯示量（display quantity）（displayed size 家族） |
+| queue pressure | 佇列壓力（queue pressure） |
+| bracket order | bracket 委託（bracket order） |
+| host / guest | 宿主（host）／客端（guest）（插件語境） |
+| order list | 委託清單（order list） |
+| void | 作廢（void）（fill voided 家族） |
+| Tutorial / How-to guide / Explanation / Reference | Divio 文件四類型：教學（Tutorial）／操作指南（How-to guide）／解說（Explanation）／參考（Reference） |
+| curate / curated | 編整（curate） |
+| admonition | 提示區塊（admonition） |
+| companion test | 配套測試（companion test） |
+| socket transport state | socket 傳輸狀態（socket transport state） |
+| external order | 外部委託（external order） |
+| residual fill | 殘餘成交（residual fill） |
+| conditional order | 條件單（conditional order） |
+| allocation | 配置（allocation）（allocator 家族） |
+| thematic break | 主題分隔線（thematic break） |
+| reference-style link / inline link / alt text | 參考式連結（reference-style link）／行內連結（inline link）／替代文字（alt text） |
 
 ## C. 自然化中譯（不括注）
 

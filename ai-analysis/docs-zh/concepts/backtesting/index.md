@@ -9,7 +9,7 @@
 
 ## 正文
 
-回測（backtesting）以歷史資料模擬交易，並使用與即時交易（live trading）相同的核心系統元件：內建各引擎、`Cache`、[MessageBus](../../../../docs/concepts/message_bus.md)、`Portfolio`、[Actors](../../../../docs/concepts/actors.md)、[Strategies](../../../../docs/concepts/strategies.md)、[執行演算法](../../../../docs/concepts/execution.md)以及使用者自訂模組。
+回測（backtesting）以歷史資料模擬交易，並使用與即時交易（live trading）相同的核心系統元件：內建各引擎、`Cache`、[MessageBus](../../../../docs/concepts/message_bus.md)、`Portfolio`、[Actors](../../../../docs/concepts/actors.md)、[Strategies](../../../../docs/concepts/strategies.md)、[執行演算法（execution algorithm）](../../../../docs/concepts/execution.md)以及使用者自訂模組。
 
 > Backtesting simulates trading against historical data using the same core system components used in
 > live trading.
@@ -33,10 +33,10 @@
 | 1 | [API 與重複執行](../../../../docs/concepts/backtesting/apis-and-runs.md) | 選擇 API 層級、載入資料、跑批次。 |
 | 2 | [資料與 venue](../../../../docs/concepts/backtesting/data-and-venues.md) | 讓資料粒度與 venue 的 `book_type` 匹配。 |
 | 3 | [執行流](../../../../docs/concepts/backtesting/execution-flow.md) | 理解順序安排、計時器與 trade ID。 |
-| 4 | [成交價與撮合](../../../../docs/concepts/backtesting/fill-prices-and-matching.md) | 理解確定性的撮合行為。 |
+| 4 | [成交（fill）價與撮合](../../../../docs/concepts/backtesting/fill-prices-and-matching.md) | 理解確定性的撮合行為。 |
 | 5 | [Trade 執行](../../../../docs/concepts/backtesting/trade-execution.md) | 使用 trade tick、主動方（aggressor side）與佇列。 |
 | 6 | [Bar 執行](../../../../docs/concepts/backtesting/bar-execution.md) | 使用 bar、OHLC 順序與 bar 時序。 |
-| 7 | [成交模型（fill model）](../../../../docs/concepts/backtesting/fill-models.md) | 配置滑價與機率性成交。 |
+| 7 | [成交（fill）模型（fill model）](../../../../docs/concepts/backtesting/fill-models.md) | 配置滑價與機率性成交（fill）。 |
 | 8 | [帳戶與保證金](../../../../docs/concepts/backtesting/accounts-and-margin.md) | 配置資金費用（funding）、餘額與保證金模型。 |
 
 ## 相關指南
@@ -48,4 +48,4 @@
 ## 譯註
 
 - 「Python 套件根 API」指從 `nautilus_trader` 套件根 import 的公開 API（如 `from nautilus_trader.backtest import BacktestEngine`）；本群頁面的程式碼範例均已採此 v2 慣例，無 v1 深層 import（`nautilus_trader.model.`／`nautilus_trader.common.`）殘留。
-- 閱讀順序表的設計：先選 API 與資料（步驟 1-2），再進入撮合行為（步驟 3-6），最後微調成交假設與帳戶（步驟 7-8）；步驟 4-6 三頁互相交叉引用，可按需要跳讀。
+- 閱讀順序表的設計：先選 API 與資料（步驟 1-2），再進入撮合行為（步驟 3-6），最後微調成交（fill）假設與帳戶（步驟 7-8）；步驟 4-6 三頁互相交叉引用，可按需要跳讀。

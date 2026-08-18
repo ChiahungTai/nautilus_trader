@@ -9,7 +9,7 @@
 
 ## 正文
 
-NautilusTrader 提供低階 `BacktestEngine` API 供直接控制，以及高階 `BacktestNode` API 供以資料目錄
+NautilusTrader 提供低階 `BacktestEngine` API 供直接控制，以及高階 `BacktestNode` API 供以資料目錄（data catalog）
 （data catalog）為後盾、可配置的執行。
 
 ## 選擇 API 層級
@@ -18,7 +18,7 @@ NautilusTrader 提供低階 `BacktestEngine` API 供直接控制，以及高階 
 
 - 資料放得進記憶體，或者你將手動串流批次。
 - 你想從 Nautilus Parquet catalog 以外的格式載入資料。
-- 你需要對 venue、金融商品（instrument）、actor、strategy 或執行演算法的直接控制。
+- 你需要對 venue、金融商品（instrument）、actor、strategy 或執行演算法（execution algorithm）的直接控制。
 - 你想在更換部分元件的情況下，重跑同一批已載入資料。
 
 以下情況使用高階 API：
@@ -105,7 +105,7 @@ engine.end()
 - 一或多個 `BacktestVenueConfig` 物件。
 - 一或多個 `BacktestDataConfig` 物件。
 - 可選的 `BacktestEngineConfig`。
-- 可選的分塊大小（chunk size）、時間邊界、例外處理與 dispose 設定。
+- 可選的分塊（chunk）大小（chunk size）、時間邊界、例外處理與 dispose 設定。
 
 先建置 node，再透過其執行專屬方法加入 strategy：
 
@@ -169,10 +169,10 @@ config = BacktestEngineConfig(shutdown_on_error=True)
 
 ## 重複執行
 
-`BacktestEngine.reset()` 會將交易狀態與已載入元件的狀態還原為初始值。它保留已註冊的資料、金融商品
-（instrument）、venue、actor、strategy 與執行演算法。
+`BacktestEngine.reset()` 會將交易狀態與已載入元件的狀態還原為初始值。它保留已註冊的資料、金融商品（instrument）
+（instrument）、venue、actor、strategy 與執行演算法（execution algorithm）。
 
-reset 會清除：
+reset 會清除（purge）：
 
 - 委託（order）、部位（position）與帳戶餘額。
 - 元件 runtime 狀態。
@@ -182,7 +182,7 @@ reset 會保留：
 
 - 透過 `add_data()` 加入的資料。
 - 金融商品（instrument）與 venue 配置。
-- 已註冊的 actor、strategy 與執行演算法。
+- 已註冊的 actor、strategy 與執行演算法（execution algorithm）。
 
 金融商品（instrument）保持載入，因為預設的回測快取配置設定了
 `drop_instruments_on_reset=False`。

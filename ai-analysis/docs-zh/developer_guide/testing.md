@@ -199,7 +199,7 @@ make cargo-test-crate-nautilus-serialization FEATURES="capnp"
 
 ### Python 測試（`python/tests/`）
 
-使用 **pytest 風格的自由函式與夾具（fixture）**。不要使用測試類別。
+使用 **pytest 風格的自由函式（free function）與夾具（fixture）**。不要使用測試類別。
 
 - 每個測試寫成獨立的 `def test_*()` 函式。
 - 共享 setup（金融商品（instrument）、引擎實例、資料）用 `@pytest.fixture`。需要清理（teardown）時優先 `yield` 夾具（fixture）（如 `engine.dispose()`）。
@@ -321,7 +321,7 @@ make sync
    - 加上呼叫 `py_self.call_method1("on_<type>", ...)` 的 `dispatch_on_<type>` 方法。
    - 在 `DataActor` trait 實作中加上呼叫派發方法的 `on_<type>`。
    - 在 `#[pymethods]` 區塊加上 `#[pyo3(name = "on_<type>")]` 方法。
-   - 把 `on_<type>` 加進 `RustTestDataActor` 包裝器與內嵌 Python 測試類別。
+   - 把 `on_<type>` 加進 `RustTestDataActor` 包裝器（wrapper）與內嵌 Python 測試類別。
    - 加上處理器（handler）測試與派發測試。
 
 1. **Python Actor**（`python/tests/unit/common/test_actor.py`）：
@@ -338,4 +338,4 @@ make sync
 
 1. 原文「Adding a new data type」清單五個項目皆以 `1.` 起頭（靠 markdown 渲染自動編號），譯文照原文保留 `1.` 標記。
 2. 本頁為 v2 原生頁面，無 v1 殘留（rg `nautilus_trader\.(model|common)\.` 深 import：文中的 `nautilus_trader.model`／`nautilus_trader._libnautilus` 為正確的頂層 import 指引，非深 import）。
-3. 未登錄 glossary 的詞依以下方式處理（建議已列於翻譯報告，待裁決）：harness、fuzz target、fence、codec、feed、oracle、doctest、bench／profile（Cargo profile 語境）等保留英文，理由是與 Cargo／Rust／pytest 生態詞或指令直接綁定；fuzzing（模糊測試）、memory leak（記憶體洩漏）、mock（模擬）、wall-clock（掛鐘）、typed publish（型別化發布）、limit order（限價委託）、teardown（清理）、gate（閘門）、ambient non-determinism（環境性非確定性）、test induced damage（測試誘發的傷害）採中譯加括注（每次）；regression（回歸）、benchmark（效能基準）採自然化中譯不括注。
+3. 未登錄 glossary 的詞依以下方式處理（建議已列於翻譯報告，待裁決）：harness、fuzz target、fence、codec、feed、oracle、doctest、bench／profile（Cargo profile 語境）等保留英文，理由是與 Cargo／Rust／pytest 生態詞或指令直接綁定；fuzzing（模糊測試（fuzzing / differential fuzzing））、memory leak（記憶體洩漏（memory leak））、mock（模擬）、wall-clock（掛鐘（wall-clock））、typed publish（型別化發布（typed publish））、limit order（限價委託（limit order））、teardown（清理）、gate（閘門（gate））、ambient non-determinism（環境性非確定性（ambient non-determinism））、test induced damage（測試誘發的傷害）採中譯加括注（每次）；regression（回歸）、benchmark（效能基準）採自然化中譯不括注。

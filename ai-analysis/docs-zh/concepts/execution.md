@@ -5,7 +5,7 @@
 
 ## 導讀
 
-本頁深掘 NautilusTrader 的執行體系：從 `Strategy` 的提交方法出發，命令如何在 `OrderEmulator`、`ExecutionAlgorithm`、`RiskEngine`、`ExecutionEngine` 與 `ExecutionClient` 之間路由分流；命令結果依證據分類（確定本地失敗／確定結果／未知 live 結果）與 `OrderDenied` 原因碼總表；OMS（NETTING／HEDGING）對部位（position）ID 的影響；風控引擎（risk engine）的驗證清單與交易狀態；TWAP 與自訂執行演算法（execution algorithm）的主委託（primary order）／衍生委託（spawned order）模型；own order book、超額成交（overfill）與重複成交（fill）偵測、成交修正（fill correction）（`OrderFillVoided`），以及四種對帳（reconciliation）回報變體與外部委託（external order）建立。實作核心在 `nautilus-execution` crate（委託（order）執行、emulation 與對帳（reconciliation）的基礎組件），風控在 `nautilus-risk`，兩者均屬 crates 分層的交易層（架構定位見 architecture 頁）。互補頁：reconciliation（live 狀態恢復深掘）、orders/（委託（order）型別）、positions、events/ 與 strategies。
+本頁深掘 NautilusTrader 的執行體系：從 `Strategy` 的提交方法出發，命令如何在 `OrderEmulator`、`ExecutionAlgorithm`、`RiskEngine`、`ExecutionEngine` 與 `ExecutionClient` 之間路由分流；命令結果依證據分類（確定本地失敗／確定結果／未知 live 結果）與 `OrderDenied` 原因碼總表；OMS（NETTING／HEDGING）對部位（position）ID 的影響；風控引擎（risk engine）的驗證清單與交易狀態；TWAP 與自訂執行演算法（execution algorithm）的主委託（primary order）／衍生委託（spawned order）模型；own order book、超額成交（overfill）與重複成交（fill）偵測、成交（fill）修正（fill correction）（`OrderFillVoided`），以及四種對帳（reconciliation）回報變體與外部委託（external order）建立。實作核心在 `nautilus-execution` crate（委託（order）執行、emulation 與對帳（reconciliation）的基礎組件），風控在 `nautilus-risk`，兩者均屬 crates 分層的交易層（架構定位見 architecture 頁）。互補頁：reconciliation（live 狀態恢復深掘）、orders/（委託（order）型別）、positions、events/ 與 strategies。
 
 ## 正文
 
@@ -93,8 +93,8 @@ flowchart LR
 
 | 命令                            | 事件                  | 含義                                                     |
 | ------------------------------- | --------------------- | -------------------------------------------------------- |
-| 提交或提交委託清單（order list） | `OrderDenied`         | 本地檢查阻止提交；不發出 `OrderSubmitted` 事件。          |
-| 提交或提交委託清單（order list） | `OrderRejected`       | 提交已進入執行，其後被證明失敗。                         |
+| 提交或提交委託（order）清單（order list） | `OrderDenied`         | 本地檢查阻止提交；不發出 `OrderSubmitted` 事件。          |
+| 提交或提交委託（order）清單（order list） | `OrderRejected`       | 提交已進入執行，其後被證明失敗。                         |
 | 修改                            | `OrderModifyRejected` | 請求的修改被證明失敗。                                   |
 | 取消、全數取消或批次取消        | `OrderCancelRejected` | 請求的取消被證明失敗。                                   |
 
@@ -110,10 +110,10 @@ flowchart LR
 :::note[未知的 live 結果]
 傳輸錯誤、逾時、斷線、task 取消、adapter 請求重試耗盡、缺少確認（acknowledgment）與傳輸後的解析失敗，通常會讓 venue 結果保持未知。HTTP 狀態碼與速率限制，只有在 venue 專屬語義證明命令未被接受時才具確定性。
 
-live 引擎起初讓未知結果保持在途，同時以串流更新、輪詢、查詢或對帳（reconciliation）判定 venue 狀態。之後的在途檢查可在配置的重試上限之後，套用終態的對帳（reconciliation）事件。
+live 引擎起初讓未知結果保持在途（inflight），同時以串流更新、輪詢、查詢或對帳（reconciliation）判定 venue 狀態。之後的在途（inflight）檢查可在配置的重試上限之後，套用終態的對帳（reconciliation）事件。
 :::
 
-**在途委託（in-flight order）**正在等待結果判定：
+**在途（inflight）委託（in-flight order）**正在等待結果判定：
 
 - `SUBMITTED`：初始提交等待接受或駁回（rejected）。
 - `PENDING_UPDATE`：修改等待確認。
@@ -179,8 +179,8 @@ live 對帳（reconciliation）如何監控並解決這些狀態，見[runtime �
 | `CUMULATIVE_INITIAL_MARGIN_CALCULATION_FAILED`   | 累計初始保證金無法計算。                                     |
 | `CUMULATIVE_INITIAL_MARGIN_EXCEEDS_FREE_BALANCE` | 累計初始保證金超過帳戶可用餘額。                             |
 | `REDUCE_ONLY_WOULD_INCREASE_POSITION`            | reduce-only 委託（order）會增加部位（position）。           |
-| `ORDER_LIST_INCOMPLETE`                          | 委託清單（order list）在快取中缺少委託（order）。           |
-| `ORDER_LIST_DENIED`                              | 委託（order）因其委託清單（order list）未通過風控檢查而被拒絕（denied）。 |
+| `ORDER_LIST_INCOMPLETE`                          | 委託（order）清單（order list）在快取中缺少委託（order）。           |
+| `ORDER_LIST_DENIED`                              | 委託（order）因其委託（order）清單（order list）未通過風控檢查而被拒絕（denied）。 |
 | `TRADING_HALTED`                                 | 交易已暫停；新委託（order）被拒絕（denied）。               |
 | `TRADING_STATE_REDUCING`                         | 交易處於縮減狀態；該委託（order）會增加曝險（exposure）。   |
 | `RATE_LIMIT_EXCEEDED`                            | 超過委託（order）提交速率限制。                             |
@@ -188,9 +188,9 @@ live 對帳（reconciliation）如何監控並解決這些狀態，見[runtime �
 | `NO_EXECUTION_CLIENT`                            | 找不到路由命令對應的執行客戶端。                             |
 | `CLIENT_VENUE_MISMATCH`                          | 執行客戶端不處理該委託（order）的 venue。                   |
 | `SUBMIT_FAILED`                                  | 向執行客戶端提交委託（order）失敗。                         |
-| `INVALID_CLIENT_ORDER_ID`                        | 客戶端委託 ID（client order ID）對該 venue 無效。           |
+| `INVALID_CLIENT_ORDER_ID`                        | 客戶端委託（order） ID（client order ID）對該 venue 無效。           |
 | `INVALID_POSITION_ID`                            | 提供的部位（position）ID 對委託（order）提交無效。          |
-| `UNSUPPORTED_ORDER_LIST`                         | venue 不支援請求的委託清單（order list）。                  |
+| `UNSUPPORTED_ORDER_LIST`                         | venue 不支援請求的委託（order）清單（order list）。                  |
 | `UNSUPPORTED_ORDER_TYPE`                         | 委託（order）類型不受支援。                                 |
 | `UNSUPPORTED_TIME_IN_FORCE`                      | 委託（order）的有效時間（time-in-force）不受支援。          |
 | `UNSUPPORTED_TP_SL`                              | venue 不支援請求的停利／停損（take-profit／stop-loss）參數。 |
@@ -198,9 +198,9 @@ live 對帳（reconciliation）如何監控並解決這些狀態，見[runtime �
 
 <!-- END GENERATED: order-denied-reasons -->
 
-## 委託管理系統（order management system，OMS）
+## 委託（order）管理系統（order management system，OMS）
 
-委託管理系統（order management system，OMS）類型決定委託（order）如何映射到金融商品（instrument）的部位（position）。strategy 與 venue（無論模擬或 live）各自使用由 `OmsType` enum 定義的 OMS 類型。
+委託（order）管理系統（order management system，OMS）類型決定委託（order）如何映射到金融商品（instrument）的部位（position）。strategy 與 venue（無論模擬或 live）各自使用由 `OmsType` enum 定義的 OMS 類型。
 
 `OmsType` enum 有三個變體：
 
@@ -235,7 +235,7 @@ venue 部位（position）模式可能需要 adapter 專屬配置，例如 [Bina
 
 此規則仍允許常見的平倉慣用法：`Strategy.close_position(position)` 轉發 `position.id`，在 `NETTING` 下正是該確定性 ID，因此會被接受。若要以任意 ID 標記或分割部位（position），請將 strategy 配置為 `oms_type=HEDGING`。
 
-對 `submit_order_list`，引擎還會在有提供 `position_id` 時，拒絕（denied）任何混合金融商品（instrument）的清單（無論 OMS 為何）。部位（position）屬於單一金融商品（instrument），因此該組合會以明確的 `OrderDenied` 原因被拒絕（denied）。更完整的混合金融商品（instrument）注意事項見[委託清單（order list）](../../../docs/concepts/orders/advanced.md#order-lists)。
+對 `submit_order_list`，引擎還會在有提供 `position_id` 時，拒絕（denied）任何混合金融商品（instrument）的清單（無論 OMS 為何）。部位（position）屬於單一金融商品（instrument），因此該組合會以明確的 `OrderDenied` 原因被拒絕（denied）。更完整的混合金融商品（instrument）注意事項見[委託（order）清單（order list）](../../../docs/concepts/orders/advanced.md#order-lists)。
 
 ### 跨 NETTING 週期的部位（position）重放
 
@@ -343,7 +343,7 @@ Python 執行演算法（execution algorithm）提供快取與 Portfolio 存取�
 每個方法以主委託（primary order）作為第一個引數。預設會從主委託（primary order）數量扣除衍生委託（spawned order）的 `quantity`。傳入 `reduce_primary=False` 可保持主委託（primary order）數量不變。
 
 :::warning
-當 `reduce_primary=True` 時，衍生數量不得超過主委託（primary order）的 `leaves_qty`（剩餘未成交數量）。
+當 `reduce_primary=True` 時，衍生數量不得超過主委託（primary order）的 `leaves_qty`（剩餘未成交（fill）數量）。
 :::
 
 若衍生委託（spawned order）在接受之前被拒絕（denied）或駁回（rejected），被扣除的數量會自動還原到主委託（primary order）。一旦被 venue 接受，該扣減即視為已承諾。
@@ -368,9 +368,9 @@ Python 執行演算法（execution algorithm）提供快取與 Portfolio 存取�
 
 `Cache` 提供兩個主要查詢：
 
-- `orders_for_exec_algorithm(...)`：回傳某演算法的委託（order），可選 venue、金融商品
+- `orders_for_exec_algorithm(...)`：回傳某演算法的委託（order），可選 venue、金融商品（instrument）
   （instrument）、strategy、帳戶與方向篩選。
-- `orders_for_exec_spawn(...)`：回傳主委託（primary order）`ClientOrderId` 對應的主委託
+- `orders_for_exec_spawn(...)`：回傳主委託（primary order）`ClientOrderId` 對應的主委託（primary order）
   （primary order）與其衍生委託（spawned order）。
 
 ## Own order books
@@ -455,22 +455,22 @@ config = LiveExecEngineConfig(
 請依 venue 的執行合約選擇此設定。預設 `False` 保護本地狀態，但在 venue 合法超額成交（overfill）後可能留下差異。`True` 會套用超額數量，且不能取代重複成交（fill）偵測。請使用[執行對帳（reconciliation）](../../../docs/concepts/reconciliation.md)偵測差異。
 :::
 
-## 成交修正（fill correction）
+## 成交（fill）修正（fill correction）
 
-某些 venue 之後可以減少或作廢一筆成交（fill）。Nautilus 將此記錄為 [`OrderFillVoided`](../../../docs/concepts/events/order_fill_voided.md) 事件，絕不以反方向的成交（fill）表示。該事件識別原始交易，並承載累計作廢數量與手續費修正。
+某些 venue 之後可以減少或作廢（void）一筆成交（fill）。Nautilus 將此記錄為 [`OrderFillVoided`](../../../docs/concepts/events/order_fill_voided.md) 事件，絕不以反方向的成交（fill）表示。該事件識別原始交易，並承載累計作廢（void）數量與手續費修正。
 
-執行引擎（execution engine）在向 strategy 與執行演算法（execution algorithm）發布修正前，會重建受影響的委託（order）與部位（position），並刷新 Portfolio 的部位（position）與損益（PnL）快取。支援成交修正（fill correction）的 adapter 會在作廢（void）後請求權威的帳戶刷新。
+執行引擎（execution engine）在向 strategy 與執行演算法（execution algorithm）發布修正前，會重建受影響的委託（order）與部位（position），並刷新 Portfolio 的部位（position）與損益（PnL）快取。支援成交（fill）修正（fill correction）的 adapter 會在作廢（void）後請求權威的帳戶刷新。
 
 > Without a local fill, a non-reopened correction makes the whole order terminal, even when
 > `voided_qty` is less than the order quantity.
 
 adapter 必須在重開型修正、或讓委託（order）保持可執行的部分修正之前，先發布被引用的成交（fill）。沒有本地成交（fill）時，非重開型修正會使整筆委託（order）進入終態，即使 `voided_qty` 小於委託（order）數量。之後的運作狀態回報不會重開 `VOIDED`。完整合約見 [`OrderFillVoided` 契約](../../../docs/concepts/events/order_fill_voided.md#contract)。
 
-### 作廢成交（voided fill）如何發生
+### 作廢（void）成交（voided fill）如何發生
 
 作廢（void）是 venue 對其已回報交易的行動。各資產類別反覆出現的原因有：
 
-- 錯誤執行審查：venue 作廢一筆與執行當時市場明顯不一致的交易，或由交易所系統故障造成的
+- 錯誤執行審查：venue 作廢（void）一筆與執行當時市場明顯不一致的交易，或由交易所系統故障造成的
   交易。
 - 結算失敗：已撮合的交易未能結算，因此該成交（fill）從未產生經濟效果。
 - 事件失效：標的事件被取消或競爭者被撤回，因此已撮合部位（position）不帶曝險（exposure）。
@@ -479,7 +479,7 @@ adapter 必須在重開型修正、或讓委託（order）保持可執行的部�
 > The event does not restate the fill price, so a venue price adjustment is not expressible as a
 > single correction.
 
-該事件不會重述成交價格，因此 venue 的價格調整無法以單一修正表達。
+該事件不會重述成交（fill）價格，因此 venue 的價格調整無法以單一修正表達。
 
 打斷（break）依 venue 以不同方式到達客戶端。FIX venue 透過 [`ExecType <150>`](https://www.onixs.biz/fix-dictionary/5.0.sp2/tagnum_150.html) 值 `H`（trade cancel）與 `G`（trade correct）發出訊號。以帶外方式通知的 venue，則讓打斷（break）透過[執行對帳（reconciliation）](../../../docs/concepts/reconciliation.md)浮現。
 
@@ -493,7 +493,7 @@ adapter 必須在重開型修正、或讓委託（order）保持可執行的部�
 | NYSE             | 明顯錯誤執行（Rule 7.10）。                          | [Clearly erroneous execution review](https://www.nyse.com/trade/cee).                                                                            |
 | Cboe US equities | 明顯錯誤執行（BZX Rule 11.17）。                     | [Clearly erroneous execution form](https://www.cboe.com/us/equities/trading/cee_form/).                                                          |
 | CME Group        | 交易取消與價格調整（Rule 588）。                     | [CME rulebook chapter 5](https://www.cmegroup.com/rulebook/CME/I/5/5.pdf).                                                                       |
-| Betfair          | 作廢投注，以累計作廢大小（`sv`）回報。               | [Void bets on the Stream API](https://support.developer.betfair.com/hc/en-us/articles/360000391492-How-are-void-bets-treated-by-the-Stream-API). |
+| Betfair          | 作廢（void）投注，以累計作廢（void）大小（`sv`）回報。               | [Void bets on the Stream API](https://support.developer.betfair.com/hc/en-us/articles/360000391492-How-are-void-bets-treated-by-the-Stream-API). |
 | Polymarket       | 鏈上回滾或重組後的 `FAILED` 交易狀態。               | [User channel](https://docs.polymarket.com/developers/CLOB/websocket/user-channel).                                                              |
 
 Nautilus adapter 在 venue 於 adapter 消費的串流上發布作廢（void）時，發出 `OrderFillVoided`：[Betfair](../../../docs/integrations/betfair.md#voided-fills) 來自委託（order）變更訊息的 `sv` 欄位，[Polymarket](../../../docs/integrations/polymarket.md#trades) 來自 user channel 的交易狀態。
@@ -522,13 +522,13 @@ adapter 選擇與 venue 事件相符的變體：
 
 ### 僅委託（order）成交（fill）投影
 
-在啟動對帳（reconciliation）期間，有界限的歷史回報可以證明委託（order）的狀態與成交數量，但無法證明其成交（fill）屬於當前部位（position）生命週期。此時引擎只將 `OrderFilled` 事件投影到委託（order）上。委託（order）達到回報的精確狀態，而該成交（fill）不會建立或改變部位（position），也不更新投資組合（portfolio）經濟數字。
+在啟動對帳（reconciliation）期間，有界限的歷史回報可以證明委託（order）的狀態與成交（fill）數量，但無法證明其成交（fill）屬於當前部位（position）生命週期。此時引擎只將 `OrderFilled` 事件投影到委託（order）上。委託（order）達到回報的精確狀態，而該成交（fill）不會建立或改變部位（position），也不更新投資組合（portfolio）經濟數字。
 
 此投影僅適用於對帳（reconciliation）恢復。原始回報仍可用，且權威的部位（position）回報可另行對帳（reconciliation）當前 venue 部位（position）。所需證據見[界限歷史安全性](../../../docs/concepts/reconciliation.md#bounded-history-safety)。
 
 ### 外部委託（external order）的建立
 
-當回報引用快取中不存在的委託（order）時，引擎會建立*外部委託（external order）*。這涵蓋 venue 主動的 ADL、強制平倉（liquidation）或結算、由另一個行程下達的委託（order），以及本地尚未觀察到的委託（order）。引擎會將所有權指派給：
+當回報引用快取中不存在的委託（order）時，引擎會建立*外部委託（external order）*。這涵蓋 venue 主動的 ADL、強制平倉（liquidation）或結算、由另一個行程下達的委託（order），以及本地尚未觀察到的委託（order）。引擎會將所有權（ownership）指派給：
 
 - 透過 `register_external_order_claims` 認領該金融商品（instrument）的 strategy。
 - 作為預設後備的 `EXTERNAL` strategy。

@@ -5,7 +5,7 @@
 
 ## 導讀
 
-本頁是 NT 執行面 spec 測試的完整測試矩陣：以 Rust `ExecTester` strategy（Python 端經 `ExecTesterConfig` 內建暴露）對 adapter 的委託（order）執行功能逐項驗證——從市價／限價／停損與條件單、修改與取消、bracket、旗標，到駁回處理、生命週期與對帳（reconciliation）、選擇權，共 10 個群組、每張測試卡附前置條件、事件序列、通過準則、跳過條件與對應 Python／Rust 配置，頁尾並附 `ExecTesterConfig` 全參數速查表。與 [testing.md](../../../docs/developer_guide/testing.md)（測試總論）及 [spec_data_testing.md](../../../docs/developer_guide/spec_data_testing.md)（資料面 spec 測試）分工：本頁專注「委託（order）執行路徑」的 adapter 驗收，資料連通性應先由資料測試 Spec 驗證。對學習 NT 開發與測試方法論的讀者，這頁示範了 NT 如何用「可重複的測試卡＋事件序列斷言」把 adapter 行為契約化——每個 venue 差異都被迫顯式記錄在 adapter 自己的指南與能力矩陣中，而不是被測試體系默默正規化掉。
+本頁是 NT 執行面 spec 測試的完整測試矩陣：以 Rust `ExecTester` strategy（Python 端經 `ExecTesterConfig` 內建暴露）對 adapter 的委託（order）執行功能逐項驗證——從市價／限價／停損與條件單（conditional order）、修改與取消、bracket、旗標，到駁回處理、生命週期與對帳（reconciliation）、選擇權，共 10 個群組、每張測試卡附前置條件、事件序列、通過準則、跳過條件與對應 Python／Rust 配置，頁尾並附 `ExecTesterConfig` 全參數速查表。與 [testing.md](../../../docs/developer_guide/testing.md)（測試總論）及 [spec_data_testing.md](../../../docs/developer_guide/spec_data_testing.md)（資料面 spec 測試）分工：本頁專注「委託（order）執行路徑」的 adapter 驗收，資料連通性應先由資料測試 Spec 驗證。對學習 NT 開發與測試方法論的讀者，這頁示範了 NT 如何用「可重複的測試卡＋事件序列斷言」把 adapter 行為契約化——每個 venue 差異都被迫顯式記錄在 adapter 自己的指南與能力矩陣中，而不是被測試體系默默正規化掉。
 
 ## 正文
 
@@ -84,7 +84,7 @@ node.run().await?;
 
 ## 基本煙霧測試（smoke test）
 
-一項隨時可跑的快速健全性檢查，例如在修改 adapter 之後或開發迭代之間。tester 啟動時以市價委託（market order）開部位（position），掛出一張 post-only 限價買單與一張限價賣單，等待 30 秒後停止（取消未成交委託（order）並平掉部位（position））。
+一項隨時可跑的快速健全性（soundness）檢查，例如在修改 adapter 之後或開發迭代之間。tester 啟動時以市價委託（market order）開部位（position），掛出一張 post-only 限價買單與一張限價賣單，等待 30 秒後停止（取消未成交（fill）委託（order）並平掉部位（position））。
 
 **Python 配置：**
 
@@ -122,7 +122,7 @@ ExecTesterConfig::builder()
 1. 啟動時：市價委託（market order）成交（fill），開出部位（position）。
 2. 兩張限價委託（order）掛在距最佳 bid／ask `tob_offset_ticks` 處（預設 500 ticks）。
 3. strategy 閒置 30 秒。檢查日誌中的錯誤、被駁回的委託（order）或斷線。
-4. 停止時：取消未成交限價委託（order），以市價委託（market order）平掉部位（position）。
+4. 停止時：取消未成交（fill）限價委託（order），以市價委託（market order）平掉部位（position）。
 
 **通過準則：** 日誌無錯誤、部位（position）乾淨地開立與平掉、限價委託（order）被 venue 確認（acknowledgment）。
 
@@ -365,7 +365,7 @@ ExecTesterConfig::builder()
 | **前置條件**      | 已有 TC-E01 或 TC-E02 開出的部位（position）。                          |
 | **操作**          | 停止 strategy；ExecTester 以市價委託（market order）平掉部位（position）。                          |
 | **事件序列**      | `OrderInitialized` -> `OrderSubmitted` -> `OrderAccepted` -> `OrderFilled`（平倉委託（order））。|
-| **通過準則**      | 部位（position）已平，或僅剩低於精度的精確殘餘量；無未成交委託（order）殘留。                |
+| **通過準則**      | 部位（position）已平，或僅剩低於精度的精確殘餘量；無未成交（fill）委託（order）殘留。                |
 | **跳過條件**      | adapter 不支援市價委託（market order）。                                |
 
 **注意事項：**
@@ -417,9 +417,9 @@ ExecTesterConfig::builder()
 | TC-E10 | 限價 BUY GTC          | 在 TOB（最佳報價層（top of book））下方掛 GTC 限價買單，驗證被接受。| 永不。    |
 | TC-E11 | 限價 SELL GTC         | 在 TOB 上方掛 GTC 限價賣單，驗證被接受。                        | 永不。    |
 | TC-E12 | 限價 BUY 與 SELL 成對 | 同時掛兩側，驗證兩張都被接受。                                  | 永不。    |
-| TC-E13 | 限價 IOC 主動成交（fill）     | 以主動價掛限價 IOC，預期成交（fill）。                                  | 無 IOC。  |
+| TC-E13 | 限價 IOC 主動成交（fill）     | 以主動價（aggressive / passive price）掛限價 IOC，預期成交（fill）。                                  | 無 IOC。  |
 | TC-E14 | 限價 IOC 被動無成交（fill）   | 限價 IOC 掛離市價處，預期被取消。                               | 無 IOC。  |
-| TC-E15 | 限價 FOK 成交（fill）         | 以主動價掛限價 FOK，預期成交（fill）。                                  | 無 FOK。  |
+| TC-E15 | 限價 FOK 成交（fill）         | 以主動價（aggressive / passive price）掛限價 FOK，預期成交（fill）。                                  | 無 FOK。  |
 | TC-E16 | 限價 FOK 無成交（fill）       | 限價 FOK 掛離市價處，預期被取消。                               | 無 FOK。  |
 | TC-E17 | 限價 GTD             | 帶到期時間的限價委託（order），驗證被接受。                              | 無 GTD。  |
 | TC-E18 | 限價 GTD 到期         | 驗證到期時的文檔化終態事件。                                    | 無 GTD。  |
@@ -439,7 +439,7 @@ ExecTesterConfig::builder()
 
 - `tob_offset_ticks`（預設 500）把委託（order）掛得離市場夠遠，避免意外成交（fill）。
 - 驗證委託（order）以 `OrderStatus.ACCEPTED` 出現在 cache 中。
-- 委託（order）應保持未成交，直到被明確取消。
+- 委託（order）應保持未成交（fill），直到被明確取消。
 
 **Python 配置：**
 
@@ -547,14 +547,14 @@ ExecTesterConfig::builder()
 | 欄位              | 內容                                                                    |
 | ----------------- | ----------------------------------------------------------------------- |
 | **前置條件**      | adapter 已連線、金融商品（instrument）已載入、quote 流動中。            |
-| **操作**          | 以最佳 ask 或以上（主動價）提交限價買 IOC。                             |
+| **操作**          | 以最佳 ask 或以上（主動價（aggressive / passive price））提交限價買 IOC。                             |
 | **事件序列**      | `OrderInitialized` -> `OrderSubmitted` -> `OrderAccepted` -> `OrderFilled`。|
 | **通過準則**      | 委託（order）立即成交（fill）；部位（position）開立。                  |
 | **跳過條件**      | adapter 不支援 IOC TIF。                                                |
 
 **注意事項：**
 
-- 本測試需要手動建立委託（order）或 adapter 專屬配置，因為 ExecTester 預設的限價委託（order）掛單使用 GTC TIF。
+- 本測試需要手動建立委託（order）或 adapter 專屬配置，因為 ExecTester 預設的限價委託（order）掛單（resting order）使用 GTC TIF。
 - 未立即成交（fill）的 IOC 委託（order）會被 venue 取消。
 
 ### TC-E14：限價 IOC 被動——無成交（fill）
@@ -562,21 +562,21 @@ ExecTesterConfig::builder()
 | 欄位              | 內容                                                                      |
 | ----------------- | ------------------------------------------------------------------------- |
 | **前置條件**      | adapter 已連線、金融商品（instrument）已載入、quote 流動中。              |
-| **操作**          | 在遠低於市價處（被動價）提交限價買 IOC。                                  |
+| **操作**          | 在遠低於市價處（被動價（aggressive / passive price））提交限價買 IOC。                                  |
 | **事件序列**      | `OrderInitialized` -> `OrderSubmitted` -> `OrderAccepted` -> `OrderCanceled`。|
 | **通過準則**      | 委託（order）被 venue 立即取消，無成交（fill）。                         |
 | **跳過條件**      | adapter 不支援 IOC TIF。                                                  |
 
 **注意事項：**
 
-- venue 應取消未成交的 IOC 委託（order）；驗證 `OrderCanceled` 事件（而非 `OrderExpired`）。
+- venue 應取消未成交（fill）的 IOC 委託（order）；驗證 `OrderCanceled` 事件（而非 `OrderExpired`）。
 
 ### TC-E15：限價 FOK 成交（fill）
 
 | 欄位              | 內容                                                                     |
 | ----------------- | ------------------------------------------------------------------------ |
 | **前置條件**      | adapter 已連線、金融商品（instrument）已載入、quote 流動中、book 深度充足。|
-| **操作**          | 以主動價提交限價買 FOK，數量在最佳報價層（top of book）深度內。          |
+| **操作**          | 以主動價（aggressive / passive price）提交限價買 FOK，數量在最佳報價層（top of book）深度內。          |
 | **事件序列**      | `OrderInitialized` -> `OrderSubmitted` -> `OrderAccepted` -> `OrderFilled`。|
 | **通過準則**      | 委託（order）以單次成交（fill）事件完整成交（fill）。                            |
 | **跳過條件**      | adapter 不支援 FOK TIF。                                                 |
@@ -638,7 +638,7 @@ ExecTesterConfig::builder()
 
 | 欄位              | 內容                                                                      |
 | ----------------- | ------------------------------------------------------------------------- |
-| **前置條件**      | 已有 TC-E17 的未成交 GTD 限價委託（order），使用 venue 支援的最短到期時間。       |
+| **前置條件**      | 已有 TC-E17 的未成交（fill） GTD 限價委託（order），使用 venue 支援的最短到期時間。       |
 | **操作**          | 等待 GTD 到期時間經過。                                                   |
 | **事件序列**      | 預設為 `OrderExpired`，或 adapter 文檔記錄的終態事件。                    |
 | **通過準則**      | 委託（order）在 venue 到期時達到 adapter 文檔記錄的終態。                 |
@@ -670,7 +670,7 @@ ExecTesterConfig::builder()
 
 ## Group 3：停損與條件單（conditional order）
 
-測試停損（stop）與條件單型別。這些委託（order）會掛在 venue 上，直到觸發條件滿足。支援 venue 原生條件單的 adapter，還應驗證未成交的觸發單會出現在重啟對帳（reconciliation）中，而不只出現在一般的未成交委託（order）端點。
+測試停損（stop）與條件單（conditional order）型別。這些委託（order）會掛在 venue 上，直到觸發條件滿足。支援 venue 原生條件單（conditional order）的 adapter，還應驗證未成交（fill）的觸發單會出現在重啟對帳（reconciliation）中，而不只出現在一般的未成交（fill）委託（order）端點。
 
 | TC     | 名稱                  | 說明                                           | 跳過條件              |
 | ------ | --------------------- | ---------------------------------------------- | --------------------- |
@@ -690,7 +690,7 @@ ExecTesterConfig::builder()
 | **前置條件**      | adapter 已連線、金融商品（instrument）已載入、quote 流動中。|
 | **操作**          | ExecTester 在當前 ask 上方掛 StopMarket 買單。             |
 | **事件序列**      | `OrderInitialized` -> `OrderSubmitted` -> `OrderAccepted`。|
-| **通過準則**      | 停損單以正確的觸發價與 side=BUY 被 venue 接受。            |
+| **通過準則**      | 停損單（stop order）以正確的觸發價與 side=BUY 被 venue 接受。            |
 | **跳過條件**      | adapter 不支援 `StopMarket` 委託（order）。                |
 
 **注意事項：**
@@ -699,7 +699,7 @@ ExecTesterConfig::builder()
 - 委託（order）不應立即觸發（觸發價高於市價）。
 - 對觸發簽章長效的 venue，驗證觸發單簽章到期使用 venue 的觸發單時間窗，而不是一般委託（order）的到期時間。
 - 驗證觸發與成交（fill）需要市場移動，測試期間未必發生。
-- 接受之後，重啟或強制對帳（reconciliation）；當 venue 把觸發單放在獨立端點時，驗證該委託（order）仍以未成交委託（order）回報出現。
+- 接受之後，重啟或強制對帳（reconciliation）；當 venue 把觸發單放在獨立端點時，驗證該委託（order）仍以未成交（fill）委託（order）回報出現。
 
 **Python 配置：**
 
@@ -741,7 +741,7 @@ ExecTesterConfig::builder()
 | **前置條件**      | adapter 已連線、金融商品（instrument）已載入、quote 流動中。|
 | **操作**          | ExecTester 在當前 bid 下方掛 StopMarket 賣單。             |
 | **事件序列**      | `OrderInitialized` -> `OrderSubmitted` -> `OrderAccepted`。|
-| **通過準則**      | 停損單以正確的觸發價與 side=SELL 被 venue 接受。           |
+| **通過準則**      | 停損單（stop order）以正確的觸發價與 side=SELL 被 venue 接受。           |
 | **跳過條件**      | adapter 不支援 `StopMarket` 委託（order）。                |
 
 **Python 配置：**
@@ -919,19 +919,19 @@ ExecTesterConfig::builder()
 
 | TC     | 名稱                    | 說明                                               | 跳過條件               |
 | ------ | ----------------------- | -------------------------------------------------- | ---------------------- |
-| TC-E30 | 修改限價 BUY 價格       | 把未成交限價買單改到新價格。                       | 無修改支援。           |
-| TC-E31 | 修改限價 SELL 價格      | 把未成交限價賣單改到新價格。                       | 無修改支援。           |
-| TC-E32 | 取消重送限價 BUY        | 取消並以新價格重新提交限價買單。                   | 永不。                 |
-| TC-E33 | 取消重送限價 SELL       | 取消並以新價格重新提交限價賣單。                   | 永不。                 |
-| TC-E34 | 修改停損觸發價          | 修改停損單的觸發價。                               | 無修改或無停損單。     |
-| TC-E35 | 取消重送停損單          | 取消並以新觸發價重新提交停損單。                   | 無停損單。             |
+| TC-E30 | 修改限價 BUY 價格       | 把未成交（fill）限價買單改到新價格。                       | 無修改支援。           |
+| TC-E31 | 修改限價 SELL 價格      | 把未成交（fill）限價賣單改到新價格。                       | 無修改支援。           |
+| TC-E32 | 取消重送（cancel-replace）限價 BUY        | 取消並以新價格重新提交限價買單。                   | 永不。                 |
+| TC-E33 | 取消重送（cancel-replace）限價 SELL       | 取消並以新價格重新提交限價賣單。                   | 永不。                 |
+| TC-E34 | 修改停損觸發價          | 修改停損單（stop order）的觸發價。                               | 無修改或無停損單（stop order）。     |
+| TC-E35 | 取消重送（cancel-replace）停損單（stop order）          | 取消並以新觸發價重新提交停損單（stop order）。                   | 無停損單（stop order）。             |
 | TC-E36 | 修改被拒絕（denied）    | 在不支援修改的 adapter 上嘗試修改。               | adapter 支援修改。     |
 
 ### TC-E30：修改限價 BUY 價格
 
 | 欄位              | 內容                                                                    |
 | ----------------- | ------------------------------------------------------------------------ |
-| **前置條件**      | 已有 TC-E10 的未成交 GTC 限價買單。                                      |
+| **前置條件**      | 已有 TC-E10 的未成交（fill） GTC 限價買單。                                      |
 | **操作**          | 市場移動時，ExecTester 把限價買單改到新價格（`modify_orders_to_maintain_tob_offset=True`）。|
 | **事件序列**      | `OrderPendingUpdate` -> `OrderUpdated`。                                 |
 | **通過準則**      | `OrderUpdated` 事件帶新價格被記錄；委託（order）脫離 `PendingUpdate`。   |
@@ -976,7 +976,7 @@ ExecTesterConfig::builder()
 
 | 欄位              | 內容                                                                   |
 | ----------------- | ----------------------------------------------------------------------- |
-| **前置條件**      | 已有 TC-E11 的未成交 GTC 限價賣單。                                     |
+| **前置條件**      | 已有 TC-E11 的未成交（fill） GTC 限價賣單。                                     |
 | **操作**          | 市場移動時，ExecTester 把限價賣單改到新價格。                           |
 | **事件序列**      | `OrderPendingUpdate` -> `OrderUpdated`。                                |
 | **通過準則**      | `OrderUpdated` 事件帶新價格被記錄；委託（order）脫離 `PendingUpdate`。  |
@@ -1011,15 +1011,15 @@ ExecTesterConfig::builder()
     .build()?
 ```
 
-### TC-E32：取消重送限價 BUY
+### TC-E32：取消重送（cancel-replace）限價 BUY
 
 | 欄位              | 內容                                                                     |
 | ----------------- | ------------------------------------------------------------------------- |
-| **前置條件**      | 已有未成交 GTC 限價買單。                                                 |
+| **前置條件**      | 已有未成交（fill） GTC 限價買單。                                                 |
 | **操作**          | 市場移動時，ExecTester 取消限價買單並以新價格重新提交。                   |
 | **事件序列**      | `OrderPendingCancel` -> `OrderCanceled` -> `OrderInitialized` -> `OrderSubmitted` -> `OrderAccepted`。|
 | **通過準則**      | 原委託（order）被取消、新委託（order）以更新後的價格被接受。                       |
-| **跳過條件**      | 永不（取消重送永遠可用）。                                                |
+| **跳過條件**      | 永不（取消重送（cancel-replace）永遠可用）。                                                |
 
 **注意事項：**
 
@@ -1055,11 +1055,11 @@ ExecTesterConfig::builder()
     .build()?
 ```
 
-### TC-E33：取消重送限價 SELL
+### TC-E33：取消重送（cancel-replace）限價 SELL
 
 | 欄位              | 內容                                                                     |
 | ----------------- | ------------------------------------------------------------------------- |
-| **前置條件**      | 已有未成交 GTC 限價賣單。                                                 |
+| **前置條件**      | 已有未成交（fill） GTC 限價賣單。                                                 |
 | **操作**          | ExecTester 取消限價賣單並以新價格重新提交。                               |
 | **事件序列**      | `OrderPendingCancel` -> `OrderCanceled` -> `OrderInitialized` -> `OrderSubmitted` -> `OrderAccepted`。|
 | **通過準則**      | 原委託（order）被取消、新委託（order）以更新後的價格被接受。                       |
@@ -1098,11 +1098,11 @@ ExecTesterConfig::builder()
 
 | 欄位              | 內容                                                                     |
 | ----------------- | ------------------------------------------------------------------------- |
-| **前置條件**      | 已有 TC-E20 或 TC-E22 的未成交停損單。                                   |
+| **前置條件**      | 已有 TC-E20 或 TC-E22 的未成交（fill）停損單（stop order）。                                   |
 | **操作**          | 市場移動時，ExecTester 修改停損觸發價（`modify_stop_orders_to_maintain_offset=True`）。|
 | **事件序列**      | `OrderPendingUpdate` -> `OrderUpdated`。                                 |
 | **通過準則**      | `OrderUpdated` 事件帶新觸發價被記錄；委託（order）脫離 `PendingUpdate`。 |
-| **跳過條件**      | adapter 不支援原生停損修改，或不支援停損單。                             |
+| **跳過條件**      | adapter 不支援原生停損修改，或不支援停損單（stop order）。                             |
 
 **注意事項：**
 
@@ -1135,20 +1135,20 @@ ExecTesterConfig::builder()
     .build()?
 ```
 
-### TC-E35：取消重送停損單
+### TC-E35：取消重送（cancel-replace）停損單（stop order）
 
 | 欄位              | 內容                                                                     |
 | ----------------- | ------------------------------------------------------------------------- |
-| **前置條件**      | 已有未成交停損單。                                                       |
-| **操作**          | ExecTester 取消停損單並以新觸發價重新提交。                               |
+| **前置條件**      | 已有未成交（fill）停損單（stop order）。                                                       |
+| **操作**          | ExecTester 取消停損單（stop order）並以新觸發價重新提交。                               |
 | **事件序列**      | `OrderPendingCancel` -> `OrderCanceled` -> `OrderInitialized` -> `OrderSubmitted` -> `OrderAccepted`。|
-| **通過準則**      | 原停損單被取消、新停損單以更新後的觸發價被接受。                          |
-| **跳過條件**      | 不支援停損單。                                                           |
+| **通過準則**      | 原停損單（stop order）被取消、新停損單（stop order）以更新後的觸發價被接受。                          |
+| **跳過條件**      | 不支援停損單（stop order）。                                                           |
 
 **注意事項：**
 
 - 這是不支援原生觸發單重送的 venue 的必經路徑。
-- 新停損單被接受後，重啟或強制對帳（reconciliation），驗證只剩恰好一張現行觸發單。
+- 新停損單（stop order）被接受後，重啟或強制對帳（reconciliation），驗證只剩恰好一張現行觸發單。
 
 **Python 配置：**
 
@@ -1181,7 +1181,7 @@ ExecTesterConfig::builder()
 
 | 欄位              | 內容                                                                  |
 | ----------------- | ---------------------------------------------------------------------- |
-| **前置條件**      | 已有未成交限價委託（order），adapter 不支援修改。                     |
+| **前置條件**      | 已有未成交（fill）限價委託（order），adapter 不支援修改。                     |
 | **操作**          | 嘗試修改該委託（以程式方式，而非透過 ExecTester 自動維護）。          |
 | **事件序列**      | `OrderModifyRejected`。                                                |
 | **通過準則**      | 修改嘗試產生帶原因的 `OrderModifyRejected` 事件；原委託（order）保持不變。     |
@@ -1189,7 +1189,7 @@ ExecTesterConfig::builder()
 
 **注意事項：**
 
-- 本測試對象是 adapter 的駁回（rejected）路徑，不是 ExecTester 的取消重送邏輯。
+- 本測試對象是 adapter 的駁回（rejected）路徑，不是 ExecTester 的取消重送（cancel-replace）邏輯。
 - 駁回原因應表明不支援修改。
 
 ---
@@ -1200,8 +1200,8 @@ ExecTesterConfig::builder()
 
 | TC     | 名稱                    | 說明                                                 | 跳過條件         |
 | ------ | ----------------------- | ---------------------------------------------------- | ---------------- |
-| TC-E40 | 取消單張限價委託（order）        | 取消一張未成交限價委託（order）。                             | 永不。           |
-| TC-E41 | 停止時取消全部          | strategy 停止時取消所有未成交委託（預設）。          | 永不。           |
+| TC-E40 | 取消單張限價委託（order）        | 取消一張未成交（fill）限價委託（order）。                             | 永不。           |
+| TC-E41 | 停止時取消全部          | strategy 停止時取消所有未成交（fill）委託（預設）。          | 永不。           |
 | TC-E42 | 停止時逐張取消          | 停止時逐張取消委託（order）。                                 | 永不。           |
 | TC-E43 | 停止時批次取消          | 停止時透過批次 API 取消委託（order）。                        | 無批次取消。     |
 | TC-E44 | 取消已取消的委託（order）        | 驗證文檔化的駁回結果或冪等結果。                     | 永不。           |
@@ -1210,10 +1210,10 @@ ExecTesterConfig::builder()
 
 | 欄位              | 內容                                                        |
 | ----------------- | ------------------------------------------------------------|
-| **前置條件**      | 已有 TC-E10 或 TC-E11 的未成交 GTC 限價委託（order）。               |
-| **操作**          | 停止 strategy；ExecTester 取消未成交限價委託（order）。              |
+| **前置條件**      | 已有 TC-E10 或 TC-E11 的未成交（fill） GTC 限價委託（order）。               |
+| **操作**          | 停止 strategy；ExecTester 取消未成交（fill）限價委託（order）。              |
 | **事件序列**      | `OrderPendingCancel` -> `OrderCanceled`。                   |
-| **通過準則**      | 委託（order）狀態轉為 CANCELED；無未成交委託（order）殘留。                   |
+| **通過準則**      | 委託（order）狀態轉為 CANCELED；無未成交（fill）委託（order）殘留。                   |
 | **跳過條件**      | 永不。                                                      |
 
 **注意事項：**
@@ -1254,10 +1254,10 @@ ExecTesterConfig::builder()
 
 | 欄位              | 內容                                                         |
 | ----------------- | -------------------------------------------------------------|
-| **前置條件**      | 多張未成交委託（TC-E12 的限價買單＋限價賣單）。              |
+| **前置條件**      | 多張未成交（fill）委託（TC-E12 的限價買單＋限價賣單）。              |
 | **操作**          | 以 `cancel_orders_on_stop=True`（預設）停止 strategy。       |
 | **事件序列**      | 每張委託（order）：`OrderPendingCancel` -> `OrderCanceled`。          |
-| **通過準則**      | 所有未成交委託（order）被取消；無未成交委託（order）殘留。            |
+| **通過準則**      | 所有未成交（fill）委託（order）被取消；無未成交（fill）委託（order）殘留。            |
 | **跳過條件**      | 永不。                                                       |
 
 **Python 配置：**
@@ -1293,7 +1293,7 @@ ExecTesterConfig::builder()
 
 | 欄位              | 內容                                                         |
 | ----------------- | -------------------------------------------------------------|
-| **前置條件**      | 多張未成交委託（order）。                                             |
+| **前置條件**      | 多張未成交（fill）委託（order）。                                             |
 | **操作**          | 以 `use_individual_cancels_on_stop=True` 停止。              |
 | **事件序列**      | 每張委託（order）各自 `OrderPendingCancel` -> `OrderCanceled`。       |
 | **通過準則**      | 每張委託（order）被逐一取消；全部達到 CANCELED 狀態。        |
@@ -1332,7 +1332,7 @@ ExecTesterConfig::builder()
 
 | 欄位              | 內容                                                            |
 | ----------------- | ----------------------------------------------------------------|
-| **前置條件**      | 多張未成交委託（order），adapter 支援批次取消。                          |
+| **前置條件**      | 多張未成交（fill）委託（order），adapter 支援批次取消。                          |
 | **操作**          | 以 `use_batch_cancel_on_stop=True` 停止。                       |
 | **事件序列**      | 所有委託（order）批次 `OrderPendingCancel` -> `OrderCanceled`。          |
 | **通過準則**      | 所有委託（order）經單次批次請求取消；全部達到 CANCELED 狀態。   |
@@ -1493,7 +1493,7 @@ ExecTesterConfig::builder()
 | 欄位              | 內容                                                          |
 | ----------------- | ---------------------------------------------------------------|
 | **前置條件**      | adapter 已連線、金融商品（instrument）已載入、quote 流動中。   |
-| **操作**          | ExecTester 以 `use_post_only=True` 在被動價掛限價買單。        |
+| **操作**          | ExecTester 以 `use_post_only=True` 在被動價（aggressive / passive price）掛限價買單。        |
 | **事件序列**      | `OrderInitialized` -> `OrderSubmitted` -> `OrderAccepted`。    |
 | **通過準則**      | 委託（order）以 maker 委託（order）被接受；post-only 旗標被 venue 確認（acknowledgment）。|
 | **跳過條件**      | adapter 不支援 post-only 旗標。                                |
@@ -1771,7 +1771,7 @@ ExecTesterConfig::builder()
 
 - `OrderDenied` 發生在 adapter 層、委託（order）到達 venue 之前。
 - 這與來自 venue 的 `OrderRejected` 不同。
-- 透過配置一種 adapter 不支援的停損單型別來測試。
+- 透過配置一種 adapter 不支援的停損單（stop order）型別來測試。
 
 ### TC-E73：不支援的 TIF
 
@@ -1799,10 +1799,10 @@ TC-E88 與 TC-E89 以離線方式跑：作為確定性的 adapter 單元或整�
 | TC     | 名稲                        | 說明                                                     | 跳過條件                          |
 | ------ | --------------------------- | -------------------------------------------------------- | ---------------------------------- |
 | TC-E80 | 啟動時開部位（position）                | strategy 一啟動就開部位（position）。                                | 無市價委託（market order）。                      |
-| TC-E81 | 停止時取消委託（order）              | strategy 停止時取消所有未成交委託（order）。                      | 永不。                            |
+| TC-E81 | 停止時取消委託（order）              | strategy 停止時取消所有未成交（fill）委託（order）。                      | 永不。                            |
 | TC-E82 | 停止時平部位（position）                | strategy 停止時平掉未平倉部位（position）。                          | 無市價委託（market order）。                      |
 | TC-E83 | 停止時退訂                  | strategy 停止時從資料饋送退訂。                          | 無退訂支援。                      |
-| TC-E84 | 對帳（reconciliation）未成交委託（order）              | 對帳（reconciliation）先前 session 留在 venue 的未成交委託（order）。               | 永不。                            |
+| TC-E84 | 對帳（reconciliation）未成交（fill）委託（order）              | 對帳（reconciliation）先前 session 留在 venue 的未成交（fill）委託（order）。               | 永不。                            |
 | TC-E85 | 對帳（reconciliation）已成交（fill）委託（order）              | 對帳（reconciliation）先前 session 的已成交（fill）委託（order）。                          | 永不。                            |
 | TC-E86 | 對帳（reconciliation）多頭部位（position）                | 對帳（reconciliation）既有的未平多頭部位（position）。                                 | 永不。                            |
 | TC-E87 | 對帳（reconciliation）空頭部位（position）                | 對帳（reconciliation）既有的未平空頭部位（position）。                                 | 永不。                            |
@@ -1848,10 +1848,10 @@ ExecTesterConfig::builder()
 
 | 欄位              | 內容                                                             |
 | ----------------- | ------------------------------------------------------------------ |
-| **前置條件**      | strategy session 留下的未成交限價委託（order）。                           |
+| **前置條件**      | strategy session 留下的未成交（fill）限價委託（order）。                           |
 | **操作**          | 以 `cancel_orders_on_stop=True`（預設）停止 strategy。            |
-| **事件序列**      | 每張未成交委託（order）：`OrderPendingCancel` -> `OrderCanceled`。         |
-| **通過準則**      | 所有 strategy 持有的未成交委託（order）在停止時被取消。                    |
+| **事件序列**      | 每張未成交（fill）委託（order）：`OrderPendingCancel` -> `OrderCanceled`。         |
+| **通過準則**      | 所有 strategy 持有的未成交（fill）委託（order）在停止時被取消。                    |
 | **跳過條件**      | 永不。                                                            |
 
 ### TC-E82：停止時平部位（position）
@@ -1861,7 +1861,7 @@ ExecTesterConfig::builder()
 | **前置條件**      | strategy session 留下的未平倉部位（position）。                                      |
 | **操作**          | 以 `close_positions_on_stop=True`（預設）停止 strategy。                 |
 | **事件序列**      | 平倉委託（order）：`OrderInitialized` -> `OrderSubmitted` -> `OrderAccepted` -> `OrderFilled`。|
-| **通過準則**      | 部位（position）已平，或僅剩低於精度的精確殘餘量；無未成交委託（order）殘留。                 |
+| **通過準則**      | 部位（position）已平，或僅剩低於精度的精確殘餘量；無未成交（fill）委託（order）殘留。                 |
 | **跳過條件**      | adapter 不支援市價委託（market order）。                                 |
 
 ### TC-E83：停止時退訂
@@ -1899,19 +1899,19 @@ ExecTesterConfig::builder()
     .build()?
 ```
 
-### TC-E84：對帳（reconciliation）未成交委託（order）
+### TC-E84：對帳（reconciliation）未成交（fill）委託（order）
 
 | 欄位              | 內容                                                                       |
 | ----------------- | --------------------------------------------------------------------------- |
-| **前置條件**      | venue 上有先前 session 留下的一張或多張未成交限價委託（order）。                    |
+| **前置條件**      | venue 上有先前 session 留下的一張或多張未成交（fill）限價委託（order）。                    |
 | **操作**          | 以 `reconciliation=True` 啟動 node。                                       |
-| **事件序列**      | 為每張未成交委託（order）產生 `OrderStatusReport`。                                 |
-| **通過準則**      | 每張未成交委託（order）載入 cache，含正確的 `venue_order_id`、status=ACCEPTED、價格、數量、side 與委託（order）型別。|
+| **事件序列**      | 為每張未成交（fill）委託（order）產生 `OrderStatusReport`。                                 |
+| **通過準則**      | 每張未成交（fill）委託（order）載入 cache，含正確的 `venue_order_id`、status=ACCEPTED、價格、數量、side 與委託（order）型別。|
 | **跳過條件**      | 永不。                                                                     |
 
 **注意事項：**
 
-- 從先前的測試 session 留下未成交限價委託（停止時不要取消）。
+- 從先前的測試 session 留下未成交（fill）限價委託（停止時不要取消）。
 - 使用 `external_order_claims` 認領該金融商品（instrument），讓 adapter 對它進行對帳（reconciliation）。
 - 驗證對帳（reconciliation）後的委託（order）數量與 venue 回報的數量一致。
 
@@ -1968,7 +1968,7 @@ ExecTesterConfig::builder()
 | 欄位              | 內容                                                                        |
 | ----------------- | ---------------------------------------------------------------------------- |
 | **前置條件**      | 確定性夾具（fixture）為一筆自有且已確認的成交（fill）產生超出範圍的手續費。 |
-| **操作**          | 以該夾具演練直接成交（fill）、批量狀態、定向回報與推斷成交（fill）的手續費路徑。            |
+| **操作**          | 以該夾具（fixture）演練直接成交（fill）、批量狀態、定向回報與推斷成交（fill）的手續費路徑。            |
 | **事件序列**      | 回報請求回傳錯誤；引擎對帳（reconciliation）記錄一個 hook 錯誤，且不發出任何後備的推斷成交（fill）。  |
 | **通過準則**      | 錯誤可觀察；啟動失敗或推斷工作延後；之後的有效回應恰好對帳（reconciliation）一次。            |
 | **跳過條件**      | adapter 不為成交（fill）回報計算手續費。                                            |
@@ -2002,7 +2002,7 @@ ExecTesterConfig::builder()
 
 ## Group 10：選擇權（options）交易
 
-測試選擇權專屬的執行行為。選擇權金融商品（instrument）通常有別於線性衍生品的限制：venue 可能限制委託（order）型別、支援替代定價模式、或不允許條件單。確切限制依 venue 而異；查閱 adapter 指南。
+測試選擇權專屬的執行行為。選擇權金融商品（instrument）通常有別於線性衍生品的限制：venue 可能限制委託（order）型別、支援替代定價模式、或不允許條件單（conditional order）。確切限制依 venue 而異；查閱 adapter 指南。
 
 這些測試需要 `CryptoOption` 金融商品（instrument）。使用具有合理流動性的價外（OTM）選擇權以利成交（fill）。
 
@@ -2012,9 +2012,9 @@ ExecTesterConfig::builder()
 | TC-E91  | 選擇權限價 SELL           | 對選擇權金融商品（instrument）掛限價賣單。                                    | 無選擇權支援。     |
 | TC-E92  | 替代定價限價單            | 透過 `order_params` 以 adapter 專屬定價掛限價委託（order）。             | 無替代定價。       |
 | TC-E94  | 不支援型別被拒絕（denied） | 提交 adapter 對選擇權會拒絕的委託（order）型別。                         | 無選擇權支援。     |
-| TC-E96  | 條件單被駁回（rejected）  | 對選擇權提交停損／條件單；預期被駁回。                          | 無選擇權支援。     |
+| TC-E96  | 條件單（conditional order）被駁回（rejected）  | 對選擇權提交停損／條件單（conditional order）；預期被駁回。                          | 無選擇權支援。     |
 | TC-E99  | FOK 限價選擇權            | 對選擇權金融商品（instrument）掛 FOK 限價委託（order）。                               | 無選擇權 FOK。     |
-| TC-E100 | 取消選擇權委託（order）            | 取消選擇權金融商品（instrument）上的未成交限價委託（order）。                          | 無選擇權支援。     |
+| TC-E100 | 取消選擇權委託（order）            | 取消選擇權金融商品（instrument）上的未成交（fill）限價委託（order）。                          | 無選擇權支援。     |
 | TC-E101 | 對帳（reconciliation）選擇權部位（position）            | 對帳（reconciliation）先前 session 的未平選擇權部位（position）。                             | 無選擇權支援。     |
 
 ### TC-E90：選擇權限價 BUY
@@ -2022,7 +2022,7 @@ ExecTesterConfig::builder()
 | 欄位              | 內容                                                                    |
 | ----------------- | ------------------------------------------------------------------------- |
 | **前置條件**      | adapter 已連線、選擇權金融商品（instrument）已載入、quote 流動中。       |
-| **操作**          | ExecTester 以被動價對選擇權掛限價買單。                                 |
+| **操作**          | ExecTester 以被動價（aggressive / passive price）對選擇權掛限價買單。                                 |
 | **事件序列**      | `OrderInitialized` -> `OrderSubmitted` -> `OrderAccepted`。              |
 | **通過準則**      | 委託（order）被 venue 接受，含正確的金融商品（instrument）、side、價格與數量。        |
 | **跳過條件**      | adapter 不支援選擇權交易。                                              |
@@ -2044,7 +2044,7 @@ ExecTesterConfig(
 | 欄位              | 內容                                                                    |
 | ----------------- | ------------------------------------------------------------------------- |
 | **前置條件**      | adapter 已連線、選擇權金融商品（instrument）已載入、quote 流動中。       |
-| **操作**          | ExecTester 以被動價對選擇權掛限價賣單。                                 |
+| **操作**          | ExecTester 以被動價（aggressive / passive price）對選擇權掛限價賣單。                                 |
 | **事件序列**      | `OrderInitialized` -> `OrderSubmitted` -> `OrderAccepted`。              |
 | **通過準則**      | 委託（order）被 venue 接受，含正確的金融商品（instrument）、side、價格與數量。        |
 | **跳過條件**      | adapter 不支援選擇權交易。                                              |
@@ -2105,20 +2105,20 @@ ExecTesterConfig(
 - ExecTester 可在選擇權金融商品（instrument）上透過 `open_position_on_start_qty` 觸發市價委託（market order）。部分不支援的型別（如 `MarketToLimit`）需要手動或程式化提交。
 - 對 adapter 文檔記錄的每種不支援型別各測一次。
 
-### TC-E96：選擇權條件單被駁回（rejected）
+### TC-E96：選擇權條件單（conditional order）被駁回（rejected）
 
 | 欄位              | 內容                                                                     |
 | ----------------- | --------------------------------------------------------------------------- |
 | **前置條件**      | adapter 已連線、選擇權金融商品（instrument）已載入。                       |
 | **操作**          | 對選擇權金融商品（instrument）提交條件單（conditional order）。                          |
 | **事件序列**      | 依 adapter 而定：`OrderDenied`（提交前）或 `OrderSubmitted` -> `OrderRejected`（提交後）。|
-| **通過準則**      | 委託（order）無成交（fill）；原因指名不支援的條件單型別。                          |
-| **跳過條件**      | adapter 不支援選擇權，或 adapter 支援選擇權條件單。                       |
+| **通過準則**      | 委託（order）無成交（fill）；原因指名不支援的條件單（conditional order）型別。                          |
+| **跳過條件**      | adapter 不支援選擇權，或 adapter 支援選擇權條件單（conditional order）。                       |
 
 **注意事項：**
 
-- 對 adapter 文檔記錄為選擇權不支援的每種條件單型別各測一次（如 `STOP_MARKET`、`STOP_LIMIT`、`MARKET_IF_TOUCHED`、`LIMIT_IF_TOUCHED`、`TRAILING_STOP_MARKET`）。
-- ExecTester 可在選擇權金融商品（instrument）上透過 `enable_stop_buys`／`enable_stop_sells` 搭配 `stop_order_type` 觸發條件單。
+- 對 adapter 文檔記錄為選擇權不支援的每種條件單（conditional order）型別各測一次（如 `STOP_MARKET`、`STOP_LIMIT`、`MARKET_IF_TOUCHED`、`LIMIT_IF_TOUCHED`、`TRAILING_STOP_MARKET`）。
+- ExecTester 可在選擇權金融商品（instrument）上透過 `enable_stop_buys`／`enable_stop_sells` 搭配 `stop_order_type` 觸發條件單（conditional order）。
 
 ### TC-E99：FOK 限價選擇權
 
@@ -2139,10 +2139,10 @@ ExecTesterConfig(
 
 | 欄位              | 內容                                                           |
 | ----------------- | ----------------------------------------------------------------- |
-| **前置條件**      | 已有 TC-E90 或 TC-E91 的未成交限價委託（order）。                        |
-| **操作**          | 取消該未成交限價委託（order）。                                          |
+| **前置條件**      | 已有 TC-E90 或 TC-E91 的未成交（fill）限價委託（order）。                        |
+| **操作**          | 取消該未成交（fill）限價委託（order）。                                          |
 | **事件序列**      | `OrderPendingCancel` -> `OrderCanceled`。                       |
-| **通過準則**      | 委託（order）被取消；不再出現在 venue 的未成交委託（order）中。                   |
+| **通過準則**      | 委託（order）被取消；不再出現在 venue 的未成交（fill）委託（order）中。                   |
 | **跳過條件**      | adapter 不支援選擇權。                                          |
 
 ### TC-E101：對帳（reconciliation）選擇權部位（position）

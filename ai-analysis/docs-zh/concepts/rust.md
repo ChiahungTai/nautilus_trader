@@ -49,7 +49,7 @@ Nautilus 有三種實作。了解各自目前的定位，有助於你為自己�
 | MessageBus              | ✓                   | ✓       | ✓                         |
 | 資料目錄（data catalog） | ✓                   | ✓       | ✓                         |
 | 指標                    | ✓                   | ✓       | ✓                         |
-| 執行演算法              | TWAP                | TWAP    | TWAP                      |
+| 執行演算法（execution algorithm）              | TWAP                | TWAP    | TWAP                      |
 | Controller              | ✓                   | -       | ✓                         |
 | Tearsheets              | ✓                   | -       | ✓                         |
 | 配置序列化              | ✓                   | -       | -                         |
@@ -223,7 +223,7 @@ strategy 邏輯使用的是 `Strategy` 的方法與 `self` 上的門面（facade
 | `close_position`      | 以市價委託（market order）平掉一個部位（position）。|
 | `close_all_positions` | 平掉所有未平倉部位（position）。                   |
 
-`OrderApi`（透過 `self.order()` 存取）負責建構委託（order）與委託清單：
+`OrderApi`（透過 `self.order()` 存取）負責建構委託（order）與委託（order）清單（order list）：
 
 - `generate_client_order_id`
 - `generate_order_list_id`
@@ -241,7 +241,7 @@ strategy 邏輯使用的是 `Strategy` 的方法與 `self` 上的門面（facade
 
 ### 核心接線巨集（macro）
 
-Rust 的 actor、strategy 與執行演算法會把 runtime 核心保存為一個 struct 欄位。巨集（macro）
+Rust 的 actor、strategy 與執行演算法（execution algorithm）會把 runtime 核心保存為一個 struct 欄位。巨集（macro）
 的作用是告訴 trait 這個欄位位於何處。
 
 | 巨集（macro）                                  | 核心欄位                 | 產出                        |
@@ -251,7 +251,7 @@ Rust 的 actor、strategy 與執行演算法會把 runtime 核心保存為一個
 | `nautilus_execution_algorithm!(Type, { ... })` | `ExecutionAlgorithmCore` | runtime 接線與演算法。       |
 
 巨集（macro）預期欄位名為 `core`；必要時可在第二個參數傳入欄位名。巨集（macro）不會讓
-actor、strategy 或 `StrategyCore` deref 到 runtime 內部。執行演算法巨集（macro）接受一個
+actor、strategy 或 `StrategyCore` deref 到 runtime 內部。執行演算法（execution algorithm）巨集（macro）接受一個
 `on_order()` 實作區塊，因為該方法定義了演算法所需的委託（order）處理。一般程式碼使用
 門面（facade）方法，例如：
 
@@ -293,17 +293,17 @@ actor、strategy 或 `StrategyCore` deref 到 runtime 內部。執行演算法�
 
 原生 trait 暴露借用的核心狀態、`Rc<RefCell<_>>` 與 runtime 引用。當原生 Rust 程式碼為了
 一條明確的延遲敏感路徑而刻意接受這些借用規則時，才使用它們。引擎、runtime、註冊、PyO3 與
-testkit 程式碼在需要存取 actor 核心、strategy 核心或執行演算法核心時，可以 import
+testkit 程式碼在需要存取 actor 核心、strategy 核心或執行演算法（execution algorithm）核心時，可以 import
 `DataActorNative`、`StrategyNative` 或 `ExecutionAlgorithmNative`。不要在一般可攜的
-actor、strategy 或執行演算法邏輯、或以 Python 撰寫的元件中使用它們，因為這些型別不會跨越
+actor、strategy 或執行演算法（execution algorithm）邏輯、或以 Python 撰寫的元件中使用它們，因為這些型別不會跨越
 Python 邊界。
 
 > Do not use them in ordinary portable actor, strategy, or execution algorithm logic or
 > Python-authored components, because those types do not cross the Python boundary.
 
-`ExecutionAlgorithmCore` 擁有一個 `DataActorCore`，但不會 deref 到它。一般的執行演算法邏輯
+`ExecutionAlgorithmCore` 擁有一個 `DataActorCore`，但不會 deref 到它。一般的執行演算法（execution algorithm）邏輯
 應使用 `id()`、`actor_id()`、`trader_id()`、`clock()` 與 `cache()`。只有在程式碼需要原生的
-執行演算法狀態時，才動用 `ExecutionAlgorithmNative`。
+執行演算法（execution algorithm）狀態時，才動用 `ExecutionAlgorithmNative`。
 
 選擇最小的原生 handle，並讓每次借用都保持在限定作用域內。一般 strategy 的委託（order）建構
 使用 `order()`。只有當原生程式碼需要原始且可變的 factory 借用時，才動用 `order_factory()`。
@@ -333,8 +333,8 @@ Python 邊界。
 
 | 原生方法                   | 回傳形式                      | 使用時機                       |
 | -------------------------- | ----------------------------- | ------------------------------ |
-| `exec_algorithm_core()`    | `&ExecutionAlgorithmCore`     | 讀取執行演算法內部狀態。       |
-| `exec_algorithm_core_mut()` | `&mut ExecutionAlgorithmCore` | 修改執行演算法內部狀態。       |
+| `exec_algorithm_core()`    | `&ExecutionAlgorithmCore`     | 讀取執行演算法（execution algorithm）內部狀態。       |
+| `exec_algorithm_core_mut()` | `&mut ExecutionAlgorithmCore` | 修改執行演算法（execution algorithm）內部狀態。       |
 
 逐步教學見 [Write a Strategy (Rust)](../../../docs/how_to/write_rust_strategy.md) how-to
 指南。完整範例見
@@ -437,7 +437,7 @@ cargo run -p nautilus-backtest --features examples,streaming --example node-ema-
 註解教學見 [Run Live Trading (Rust)](../../../docs/how_to/run_rust_live_trading.md) how-to
 指南。
 
-`LiveNode` 透過 adapter 客戶端連上真實的 venue 與資料來源。以 builder 模式配置資料與執行
+`LiveNode` 透過 adapter 客戶端連上真實的 venue 與資料來源。以 builder 模式（builder pattern）配置資料與執行
 客戶端，接著 `run()` 啟動 async 事件迴圈。每個 adapter 都提供自己的 factory 與配置型別。
 
 | Adapter             | 範例                                            |
@@ -477,7 +477,7 @@ cargo run -p nautilus-backtest --features examples,streaming --example node-ema-
 - [Actors](../../../docs/concepts/actors.md)－actor 概念（Python 與 Rust 皆適用）。
 - [Strategies](../../../docs/concepts/strategies.md)－strategy 概念與處理器（handler）參考。
 - [Events](../../../docs/concepts/events/)－事件型別與處理器（handler）派發。
-- [Backtesting](../../../docs/concepts/backtesting/)－回測（backtesting）概念與撮合引擎
+- [Backtesting](../../../docs/concepts/backtesting/)－回測（backtesting）概念與撮合引擎（matching engine）
   （matching engine）行為。
 
 ## 譯註
@@ -485,7 +485,7 @@ cargo run -p nautilus-backtest --features examples,streaming --example node-ema-
 - 本頁開頭、「系統實作」與「選擇路徑」中的 v1 legacy（Cython）/ v2 Rust / v2 PyO3 對照是
   **現行**三路徑並存格局的合法說明（v2 開發中、v1 功能最全），不是過時殘留。完整的 v1→v2
   API rename 與模組路徑權威對照，見 repo root [MIGRATION_V2.md](../../../MIGRATION_V2.md)。
-- 能力矩陣中「執行演算法」一行的值為 TWAP：三條路徑目前皆**僅**內建 TWAP 執行演算法，並非
+- 能力矩陣中「執行演算法（execution algorithm）」一行的值為 TWAP：三條路徑目前皆**僅**內建 TWAP 執行演算法（execution algorithm），並非
   全量演算法支援。
 - `add_builtin_strategy` / `add_builtin_actor` 僅供隨附範例在 Rust 與 Python 文檔間單一
   來源化之用；自訂原生元件請走純 Rust 路徑（見對應 how_to 指南），不要把它當擴充機制。

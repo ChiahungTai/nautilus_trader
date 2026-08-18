@@ -34,7 +34,7 @@
 | **解說（Explanation）** | 釐清設計與架構         | `concepts/`       |
 | **參考（Reference）** | 描述機制本身             | `api_reference/`  |
 
-兩個區段是例外：`getting_started/` 是入門路徑，結合教學（Tutorial）式的導覽與安裝指示；`integrations/` 頁面則混合參考（Reference）內容（能力、代號體系（symbology））與操作指南（How-to guide）內容（安裝、配置），讓每個 venue 頁面自成一體。不屬於特定 venue 的獨立 how-to 內容放在 `how_to/`。
+兩個區段是例外：`getting_started/` 是入門路徑，結合教學（Tutorial）式的導覽與安裝指示；`integrations/` 頁面則混合參考（Reference）內容（能力、代號（symbol）體系（symbology））與操作指南（How-to guide）內容（安裝、配置），讓每個 venue 頁面自成一體。不屬於特定 venue 的獨立 how-to 內容放在 `how_to/`。
 
 ### 選擇正確的類型
 
@@ -252,4 +252,4 @@ Content here.
 2. Tabs／Steps／Accordions／Files／Cards／TypeTable 為 fumadocs MDX 元件的字面元件名（`.md` 檔中直接使用的 API），各節標題與程式碼保留英文，說明文字以中文解釋用途。
 3. "sentence case／title case" 依 [markdown_style](../../../docs/developer_guide/markdown_style.md) 譯文先例保留英文並附說明。
 4. 本頁無 v1 深 import 殘留。
-5. 未登錄 glossary 的詞本次處理（建議已列於翻譯報告，待裁決）：admonition 譯「提示區塊（admonition）」、symbology 譯「代號體系（symbology）」採 B 類括注；tab 譯「頁籤」、onboarding 譯「入門」、render 保留英文（渲染 vs render 各社群不一，此處保留）從寬處理；fence 依 glossary A 表保留英文。
+5. 未登錄 glossary 的詞本次處理（建議已列於翻譯報告，待裁決）：admonition 譯「提示區塊（admonition）」、symbology 譯「代號（symbol）體系（symbology）」採 B 類括注；tab 譯「頁籤」、onboarding 譯「入門」、render 保留英文（渲染 vs render 各社群不一，此處保留）從寬處理；fence 依 glossary A 表保留英文。

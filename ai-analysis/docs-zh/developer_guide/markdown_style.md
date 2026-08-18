@@ -132,7 +132,7 @@ fn main() {
 - 同一目的地在一份文件中出現多次時，使用參考式連結（reference-style link）。
 - 避免裸 URL。
 - repository 的渲染器支援時，內部連結保持相對路徑。
-- 給圖片有用的替代文字（alt text）。只有刻意裝飾性的圖片才使用空的替代文字。
+- 給圖片有用的替代文字（alt text）。只有刻意裝飾性的圖片才使用空的替代文字（reference-style link / inline link / alt text）。
 
 ## HTML
 

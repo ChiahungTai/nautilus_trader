@@ -501,7 +501,7 @@ venue_instrument_ids = self.cache.instrument_ids(
 
 - `cache.purge_order(client_order_id)`：移除該委託（order）及每個以委託（order）為鍵的索引項。會跳過 open 委託（order）。
 - `cache.purge_position(position_id)`：移除該部位（position）、其快照與以部位（position）為鍵的索引項。會跳過 open 部位（position）。
-- `cache.purge_instrument(instrument_id)`：移除該金融商品（instrument）及每個 per-instrument map（order book、quote、trade、標記/指數/資金費率價格、金融商品（instrument）狀態、greeks，以及引用該商品的 bar）。當任何關聯委託（order）處於非終態（尚未到達關閉狀態者，包括 initialized、submitted、accepted、emulated、released 與 inflight 委託（order）），或任何關聯部位（position）未關閉時，會跳過。
+- `cache.purge_instrument(instrument_id)`：移除該金融商品（instrument）及每個 per-instrument map（order book、quote、trade、標記/指數/資金費率（funding / funding rate）價格、金融商品（instrument）狀態、greeks，以及引用該商品的 bar）。當任何關聯委託（order）處於非終態（尚未到達關閉狀態者，包括 initialized、submitted、accepted、emulated、released 與 inflight 委託（order）），或任何關聯部位（position）未關閉時，會跳過。
 
 :::warning
 `purge_instrument` 適用於對「何時不再需要某個金融商品（instrument）」自有一套生命週期邏輯的 actor 與 strategy。清除（purge）另一個元件仍依賴的金融商品（instrument），會造成商品查找失敗並丟失市場資料歷史。活躍的訂閱屬於資料引擎（data engine），因此若不再需要更新，請先退訂再清除（purge）。

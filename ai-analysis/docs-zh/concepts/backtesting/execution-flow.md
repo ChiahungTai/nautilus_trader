@@ -23,9 +23,9 @@ actor／strategy。
 - **交易所處理資料。** 模擬交易所以新進的市場資料更新其 order book，並迭代撮合引擎（matching
   engine）。這會成交（fill）所有與新市場狀態相匹配的既有委託（order）。
 - **Strategy 收到資料。** 資料引擎（data engine）透過回呼（callback）（如 `on_quote`、`on_bar`）
-  將資料點派發給 actor 與 strategy。Strategy 可在這些回呼（callback）期間提交、取消或修改委託
+  將資料點派發給 actor 與 strategy。Strategy 可在這些回呼（callback）期間提交、取消或修改委託（order）
   （order）。
-- **結算 venue。** 引擎排空所有排隊的 venue 命令，接著迭代撮合引擎（matching engine）以成交
+- **結算 venue。** 引擎排空所有排隊的 venue 命令，接著迭代撮合引擎（matching engine）以成交（fill）
   （fill）新提交的委託（order）。此迴圈會重複直到沒有待處理命令為止，因此級聯委託（order）（如從
   `on_order_filled` 提交的避險單）會在同一時間戳內結算。
 
@@ -77,7 +77,7 @@ sequenceDiagram
 ### 命令結算
 
 當一次委託（order）成交（fill）觸發了提交額外委託（order）的 strategy 回呼（callback）（例如在
-`on_order_filled` 中提交的停損單）時，這些級聯命令會在同一時間戳／事件週期內結算。引擎反覆排空
+`on_order_filled` 中提交的停損單（stop order））時，這些級聯命令會在同一時間戳／事件週期內結算。引擎反覆排空
 venue 命令佇列與任何新生成的命令，直到當前時間戳沒有命令待處理為止。模擬模組在每個週期只執行
 一次——在所有命令結算之後。
 
@@ -94,7 +94,7 @@ venue 命令佇列與任何新生成的命令，直到當前時間戳沒有命�
 - `on_stop` 命令使用正常的 venue 排隊與延遲。它們不會比更早在途（inflight）的命令優先。
 - 若停止前的委託（order）在某個 `on_stop` 取消之前抵達 venue，它仍可能成交（fill）。之後的
   reduce-only 平倉，則可能在這次成交（fill）改變了淨曝險（exposure）時被拒。
-- 需要確定性出清的 strategy，應在停止前進入只出不進（exit-only）狀態，並在取消與平倉命令在途
+- 需要確定性出清的 strategy，應在停止前進入只出不進（exit-only）狀態，並在取消與平倉命令在途（inflight）
   （inflight）時，避免新的開倉委託（order）。
 - Strategy 的事件處理器（handler）不會為後續事件觸發：strategy 已是 `Stopped`，因此 `OrderFilled`
   與類似事件只記錄日誌，並繞過 `on_order_filled` 等處理器（handler）。對成交（fill）有反應的邏輯，
@@ -135,4 +135,4 @@ venue 命令佇列與任何新生成的命令，直到當前時間戳沒有命�
 
 - 三階段順序是回測與 live 行為對齊的核心：既有掛單（resting order）先按新市價撮合、同時間戳的級聯命令在同一週期內結清——理解這點，才能解釋「為什麼 `on_bar` 提交的委託（order）要到下一個資料點才生效」。
 - 關閉語義的兩個實務陷阱：(1) `on_stop` 之後的事件繞過 handler，收尾邏輯必須在 `on_stop` 內同步完成；(2) `on_stop` 命令不插隊，停止前已在途（inflight）的委託（order）可能先成交（fill），導致 reduce-only 平倉被拒。
-- `TradeId` 的確定性讓「逐次比對成交流」成為可行的回歸手段：同資料 → 同 ID 序列。
+- `TradeId` 的確定性讓「逐次比對成交（fill）流」成為可行的回歸手段：同資料 → 同 ID 序列。

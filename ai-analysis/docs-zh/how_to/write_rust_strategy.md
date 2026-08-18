@@ -42,7 +42,7 @@ pub struct MyStrategy {
 ## 實作建構子
 
 `StrategyConfig` 接受 `strategy_id` 與 `order_id_tag`。這個 tag 會附加到該
-strategy 發出的所有客戶端委託 ID（client order ID），避免多個 strategy 交易同一
+strategy 發出的所有客戶端委託（order） ID（client order ID），避免多個 strategy 交易同一
 個金融商品（instrument）時發生碰撞。
 
 tag 不能包含連字號，因為 runtime 之後會從 strategy ID 中以連字號分隔的最後一段把
@@ -163,8 +163,8 @@ traits](../../../docs/concepts/rust.md#native-traits) 一節涵蓋原生 trait �
 
 ## 覆寫 Strategy hook
 
-要覆寫 `Strategy` trait 的方法（例如委託（order）或部位（position）事件的處理器
-（handler）），請以一個 block 傳入。macro 會自動產生內部管線；`DataActor` 的處理器
+要覆寫 `Strategy` trait 的方法（例如委託（order）或部位（position）事件的處理器（handler）
+（handler）），請以一個 block 傳入。macro 會自動產生內部管線；`DataActor` 的處理器（handler）
 （handler）請留在另一個獨立的 `impl DataActor` block 中。
 
 ```rust

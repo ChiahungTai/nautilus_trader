@@ -29,20 +29,20 @@ NautilusTrader 不限定資產類別。任何有 REST API 或 WebSocket feed 的
 - **可靠**：Rust 提供型別安全與執行緒安全，可選的狀態持久化以 Redis 或 PostgreSQL 支撐。
 - **可攜**：可在 Linux、macOS 與 Windows 上運行，可用 Docker 部署。
 - **彈性**：模組化 adapter 整合任何 REST API 或 WebSocket feed。
-- **進階委託**：有效時間（time-in-force）選項包含 `IOC`、`FOK`、`GTC`、`GTD`、`DAY`、`AT_THE_OPEN`、`AT_THE_CLOSE`。領域模型另支援條件觸發、`post-only`、`reduce-only`、冰山單（iceberg）與 `OCO`、`OUO`、`OTO` 連動委託（contingency order）。各 venue 的支援程度依 adapter 而定。
+- **進階委託（order）**：有效時間（time-in-force）選項包含 `IOC`、`FOK`、`GTC`、`GTD`、`DAY`、`AT_THE_OPEN`、`AT_THE_CLOSE`。領域模型另支援條件觸發、`post-only`、`reduce-only`、冰山單（iceberg）與 `OCO`、`OUO`、`OTO` 連動委託（contingency order）。各 venue 的支援程度依 adapter 而定。
 - **可客製**：使用者自訂元件，或直接用 [cache](../../../docs/concepts/cache.md) 與[訊息匯流排（message bus）](../../../docs/concepts/message_bus.md)從零組裝整套系統。
-- **回測**：以奈秒解析度同時運行多個 venue、金融商品（instrument）與策略，使用歷史報價、成交、bar、訂簿與自訂資料。
+- **回測**：以奈秒解析度同時運行多個 venue、金融商品（instrument）與策略，使用歷史報價、成交（fill）、bar、訂簿與自訂資料。
 - **Live**：研究與 live 部署使用完全相同的策略實作。
 - **多 venue**：同時跨多個 venue 運行造市（market making）與跨 venue 策略。
-- **AI 訓練**：高吞吐模擬支援以強化學習（RL）或演化策略（ES）訓練 AI 交易代理之類的工作負載。
+- **AI 訓練**：高吞吐模擬支援以強化（hardening）學習（RL）或演化策略（ES）訓練 AI 交易代理之類的工作負載。
 
 ## 為什麼選 NautilusTrader？
 
-交易策略研究通常在 Python 裡用向量化方法進行，而生產交易系統則另外用編譯語言的事件驅動架構建造。
+交易策略研究通常在 Python 裡用向量化方法進行，而生產交易系統則另外用編譯語言的事件驅動（event-driven）架構建造。
 
 NautilusTrader 消除了這種分離。
 
-Rust 原生核心為研究與 live 執行提供確定性的事件驅動 runtime，Python 作為控制平面（control plane）。同一套架構、執行語意與時間模型橫跨兩種環境運作，讓策略從研究走向生產無需重新實作。
+Rust 原生核心為研究與 live 執行提供確定性的事件驅動（event-driven） runtime，Python 作為控制平面（control plane）。同一套架構、執行語意與時間模型橫跨兩種環境運作，讓策略從研究走向生產無需重新實作。
 
 Rust 原生 runtime 的 Python 綁定透過 [PyO3](https://pyo3.rs) 提供。安裝官方預建 Python wheel 不需要 Rust toolchain。
 
@@ -69,7 +69,7 @@ NautilusTrader 為 Python 與 Rust 都提供回測與 live 節點實作。sandbo
 
 ## 共通核心
 
-所有節點的[環境情境](../../../docs/concepts/architecture.md#environment-contexts)——`backtest`、`sandbox`、`live`——共用同一個系統核心。使用者自訂的 actor、strategy 與執行演算法在這些情境間使用同一套生命週期。
+所有節點的[環境情境（environment context）](../../../docs/concepts/architecture.md#environment-contexts)——`backtest`、`sandbox`、`live`——共用同一個系統核心。使用者自訂的 actor、strategy 與執行演算法（execution algorithm）在這些情境間使用同一套生命週期。
 
 ## 回測
 
@@ -179,9 +179,9 @@ NautilusTrader 定義以下內建市場與參考資料型別。歷史請求與 l
 - `Margin` 多貨幣
 - `Betting` 單一貨幣
 
-## 委託類型
+## 委託（order）類型
 
-[委託模型](../../../docs/concepts/orders/)支援以下類型，以 venue adapter 支援為前提：
+[委託（order）模型](../../../docs/concepts/orders/)支援以下類型，以 venue adapter 支援為前提：
 
 - `MARKET`
 - `LIMIT`
@@ -201,7 +201,7 @@ NautilusTrader 定義以下內建市場與參考資料型別。歷史請求與 l
 - `Quantity`
 - `Money`
 
-官方 Python wheel 在所有支援平台使用高精度模式。純 Rust 建置預設標準精度，除非啟用 `high-precision` feature。
+官方 Python wheel 在所有支援平台使用高精度模式（precision mode）。純 Rust 建置預設標準精度，除非啟用 `high-precision` feature。
 
 ### 高精度模式（128 位元）
 

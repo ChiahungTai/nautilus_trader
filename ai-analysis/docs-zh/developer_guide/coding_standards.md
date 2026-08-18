@@ -163,4 +163,4 @@ commit 訊息與 pull request 標題**不要**使用 [Conventional Commits](http
 
 1. 「文件註解語氣」段要求的是 Rust 文件註解採陳述語氣（indicative mood）（詳見 [rust.md](../../../docs/developer_guide/rust.md)）；Python docstring 則依 [python.md](../../../docs/developer_guide/python.md) 採祈使語氣（imperative mood）——兩頁規則不同，非矛盾。
 2. 本頁無 v1 殘留（rg `nautilus_trader\.(model|common)\.` 無命中）。
-3. 未登錄 glossary 的詞依以下方式處理（建議已列於翻譯報告，待裁決）：docstring、stub、factory、wire、client、worker 依機械規則或 A 類慣例保留英文；single source of truth（單一真相來源）、trailing comma（尾端逗號）、free function（自由函式）、sentence case／Title Case／squash merge／Conventional Commits 保留英文（生態慣用語）；surface 譯「介面（surface）」；facade／hot path／gate 依 glossary 既有 B 類條目處理；eager／lazy 譯「即時（eager）／惰性（lazy）」。
+3. 未登錄 glossary 的詞依以下方式處理（建議已列於翻譯報告，待裁決）：docstring、stub、factory、wire、client、worker 依機械規則或 A 類慣例保留英文；single source of truth（單一真相來源（single source of truth））、trailing comma（尾端逗號（trailing comma））、free function（自由函式（free function））、sentence case／Title Case／squash merge／Conventional Commits 保留英文（生態慣用語）；surface 譯「介面（surface）」；facade／hot path／gate 依 glossary 既有 B 類條目處理；eager／lazy 譯「即時（eager）／惰性（lazy）」。

@@ -18,7 +18,7 @@
 這條不變量（invariant）保護了系統賴以運作的數項性質：
 
 - **確定性**：每個消費者都看到相同的輸入。行為更容易推理、重放與測試。
-- **時序完整性（temporal integrity）**：訊息保存了系統發出它當下為真的事實。事件與指令始終是事實記錄，而不是狀態持續漂移的容器。
+- **時序完整性（temporal integrity）**：訊息保存了系統發出它當下為真的事實。事件與指令始終是事實記錄，而不是狀態持續漂移（drift）的容器。
 - **更安全的並行**：讀取者不需要為了保護訊息 payload 免於後續改寫而做協調。這消除了一類圍繞共享狀態的常見競爭。
 - **更容易除錯**：日誌、追蹤、重放工具與死信（dead-letter）檢查持續有用，因為訊息仍然反映原始 payload。
 - **可靠的重放與模擬**：重放一段序列會產生與原始執行相同的邏輯輸入。這支撐回測（backtesting）、事故重建與回歸測試。
@@ -28,6 +28,6 @@
 
 ## 譯註
 
-1. 首段括號中的「請求、回應、事件、指令」為對 message 種類的列舉，非 glossary「請求/回應（request/response）」訊息傳遞模式術語的完整語境，故不加複合括注。
+1. 首段括號中的「請求、回應、事件、指令」為對 message 種類的列舉，非 glossary「請求/回應（request/response）」訊息傳遞模式（messaging pattern）術語的完整語境，故不加複合括注。
 2. 本頁為 v2 原生頁面，無 v1 殘留。
-3. 未登錄 glossary 的詞依以下方式處理（建議已列於翻譯報告，待裁決）：message immutability（訊息不可變性）、temporal integrity（時序完整性）、dead-letter（死信）採中譯加括注；payload、replay 依 glossary 既有歸屬處理。
+3. 未登錄 glossary 的詞依以下方式處理（建議已列於翻譯報告，待裁決）：message immutability（訊息不可變性（message immutability））、temporal integrity（時序完整性）、dead-letter（死信（dead-letter））採中譯加括注；payload、replay 依 glossary 既有歸屬處理。

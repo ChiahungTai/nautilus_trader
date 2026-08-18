@@ -124,7 +124,7 @@ def test_backend_session_rejects_zero_chunk_size() -> None: ...
 
 ### Ruff
 
-[Ruff](https://astral.sh/ruff) 用於對程式碼庫做 lint。其規則配置在 `python/pyproject.toml`，ignore 的理由通常以註解說明。
+[Ruff](https://astral.sh/ruff) 用於對程式碼庫做 lint。其規則配置在 `python/pyproject.toml`，ignore 的理由通常以註解說（Tutorial / How-to guide / Explanation / Reference）明。
 
 ## 譯註
 

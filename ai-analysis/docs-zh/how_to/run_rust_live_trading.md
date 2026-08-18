@@ -193,6 +193,6 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
 
 - `:::warning` 是本頁最重要的實務提醒：範例為了簡化而以 `.with_reconciliation(false)`
   停用對帳（reconciliation），生產環境必須移除該行。
-- OKX 拒絕客戶端委託 ID（client order ID）含連字號，故範例將
+- OKX 拒絕客戶端委託（order） ID（client order ID）含連字號，故範例將
   `use_hyphens_in_client_order_ids` 設為 `false`；其他 venue 的類似限制見各 adapter
   的整合指南。

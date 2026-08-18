@@ -21,7 +21,7 @@
 
 | 工具                                                       | 測量什麼                            | 用於                                    |
 | ---------------------------------------------------------- | ----------------------------------- | --------------------------------------- |
-| [Criterion](https://docs.rs/criterion/latest/criterion/)   | 帶信賴區間的掛鐘時間（wall-clock time） | 約 100 ns 以上的操作與經過時間       |
+| [Criterion](https://docs.rs/criterion/latest/criterion/)   | 帶信賴區間的掛鐘（wall-clock）時間（wall-clock time） | 約 100 ns 以上的操作與經過時間       |
 | [iai](https://docs.rs/iai/latest/iai/)                     | Cachegrind 下的退役 CPU 指令（retired instructions） | 小型、確定性的操作與變更偵測 |
 | [flamegraph](https://github.com/flamegraph-rs/flamegraph)  | 取樣的呼叫堆疊剖析                  | 在具代表性的慢路徑中定位工作           |
 
@@ -68,7 +68,7 @@ harness = false
 2. **把輸入包進 `black_box`**，讓最佳化器無法把它們折疊掉。
 3. **有變動的 bench 用 `iter_batched_ref`。** 它把輸入的 `Drop` 排除在計時區之外——在持有大型結構的 bench 上，`Drop` 否則會主宰量測結果。
 4. **為尺寸參數化的群組加上 `Throughput::Elements(n)`**，讓 Criterion 報告每元素吞吐量。
-5. **註明意圖。** 說明該效能基準在量什麼（熱路徑、最壞情況、冷快取（cache-cold）情況），讓未來的讀者明白它的退化意味著什麼。
+5. **註明意圖。** 說明該效能基準在量什麼（熱路徑（hot path）、最壞情況、冷快取（cache-cold）情況），讓未來的讀者明白它的退化意味著什麼。
 
 ```rust
 use std::hint::black_box;
@@ -206,7 +206,7 @@ iai 在 Cachegrind 的虛擬 CPU 模型下執行，因此主機靜置（quiesce�
    cargo flamegraph --bench matching -p nautilus-common --profile bench
    ```
 
-3. 在瀏覽器開啟 `flamegraph.svg`，放大熱路徑。
+3. 在瀏覽器開啟 `flamegraph.svg`，放大熱路徑（hot path）。
 
 ### Linux
 
@@ -256,4 +256,4 @@ sudo cargo flamegraph --bench matching -p nautilus-common --profile bench
 1. 「Retired CPU instructions under Cachegrind」的 retired 為 CPU 體系術語（指令退役＝已完成執行的指令），譯作「退役 CPU 指令（retired instructions）」。
 2. 原文以 `---` 水平線分隔各大節，譯文照原文保留。
 3. 「Measure Criterion for publication」清單沿用原文全部以 `1.` 起頭的寫法（markdown 渲染自動編號）。
-4. 未登錄 glossary 的詞依以下方式處理（建議已列於翻譯報告，待裁決）：bench、profile（Cargo profile 語境）、toolchain、governor 等 Cargo／量測生態詞（Criterion、iai、Cachegrind、ASLR、LTO 為專名）保留英文；wall-clock（掛鐘）、flamegraph（火焰圖）、fingerprint（指紋）、quiesce（靜置）、smoke run（煙霧測試）、cache-cold（冷快取）、retired instructions（退役指令）採中譯加括注；benchmark（效能基準）採自然化中譯不括注（fixture「夾具」依 glossary 已登錄條目）。
+4. 未登錄 glossary 的詞依以下方式處理（建議已列於翻譯報告，待裁決）：bench、profile（Cargo profile 語境）、toolchain、governor 等 Cargo／量測生態詞（Criterion、iai、Cachegrind、ASLR、LTO 為專名）保留英文；wall-clock（掛鐘（wall-clock））、flamegraph（火焰圖（flamegraph））、fingerprint（指紋（fingerprint））、quiesce（靜置）、smoke run（煙霧測試（smoke test / smoke run））、cache-cold（冷快取）、retired instructions（退役指令）採中譯加括注；benchmark（效能基準）採自然化中譯不括注（fixture「夾具（fixture）」依 glossary 已登錄條目）。

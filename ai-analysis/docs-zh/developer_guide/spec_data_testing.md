@@ -392,7 +392,7 @@ DataTesterConfig::builder()
 | **前置條件**      | adapter 已連線、金融商品（instrument）已載入。                  |
 | **操作**          | DataTester 請求歷史 quote tick。                               |
 | **事件序列**      | 歷史 quote 批次透過 `on_historical_quotes` 收到。              |
-| **通過準則**      | 收到的 quote 帶有效時間戳、bid／ask 價格與數量。               |
+| **通過準則**      | 收到的 quote 帶有效時間（time-in-force）戳、bid／ask 價格與數量。               |
 | **跳過條件**      | adapter 不支援歷史 quote 請求。                                |
 
 **Python 配置：**
@@ -451,7 +451,7 @@ DataTesterConfig::builder()
 | **前置條件**      | adapter 已連線、金融商品（instrument）已載入。                          |
 | **操作**          | DataTester 請求歷史 trade tick。                                       |
 | **事件序列**      | 歷史 trade 批次透過 `on_historical_trades` 收到。                      |
-| **通過準則**      | 收到的 trade 帶有效時間戳、價格、數量與 trade ID。                     |
+| **通過準則**      | 收到的 trade 帶有效時間（time-in-force）戳、價格、數量與 trade ID。                     |
 | **跳過條件**      | adapter 不支援歷史 trade 請求。                                        |
 
 **Python 配置：**
@@ -653,7 +653,7 @@ DataTesterConfig::builder()
 | **前置條件**      | adapter 已連線、永續合約金融商品（instrument）已載入。                       |
 | **操作**          | DataTester 請求歷史資金費率（funding rate）（預設 7 天回看窗口）。           |
 | **事件序列**      | 歷史資金費率（funding rate）透過回呼（callback）收到。                       |
-| **通過準則**      | 收到的資金費率（funding rate）帶有效時間戳與費率值。                          |
+| **通過準則**      | 收到的資金費率（funding rate）帶有效時間（time-in-force）戳與費率值。                          |
 | **跳過條件**      | 金融商品（instrument）非永續合約，或 adapter 不支援歷史資金費率（funding rate）請求。|
 
 **Python 配置：**

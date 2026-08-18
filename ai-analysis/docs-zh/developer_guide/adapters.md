@@ -105,7 +105,7 @@ Python v2 最終會提供與 Python v1 對等的自訂 adapter API。
 | 重放去重                         | [`FifoCache` 與 `FifoCacheMap`](../../../crates/common/src/cache/fifo.rs)              | [事件排序與去重](../../../docs/developer_guide/adapters.md#event-ordering-and-deduplication) |
 | 委託（order）拒絕原因            | [`OrderDeniedReason`](../../../crates/model/src/events/order/denied_reason.rs)         | [診斷與原因](../../../docs/developer_guide/adapters.md#separate-diagnostics-from-strategy-facing-reasons) |
 | Task 生命週期                    | [`TaskHandles`](../../../crates/common/src/live/task.rs)                               | [Task 管理](../../../docs/developer_guide/adapters.md#task-management)                   |
-| 擷取精度                         | [領域數值型別](../../../docs/developer_guide/rust.md#domain-numeric-types)             | [venue payload 建模](../../../docs/developer_guide/adapters.md#modeling-venue-payloads)  |
+| 擷取精度                         | [領域數值型別（value type）](../../../docs/developer_guide/rust.md#domain-numeric-types)             | [venue payload 建模](../../../docs/developer_guide/adapters.md#modeling-venue-payloads)  |
 | HTTP 傳輸                        | [`HttpClient`](../../../crates/network/src/http/client.rs)                             | [請求流程](../../../docs/developer_guide/adapters.md#request-flow)                       |
 | 認證狀態                         | [`AuthTracker`](../../../crates/network/src/websocket/auth.rs)                         | [認證](../../../docs/developer_guide/adapters.md#authentication)                         |
 | 訂閱身分                         | [`SubscriptionState`](../../../crates/network/src/websocket/subscription.rs)           | [訂閱管理](../../../docs/developer_guide/adapters.md#subscription-management)            |
@@ -194,7 +194,7 @@ adapter 的公開 Python 套件位於 `python/nautilus_trader/adapters/<adapter>
 | PyO3 crate                    | 在 [`crates/pyo3/Cargo.toml`](../../../crates/pyo3/Cargo.toml) 加入可選依賴與 feature 傳播。               | 建置對應的 PyO3 feature 會編譯該 adapter 投影。                                               |
 | PyO3 根模組                   | 在 [`crates/pyo3/src/lib.rs`](../../../crates/pyo3/src/lib.rs) 註冊 adapter 模組。                         | 慣例 hook 將此模組清單視為公開 API 白名單。                                                   |
 | adapter PyO3 登錄表（registry） | 以 `get_global_pyo3_registry()` 註冊每個適用的 factory 與配置擷取器。                                     | factory 邊界測試證明 Python 配置物件能到達 Rust factory。                                     |
-| Python 套件與使用者指南        | 僅為 adapter 實際暴露的能力加入套件投影、測試、範例與整合指南。                                            | import、產生漂移、範例建置與文件檢查涵蓋這些介面。                                            |
+| Python 套件與使用者指南        | 僅為 adapter 實際暴露的能力加入套件投影、測試、範例與整合指南。                                            | import、產生漂移（drift）、範例建置與文件檢查涵蓋這些介面。                                            |
 
 [Nautilus 慣例 hook](../../../.pre-commit-hooks/check_nautilus_conventions.sh) 將 PyO3 模組清單視為公開 API 白名單。[PyO3 慣例 hook](../../../.pre-commit-hooks/check_pyo3_conventions.sh) 另外強制：
 
@@ -205,7 +205,7 @@ adapter 的公開 Python 套件位於 `python/nautilus_trader/adapters/<adapter>
 
 ## Adapter 實作順序
 
-以這些階段組織工作。它們描述的是依賴關係，而非發布閘門。純市場資料的 adapter 可省略執行，adapter 也可以先完成一個產品再開始另一個。在整個工作過程中讓能力矩陣保持最新，而不是等到最後的文件階段。省略不適用於該 adapter 的階段與步驟。
+以這些階段組織工作。它們描述的是依賴關係，而非發布閘門（gate）。純市場資料的 adapter 可省略執行，adapter 也可以先完成一個產品再開始另一個。在整個工作過程中讓能力矩陣保持最新，而不是等到最後的文件階段。省略不適用於該 adapter 的階段與步驟。
 
 ### Phase 0：定義範圍
 
@@ -255,20 +255,20 @@ adapter 的公開 Python 套件位於 `python/nautilus_trader/adapters/<adapter>
 | 3.1  | 公開 WebSocket 串流  | 為每種宣示的 live 資料型態訂閱與退訂，同時保留訂閱意圖。                   |
 | 3.2  | 歷史資料請求         | 以精確的關聯 ID（correlation ID）與新鮮度規則，請求支援的 bar、trade、quote 或 order book 快照。 |
 | 3.3  | 資料 client          | 實作 `DataClient` 的請求、訂閱、生命週期，以及完整的 `DataEvent` 發布。    |
-| 3.4  | order book 處理      | 保留快照、增量更新、序號、清除與批次邊界。                                 |
+| 3.4  | order book 處理      | 保留快照、增量更新、序號、清除（purge）與批次邊界。                                 |
 | 3.5  | 串流恢復             | 處理畸形輸入、缺口、退訂、斷線、重連與訂閱重放。                           |
 
 **結束條件：** 單元與 mock 傳輸測試證明，支援的請求與訂閱矩陣會產生完整領域事件。
 
 ### Phase 4：實作執行
 
-在啟用委託流（order flow）之前，先建立帳戶狀態與對帳（reconciliation）。
+在啟用委託（order）流（order flow）之前，先建立帳戶狀態與對帳（reconciliation）。
 
 | 步驟 | 組件                  | 工作                                                                         |
 | ---- | --------------------- | ---------------------------------------------------------------------------- |
 | 4.1  | 帳戶啟動程序          | 建立帳戶身分、初始帳戶狀態、私有訂閱與連線就緒。                             |
 | 4.2  | 對帳（reconciliation）回報 | 在啟動時與按需產生適用的委託（order）、成交（fill）、部位（position）與大量狀態（mass status）回報。 |
-| 4.3  | 基本委託（order）提交 | 以確定性的本地驗證，實作支援的市價委託（market order）與限價委託提交。       |
+| 4.3  | 基本委託（order）提交 | 以確定性的本地驗證，實作支援的市價委託（market order）與限價委託（limit order）提交。       |
 | 4.4  | 委託（order）修改     | 實作支援的修改與取消指令，包括取消重送（cancel-replace）的 venue 語意。                |
 | 4.5  | 執行 client           | 實作 `ExecutionClient` 指令、生命週期、追蹤中與外部路由，以及有序的事件發布。 |
 | 4.6  | 結果恢復              | 保留未知結果、為成交（fill）去重，並透過串流、查詢或對帳（reconciliation）解析狀態。 |
@@ -355,7 +355,7 @@ adapter 的公開 Python 套件位於 `python/nautilus_trader/adapters/<adapter>
 
 ### 憑證與機密處理
 
-當 HTTP 與 WebSocket client 使用相同的金鑰材料時，將憑證處理集中在一個型別中，通常放在 `common/credential.rs`。讓配置保持為資料傳輸物件：在建構憑證、factory 或 client 時解析憑證，而不是在 Python 包裝器或個別請求方法中。
+當 HTTP 與 WebSocket client 使用相同的金鑰材料時，將憑證處理集中在一個型別中，通常放在 `common/credential.rs`。讓配置保持為資料傳輸物件：在建構憑證、factory 或 client 時解析憑證，而不是在 Python 包裝器（wrapper）或個別請求方法中。
 
 - 環境變數名稱只定義一次，並從型別化的環境與產品值中選取。
 - 所有欄位作為同一組憑證解析。公開 client 可以保持未認證，但已認證的 client 會在送出請求前，就拒絕不完整或無效的憑證組。
@@ -385,7 +385,7 @@ adapter 的公開 Python 套件位於 `python/nautilus_trader/adapters/<adapter>
 | Nautilus 與 venue 使用不同的合約標記     | 在同一個邊界實作雙向轉換。       | Binance USD-M `BTCUSDT` -> `BTCUSDT-PERP.BINANCE`。  |
 | 傳輸大小寫與正規身分不同                 | 只在建構傳輸值時轉換。           | Binance 串流 `BTCUSDT-PERP.BINANCE` -> `btcusdt`。   |
 
-[`BybitSymbol`](../../../crates/adapters/bybit/src/common/symbol.rs) 包裝器與 [Binance 代號（symbol）轉換](../../../crates/adapters/binance/src/common/symbol.rs)展示了後綴與雙向轉換模式。將它們視為範例，而非共享的後綴機制。
+[`BybitSymbol`](../../../crates/adapters/bybit/src/common/symbol.rs) 包裝器（wrapper）與 [Binance 代號（symbol）轉換](../../../crates/adapters/binance/src/common/symbol.rs)展示了後綴與雙向轉換模式。將它們視為範例，而非共享的後綴機制。
 
 > Do not normalize distinct venue instruments to the same `InstrumentId`.
 
@@ -404,7 +404,7 @@ adapter 的公開 Python 套件位於 `python/nautilus_trader/adapters/<adapter>
 - 對語意會影響領域行為的封閉集合，拒絕未知值。
 - 對可能在協定版本不變的情況下擴充的開放 venue 集合，保留未知值或對其明確分類。
 - 原始模型與 Nautilus 領域物件保持分離。在一個可稽核的邊界轉換。
-- 價格、數量、金額、手續費與其他離散值，以 `Decimal` 反序列化。以 `Price::from_decimal_dp`、`Quantity::from_decimal_dp`、`Money::from_decimal` 或 `Money::zero` 建構領域值；絕不讓 wire 值經過 `f64`。見[領域數值型別](../../../docs/developer_guide/rust.md#domain-numeric-types)。
+- 價格、數量、金額、手續費與其他離散值，以 `Decimal` 反序列化。以 `Price::from_decimal_dp`、`Quantity::from_decimal_dp`、`Money::from_decimal` 或 `Money::zero` 建構領域值；絕不讓 wire 值經過 `f64`。見[領域數值型別（value type）](../../../docs/developer_guide/rust.md#domain-numeric-types)。
 - 必要的解析情境必須明確傳遞，包括金融商品（instrument）精度、幣別、帳戶身分與 `ts_init`。live client 狀態不進解析器。
 - 依 venue schema 處理缺失、null 與空值。當它們承載不同意義時，不要塌縮成同一個回退值。
 - payload 提供 venue 時間戳時，`ts_event` 使用該時間戳。`ts_init` 則由 adapter 時鐘在收到或建構事件時指定。只有當 venue 沒有權威時間戳時，才以接收時間作為事件時間，並以測試覆蓋該回退。
@@ -417,7 +417,7 @@ adapter 的公開 Python 套件位於 `python/nautilus_trader/adapters/<adapter>
 
 | 邊界             | 目的                                             | 驗證                                                                                   | 成功的意義                                                |
 | ---------------- | ------------------------------------------------ | -------------------------------------------------------------------------------------- | --------------------------------------------------------- |
-| **權威回應**     | 建立權限，或授權狀態變更。                       | 要求所有權威欄位；在映射前，先拒絕舊有衝突與語意重複。                                 | 該回應足以支撐它所建模的權威決策。                        |
+| **權威回應**     | 建立權限，或授權狀態變更。                       | 要求所有權（ownership）威欄位；在映射前，先拒絕舊有衝突與語意重複。                                 | 該回應足以支撐它所建模的權威決策。                        |
 | **窄投影**       | 讀取餘額、健康值或 metadata，而不動用權威。      | 只解碼回傳的欄位；其型別無法暴露、授予或推論被省略的權威。                             | 僅有投影值本身；被省略的權限或帳戶證據為未知。            |
 
 當畸形的權威欄位不得阻擋較窄的讀取時，使用投影。權威模型保持嚴格。
@@ -450,7 +450,7 @@ client trait 使用 `#[async_trait(?Send)]`。client 物件不打算跨執行緒
 | `connect`   | 建立傳輸、認證、載入必要的定義或帳戶狀態，並啟動串流處理。                 | 公開指令可使用傳輸，且必要的啟動程序狀態可被觀察。  |
 | `disconnect`| 停止新的網路工作，並關閉傳輸。                                             | client 不再收發 venue 流量。                        |
 | `stop`      | 以冪等路徑，結束 client 擁有的工作。                                       | 重複拆解是安全的。                                  |
-| `reset`     | 清除可重連的快取、計數器、取消狀態，與過時的在途（in-flight）狀態。        | 之後的 start 或連線，不會繼承無效的 session 狀態。   |
+| `reset`     | 清除（purge）可重連的快取、計數器、取消狀態，與過時的在途（in-flight）狀態。        | 之後的 start 或連線，不會繼承無效的 session 狀態。   |
 | `dispose`   | 釋放背景 task、執行緒與外部 handle。                                       | 沒有任何 client 擁有的資源仍在活動。                |
 
 在公開指令可使用傳輸、且必要的引擎端狀態可被觀察之前，不要回報已連線。特別是，以非同步方式發布初始帳戶狀態的執行 client，要等到引擎快取含有該帳戶之後，才呼叫 `set_connected`；對帳（reconciliation）與 strategy 啟動，都將 connected 視為就緒訊號。同樣的規則也適用於必要的金融商品（instrument）或串流啟動狀態。當傳輸連線完成早於 socket 生效時，在訂閱或回報就緒之前，使用有界的 `wait_until_active` 步驟。部分連線失敗時，清理已啟動的資源，並讓狀態保持一致，以供重試或釋放。
@@ -529,19 +529,19 @@ client trait 使用 `#[async_trait(?Send)]`。client 物件不打算跨執行緒
 
 | 方法                             | 產出                                                                        | 驅動來源                                               |
 | -------------------------------- | --------------------------------------------------------------------------- | ------------------------------------------------------ |
-| `generate_order_status_report`   | 一個可選的 [`OrderStatusReport`](../../../crates/model/src/reports/order.rs)。 | 針對未成交委託（order）檢查未能解決之單筆委託（order）的定向探查。 |
-| `generate_order_status_reports`  | [`OrderStatusReport`](../../../crates/model/src/reports/order.rs) 值。      | 大量狀態（mass status）與週期性未成交委託（order）檢查。 |
+| `generate_order_status_report`   | 一個可選的 [`OrderStatusReport`](../../../crates/model/src/reports/order.rs)。 | 針對未成交（fill）委託（order）檢查未能解決之單筆委託（order）的定向探查。 |
+| `generate_order_status_reports`  | [`OrderStatusReport`](../../../crates/model/src/reports/order.rs) 值。      | 大量狀態（mass status）與週期性未成交（fill）委託（order）檢查。 |
 | `generate_fill_reports`          | [`FillReport`](../../../crates/model/src/reports/fill.rs) 值。              | 大量狀態（mass status）。                              |
 | `generate_position_status_reports` | [`PositionStatusReport`](../../../crates/model/src/reports/position.rs) 值。 | 大量狀態（mass status）與週期性部位（position）檢查。  |
 | `generate_mass_status`           | 一個可選的 [`ExecutionMassStatus`](../../../crates/model/src/reports/mass_status.rs)。 | 啟動對帳（reconciliation），每個執行 client 一次。 |
 
 `generate_mass_status` 在交易開始前，對每個執行 client 執行一次。其預設實作，以單一 `ts_init` 並發組合三個批量方法，由 `lookback_mins` 推導每個指令的 `start`，並以 `open_only=false` 請求完整委託（order）歷史。因此，實作批量方法即足以完成啟動。當 client 宣告歷史邊界（見[有界的大量狀態（mass status）回報](../../../docs/developer_guide/adapters.md#bounded-massstatus-reports)），或不使用即時時鐘時，覆寫該組合。回傳 `Ok(None)` 會記錄一條 warning，並讓該 client 保持未對帳（reconciliation）；而錯誤則使啟動失敗。
 
-批量方法接受一個攜帶 `instrument_id`、`start` 與 `end` 的過濾指令，加上委託（order）回報的 `open_only`，與成交（fill）回報的 `venue_order_id`。套用 venue 端點支援的每個過濾器，其餘在本地補齊。`open_only` 區分週期性檢查所需的當前未成交委託（order），與大量狀態（mass status）所需的歷史。以指令的 `log_receipt_level` 記錄回報數量，讓週期性檢查維持在 debug，而大量狀態（mass status）以 info 記錄。
+批量方法接受一個攜帶 `instrument_id`、`start` 與 `end` 的過濾指令，加上委託（order）回報的 `open_only`，與成交（fill）回報的 `venue_order_id`。套用 venue 端點支援的每個過濾器，其餘在本地補齊。`open_only` 區分週期性檢查所需的當前未成交（fill）委託（order），與大量狀態（mass status）所需的歷史。以指令的 `log_receipt_level` 記錄回報數量，讓週期性檢查維持在 debug，而大量狀態（mass status）以 info 記錄。
 
 當週期性檢查請求失敗時，引擎會將該 client 標記為本週期失敗，並停止對其涵蓋的委託（order）與部位（position）推斷缺席。因此，回傳錯誤比回傳空集合更安全。
 
-`generate_order_status_report` 解析單筆委託（order）。引擎在未成交委託（order）檢查重試後，仍無法確認某筆快取委託（order）時發出它——這要求該檢查以完整歷史模式（`open_check_open_only=false`）執行。該指令攜帶被查詢的 `instrument_id` 與 `client_order_id`，加上委託（order）已有時的 `venue_order_id`，因此要支援尚無 venue 識別碼的查找。引擎會丟棄身分與查詢不符的回報。
+`generate_order_status_report` 解析單筆委託（order）。引擎在未成交（fill）委託（order）檢查重試後，仍無法確認某筆快取委託（order）時發出它——這要求該檢查以完整歷史模式（`open_check_open_only=false`）執行。該指令攜帶被查詢的 `instrument_id` 與 `client_order_id`，加上委託（order）已有時的 `venue_order_id`，因此要支援尚無 venue 識別碼的查找。引擎會丟棄身分與查詢不符的回報。
 
 在該探查中區分缺席與失敗，因為引擎會依此差異行動：
 
@@ -550,9 +550,9 @@ client trait 使用 `#[async_trait(?Send)]`。client 物件不打算跨執行緒
 
 > A failed lookup returned as `Ok(None)` can therefore reject or cancel an order that is live at the venue.
 
-因此，以 `Ok(None)` 回傳的失敗查找，可能拒絕或取消一筆在 venue 上仍活躍的委託（order）。trait 的預設，是在記錄處理器（handler）未實作之後回傳 `Ok(None)`，因此，要在未成交委託（order）檢查以完整歷史模式執行之前，先實作此方法。
+因此，以 `Ok(None)` 回傳的失敗查找，可能拒絕或取消一筆在 venue 上仍活躍的委託（order）。trait 的預設，是在記錄處理器（handler）未實作之後回傳 `Ok(None)`，因此，要在未成交（fill）委託（order）檢查以完整歷史模式執行之前，先實作此方法。
 
-[執行對帳（reconciliation）](../../../docs/concepts/reconciliation.md)說明引擎如何處理這些回報，包括啟動程序、驅動週期性與定向請求的 runtime 檢查，以及其重試與節流規則。[執行測試規格](../../../docs/developer_guide/spec_exec_testing.md)中的 TC-E84 到 TC-E87 與 TC-E101 案例，會對 venue 鍛鍊啟動對帳（reconciliation）。TC-E88 與 TC-E89 使用確定性夾具（fixture），鍛鍊 REST 與私有串流的手續費失敗。
+[執行對帳（reconciliation）](../../../docs/concepts/reconciliation.md)說明引擎如何處理這些回報，包括啟動程序、驅動週期性與定向請求的 runtime 檢查，以及其重試與節流（throttling）規則。[執行測試規格](../../../docs/developer_guide/spec_exec_testing.md)中的 TC-E84 到 TC-E87 與 TC-E101 案例，會對 venue 鍛鍊啟動對帳（reconciliation）。TC-E88 與 TC-E89 使用確定性夾具（fixture），鍛鍊 REST 與私有串流的手續費失敗。
 
 #### 手續費失敗處理
 
@@ -614,12 +614,12 @@ client trait 使用 `#[async_trait(?Send)]`。client 物件不打算跨執行緒
 
 改為在 connect 期間，就載入 adapter 所需的一切。
 
-範圍內的紀錄缺少金融商品（instrument）時，絕不靜默丟棄。被丟棄的未成交委託（order）回報，與 venue 從未有的委託（order）無法區分，這會使引擎把活躍委託（order），解析為在 venue 上缺失。範圍決定缺失是否為預期，因此先評估範圍，再分類紀錄：
+範圍內的紀錄缺少金融商品（instrument）時，絕不靜默丟棄。被丟棄的未成交（fill）委託（order）回報，與 venue 從未有的委託（order）無法區分，這會使引擎把活躍委託（order），解析為在 venue 上缺失。範圍決定缺失是否為預期，因此先評估範圍，再分類紀錄：
 
 | 紀錄                                                   | 結果                           | 回報集合                     |
 | ------------------------------------------------------ | ------------------------------ | ---------------------------- |
 | `load_ids` 範圍外                                      | 以 debug 記錄並丟棄           | 不受影響                     |
-| 範圍內，未成交委託（order）或部位（position）狀態回報  | 從回報請求回傳錯誤             | 不回傳                       |
+| 範圍內，未成交（fill）委託（order）或部位（position）狀態回報  | 從回報請求回傳錯誤             | 不回傳                       |
 | 範圍內，已關閉或歷史紀錄                               | 記錄一條指明金融商品（instrument）的 warning | 歷史有界時即為不完整 |
 
 `InstrumentProviderConfig.load_ids` 定義了該範圍。當它指名一個明確集合時，集合之外商品的紀錄屬於預期缺席而非錯誤；因此，範圍限定於單一金融商品（instrument）的節點，不會因 venue 回傳其餘商品的紀錄，而失敗或警告。
@@ -637,7 +637,7 @@ client trait 使用 `#[async_trait(?Send)]`。client 物件不打算跨執行緒
 
 不要為未追蹤的委託（order），捏造 strategy 或 client 身分。在回報中保留可用的 venue 身分，讓引擎套用[外部委託（order）建立](../../../docs/concepts/execution.md#external-order-creation)。adapter 可以使用任何能證明此路由決策的狀態結構。
 
-以兩個概念層，建模追蹤中的擁有權（ownership）。委託（order）身分包含將更新關聯到已提交委託（order）的穩定欄位：客戶端委託 ID（client order ID）、strategy、金融商品（instrument）、方向與委託（order）類型。委託（order）情境則將該身分，與建構後續事件所需的已提交委託（order）形狀結合——如數量、價格與觸發細節、有效時間（time-in-force）與執行旗標——而不需存取引擎快取。將 venue 委託（order）綁定、請求關聯、累計成交（fill）與取代狀態，放在該共同介面周圍的 adapter 自有情境中。
+以兩個概念層，建模追蹤中的擁有權（ownership）。委託（order）身分包含將更新關聯到已提交委託（order）的穩定欄位：客戶端委託（order） ID（client order ID）、strategy、金融商品（instrument）、方向與委託（order）類型。委託（order）情境則將該身分，與建構後續事件所需的已提交委託（order）形狀結合——如數量、價格與觸發細節、有效時間（time-in-force）與執行旗標——而不需存取引擎快取。將 venue 委託（order）綁定、請求關聯、累計成交（fill）與取代狀態，放在該共同介面周圍的 adapter 自有情境中。
 
 [`OrderIdentity` 與 `OrderContext`](../../../crates/live/src/execution/context.rs)提供該介面。從它們出發；只在 adapter 本地結構，同樣能證明該路由決策之處，才保留本地結構。
 
@@ -666,7 +666,7 @@ venue 可能透過委託（order）回應、私有串流、查詢與對帳（rec
 
 將活躍委託（order）情境、擱置的關聯、重放去重與終態墓碑（tombstone），保持為分離的生命週期概念——即使它們由同一個狀態物件擁有。對重放與墓碑（tombstone）狀態設限，但不讓驅逐把活躍委託（order）的更新，重新分類為外部。
 
-對追蹤中的委託（order），明確的成交（fill）可能早於確認（acknowledgement）或未成交委託（order）更新到達。只有當 adapter 擁有完整的委託（order）身分，且 venue 證據證明該狀態時，才發布任何必要的前置生命週期事件。記錄該合成轉移，讓稍後的確認（acknowledgement）不會重複它。未追蹤的委託（order），繼續透過回報處理，而不是合成的 strategy 事件。
+對追蹤中的委託（order），明確的成交（fill）可能早於確認（acknowledgement）或未成交（fill）委託（order）更新到達。只有當 adapter 擁有完整的委託（order）身分，且 venue 證據證明該狀態時，才發布任何必要的前置生命週期事件。記錄該合成轉移，讓稍後的確認（acknowledgement）不會重複它。未追蹤的委託（order），繼續透過回報處理，而不是合成的 strategy 事件。
 
 當 venue 以取消重送（cancel-replace）實作修改時，在路由取代腿之前，先更新 venue 委託（order）ID 映射。區分舊腿的過時取消，與活躍取代腿的取消，並從當前累計成交（fill）計算取代數量。此行為屬於 venue 專屬，需要聚焦的競態測試；它不意味著存在共享的派發狀態佈局。
 
@@ -718,7 +718,7 @@ flowchart TD
 
 明確的 venue 接受或更新，不是失敗，不帶變體。直接套用該 venue 事件。
 
-在執行邊界一次性地分類，使用較低層保留下來的證據，而不是在每個發布點，重新對錯誤列舉做分支。將此套用到每個改變狀態的委託（order）指令——提交、修改與取消皆然，包括其批次與清單形式。只針對單一指令類型的分類器，會讓其餘指令的分類漂移。查詢不產生終態指令事件，不需要分類。
+在執行邊界一次性地分類，使用較低層保留下來的證據，而不是在每個發布點，重新對錯誤列舉做分支。將此套用到每個改變狀態的委託（order）指令——提交、修改與取消皆然，包括其批次與清單形式。只針對單一指令類型的分類器，會讓其餘指令的分類漂移（drift）。查詢不產生終態指令事件，不需要分類。
 
 將此軸與 `is_retryable` 保持分離。可重試性回答「是否再次送出請求」；歧義性回答「venue 是否可能已對第一次嘗試行動」。一個錯誤可以兩者皆是、只居其一、或兩者皆非——把它們塌縮，正是讓未知結果看起來像拒絕的原因。
 
@@ -833,7 +833,7 @@ flowchart TD
 
 尊重 venue 的退避與速率限制訊號，並在取消時停止重試。當共享的 [`RetryManager`](../../../crates/network/src/retry.rs)，其取消與退避模型合用時，就使用它。
 
-`RetryManager` 會將型別化的 [`RetryError`](../../../crates/network/src/retry.rs) 傳給呼叫端的錯誤回呼：`Canceled`、`OperationTimeout`、`ElapsedBudgetExceeded` 或 `InvalidConfiguration`。當 adapter 必須區分其控制原因時，匹配變體；絕不對顯示文字做分支。`OperationTimeout` 所回傳的錯誤，會交由 `should_retry` 評估，因此當逾時應該重試時，把它映射到 adapter 的暫時性逾時變體。其他合成原因直接終止，不重新分類。
+`RetryManager` 會將型別化的 [`RetryError`](../../../crates/network/src/retry.rs) 傳給呼叫端的錯誤回呼（callback）：`Canceled`、`OperationTimeout`、`ElapsedBudgetExceeded` 或 `InvalidConfiguration`。當 adapter 必須區分其控制原因時，匹配變體；絕不對顯示文字做分支。`OperationTimeout` 所回傳的錯誤，會交由 `should_retry` 評估，因此當逾時應該重試時，把它映射到 adapter 的暫時性逾時變體。其他合成原因直接終止，不重新分類。
 
 `InvalidConfiguration` 在操作可執行之前就產生，因此它是明確的本地失敗。保留該證據，而不是把它映射為傳輸或歧義的結果。
 
@@ -864,7 +864,7 @@ flowchart TD
 
 貼合 venue 實際的計量方式：窗口形狀、突發行為、端點權重，與共享的外部流量。以頭條速率運作的令牌桶，在閒置突發之後，仍可能超過嚴格的滾動窗口。不要假設 wire 延遲會帶來餘裕。
 
-當 venue 另外限制「並發的未確認（acknowledgement）指令」數量時，在送出速率限制器之外，加入一個閉環的在途（in-flight）閘門。在每個終態確認（acknowledgement）、拒絕或送出失敗時釋放槽位，並在重連時重置閘門。速率限制器本身，無法觀察確認（acknowledgement）延遲。
+當 venue 另外限制「並發的未確認（acknowledgement）指令」數量時，在送出速率限制器之外，加入一個閉環的在途（in-flight）閘門（gate）。在每個終態確認（acknowledgement）、拒絕或送出失敗時釋放槽位，並在重連時重置閘門（gate）。速率限制器本身，無法觀察確認（acknowledgement）延遲。
 
 不要把某個 adapter 的桶名或配額，複製到另一個 adapter。將使用者可見的限制與配置，記錄在整合指南中。
 
@@ -1086,7 +1086,7 @@ live runner 會在 Tokio 之內，呼叫同步的資料與執行方法。在那�
 - 協定有定義之處的往返，或標準位元組。
 - 對被拒輸入的穩定錯誤。
 
-當狀態欄位、分頁游標、時間戳，或巢狀的結果包裝器會影響行為時，保留完整的 venue 信封（envelope）。將夾具（fixture）的出處，記錄在夾具本身、鄰近的 README，或來源清單中。對結構上不同的狀態——如 long、short、flat、empty 與部分成交（fill）——使用各自分離的真實 payload；不要把單一個 happy-path 夾具（fixture），變造成每個有效案例。
+當狀態欄位、分頁游標、時間戳，或巢狀的結果包裝器（wrapper）會影響行為時，保留完整的 venue 信封（envelope）。將夾具（fixture）的出處，記錄在夾具（fixture）本身、鄰近的 README，或來源清單中。對結構上不同的狀態——如 long、short、flat、empty 與部分成交（fill）——使用各自分離的真實 payload；不要把單一個 happy-path 夾具（fixture），變造成每個有效案例。
 
 當 HTTP 與 WebSocket 測試，共享夾具（fixture）載入器或模型 builder 時，將僅供測試的程式碼，放在 `common::testing` 模組，而不是複製進 production 模組。沒有共享測試程式碼時，此模式為可選。
 
@@ -1128,7 +1128,7 @@ mock 傳輸應暴露足夠的狀態，以對請求、連線次數、認證、訂
 - 結構化的 post-only 證據，或精確的文字分類器，包括接近但不相符的訊息。
 - 部分的與逐筆的批次結果。
 - 重複或亂序的串流更新。
-- 帳戶狀態、未成交委託（order）、成交（fill）、部位（position），與啟動對帳（reconciliation）。
+- 帳戶狀態、未成交（fill）委託（order）、成交（fill）、部位（position），與啟動對帳（reconciliation）。
 - 跨有界的委託（order）與成交（fill）查詢，使用單一固定的截止點，包括落在邊界上的紀錄。
 - 對每個會獨立失敗的回報來源，提供完整與不完整的大量狀態（mass status）。
 - 重連後的部位（position）快照涵蓋、被略過的列、明確的無部位（flat）回報，與缺席的金融商品（instrument）。
@@ -1149,7 +1149,7 @@ mock 傳輸應暴露足夠的狀態，以對請求、連線次數、認證、訂
 
 > Acceptance tests must verify events and venue state, not only the absence of errors.
 
-驗收測試必須驗證事件與 venue 狀態，而不只是「沒有錯誤」。依測試計畫清理未成交委託（order）與部位（position），且絕不從單一個 happy path，推斷 production 支援。
+驗收測試必須驗證事件與 venue 狀態，而不只是「沒有錯誤」。依測試計畫清理未成交（fill）委託（order）與部位（position），且絕不從單一個 happy path，推斷 production 支援。
 
 提供適用的 tester 進入點：
 
@@ -1170,7 +1170,7 @@ Python tester 腳本，預設只建置而不連線，需要 `--run` 才會連線
 
 在 Python 的金融商品（instrument）邊界，使用 `instrument_any_to_pyobject` 與 `pyobject_to_instrument_any`，以在雙向保留具體的金融商品（instrument）變體。
 
-變更已匯出的 Rust 型別或簽名後，以 `make py-stubs` 重新產生 stub。[產生漂移檢查](../../../scripts/ci/check-generated-drift.bash)驗證產生器的輸入，與已提交的 `.pyi` 輸出一致。
+變更已匯出的 Rust 型別或簽名後，以 `make py-stubs` 重新產生 stub。[產生漂移（drift）檢查](../../../scripts/ci/check-generated-drift.bash)驗證產生器的輸入，與已提交的 `.pyi` 輸出一致。
 
 ## 效能與穩健性
 

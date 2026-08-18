@@ -5,7 +5,7 @@
 
 ## 導讀
 
-本頁是 NautilusTrader 對外 C FFI 的記憶體安全規則：只有 `nautilus-core` 與 `nautilus-model` 暴露 `ffi` feature；Rust panic 不得 unwind 跨越 `extern "C"`；`CVec` 的恰好一次（exactly-once）釋放、型別專屬 drop 函式、借用的外部緩衝區與不透明指標的所有權（ownership）規則，最後附審查清單。[Rust 開發慣例](../../../docs/developer_guide/rust.md)的 FFI 段落即連結本頁；與 [插件（Plugins）](../../../docs/developer_guide/plugins.md)（`nautilus-plugin` 的客端（guest）ABI）是兩套互不相干的合約。
+本頁是 NautilusTrader 對外 C FFI 的記憶體安全規則：只有 `nautilus-core` 與 `nautilus-model` 暴露 `ffi` feature；Rust panic 不得 unwind 跨越 `extern "C"`；`CVec` 的恰好一次（exactly-once）釋放、型別專屬 drop 函式、借用的外部緩衝區與不透明指標（opaque pointer）的所有權（ownership）規則，最後附審查清單。[Rust 開發慣例](../../../docs/developer_guide/rust.md)的 FFI 段落即連結本頁；與 [插件（Plugins）](../../../docs/developer_guide/plugins.md)（`nautilus-plugin` 的客端（guest）ABI）是兩套互不相干的合約。
 
 ## 正文
 
@@ -98,4 +98,4 @@ pub unsafe extern "C" fn orderbook_drop(book: *mut OrderBook) {
 1. unwind／unwinding 為 Rust panic 生態詞，依 glossary A 類精神保留英文（同 panic／abort）。
 2. 「foreign」在本文指 Rust 之外的語言／呼叫端（C 端），譯作「外部」；「Foreign」首字母大寫的 `Foreign` 欄（表格中的擁有者）同此。
 3. 本頁為 v2 原生頁面，無 v1 殘留。
-4. 未登錄 glossary 的詞依以下方式處理（建議已列於翻譯報告，待裁決）：double free（雙重釋放）、memory leak（記憶體洩漏）、sentinel（哨兵值）、opaque pointer（不透明指標）、exactly-once（恰好一次）、dereference（提領）採中譯加括注；`vec_drop_*`、`ptr`／`len`／`cap` 等欄位名依機械規則保留原文。
+4. 未登錄 glossary 的詞依以下方式處理（建議已列於翻譯報告，待裁決）：double free（雙重釋放（double free））、memory leak（記憶體洩漏（memory leak））、sentinel（哨兵值（sentinel））、opaque pointer（不透明指標（opaque pointer））、exactly-once（恰好一次（exactly-once））、dereference（提領（dereference））採中譯加括注；`vec_drop_*`、`ptr`／`len`／`cap` 等欄位名依機械規則保留原文。

@@ -5,7 +5,7 @@
 
 ## 導讀
 
-本頁是 NT v2 Actor 元件模型的使用者指南：`DataActor` 如何接收請求與訂閱的資料、處理系統事件並管理元件狀態，涵蓋配置與 ID、生命週期 hook、計時器與警示、系統存取（`self.cache`／`self.clock`／`self.log`、自訂資料與訊號發布）、佇列壓力（queue pressure）與 socket 傳輸狀態訂閱、單一 socket 端點重連，以及「請求回應 vs 訂閱更新」兩條派發路徑的處理器（handler）對照。實作上，Python 繼承 `DataActor` class，Rust 實作 `DataActor` trait（runtime 身分與狀態在 `DataActorCore`），基底行為由 `nautilus-common` crate 提供。`Strategy` 在 data actor 能力之上加入委託（order）管理（見 strategies 頁），`ExecutionAlgorithm` 則是同家族的執行切片元件（見 execution 頁）。架構面的 Actor／Component trait 分工見 architecture 頁，可訂閱的資料型別見 data/ 群，訊息基礎設施見 message_bus 頁。
+本頁是 NT v2 Actor 元件模型的使用者指南：`DataActor` 如何接收請求與訂閱的資料、處理系統事件並管理元件狀態，涵蓋配置與 ID、生命週期 hook、計時器與警示、系統存取（`self.cache`／`self.clock`／`self.log`、自訂資料與訊號發布）、佇列壓力（queue pressure）與 socket 傳輸狀態（socket transport state）訂閱、單一 socket 端點重連，以及「請求回應 vs 訂閱更新」兩條派發路徑的處理器（handler）對照。實作上，Python 繼承 `DataActor` class，Rust 實作 `DataActor` trait（runtime 身分與狀態在 `DataActorCore`），基底行為由 `nautilus-common` crate 提供。`Strategy` 在 data actor 能力之上加入委託（order）管理（見 strategies 頁），`ExecutionAlgorithm` 則是同家族的執行切片元件（見 execution 頁）。架構面的 Actor／Component trait 分工見 architecture 頁，可訂閱的資料型別見 data/ 群，訊息基礎設施見 message_bus 頁。
 
 ## 正文
 
@@ -179,7 +179,7 @@ Actor 可存取核心系統元件：
 
 Python 的 `DataActor` 與 `Strategy` API 不暴露 `self.msgbus`。結構化內容請使用自訂資料，輕量數值請使用訊號。
 
-### 佇列壓力狀態（queue pressure state）
+### 佇列壓力（queue pressure）狀態（queue pressure state）
 
 Actor 可訂閱 runner 佇列壓力（queue pressure）狀態變化：
 
@@ -234,7 +234,7 @@ def on_queue_state(self, event: QueueStateChanged) -> None:
 
 可選的 priority 控制相符訂閱者之間的交付順序，數值較高者先執行。再次訂閱不會改變既有的 priority；要以新 priority 訂閱前，請先退訂。
 
-`QueueStateChanged` 包含 trader ID、runner channel、佇列條件、條件狀態、佇列深度、平均派發時間、事件 ID 與時間戳。交付使用型別化的行程內訊息匯流排（message bus），沒有對外的 wire 表現形式。觸發與清除語義見[佇列壓力（queue pressure）監控](../../../docs/concepts/live.md#queue-pressure-monitoring)。
+`QueueStateChanged` 包含 trader ID、runner channel、佇列條件、條件狀態、佇列深度、平均派發時間、事件 ID 與時間戳。交付使用型別化的行程內訊息匯流排（message bus），沒有對外的 wire 表現形式。觸發與清除（purge）語義見[佇列壓力（queue pressure）監控](../../../docs/concepts/live.md#queue-pressure-monitoring)。
 
 ### Socket 傳輸狀態（socket transport state）
 
@@ -291,7 +291,7 @@ def on_socket_state(self, event: SocketStateChanged) -> None:
 
 `SocketStateChanged` 包含 trader ID、client ID、可選的 venue（交易場所）、穩定的端點標籤、傳輸狀態、事件 ID 與時間戳。`SocketState.CONNECTED` 回報的是傳輸可用性，而非認證、訂閱重播或 adapter 就緒。`SocketState.DISCONNECTED` 回報作用中傳輸的失去。端點是非機密的邏輯標籤，不是原始連線 URL。
 
-交付使用型別化的行程內訊息匯流排（message bus），沒有對外的 wire 表現形式。支援的 adapter 與精確的連線邊緣語義見[socket 傳輸狀態](../../../docs/concepts/live.md#socket-transport-state)。
+交付使用型別化的行程內訊息匯流排（message bus），沒有對外的 wire 表現形式。支援的 adapter 與精確的連線邊緣語義見[socket 傳輸狀態（socket transport state）](../../../docs/concepts/live.md#socket-transport-state)。
 
 ### 重連 socket 端點
 
@@ -373,9 +373,9 @@ kernel 會記錄未知 client、不支援的 client、未知或語義不明的�
 | `subscribe_quotes()`            | 訂閱         | `on_quote()`                    | quote 更新。                                |
 | `subscribe_trades()`            | 訂閱         | `on_trade()`                    | trade 更新。                                |
 | `subscribe_mark_prices()`       | 訂閱         | `on_mark_price()`               | 標記價格（mark price）更新。                |
-| `subscribe_index_prices()`      | 訂閱         | `on_index_price()`              | 指數價格更新。                              |
+| `subscribe_index_prices()`      | 訂閱         | `on_index_price()`              | 指數價格（index price）更新。                              |
 | `subscribe_bars()`              | 訂閱         | `on_bar()`                      | bar 更新。                                  |
-| `subscribe_funding_rates()`     | 訂閱         | `on_funding_rate()`             | 資金費率更新。                              |
+| `subscribe_funding_rates()`     | 訂閱         | `on_funding_rate()`             | 資金費率（funding / funding rate）更新。                              |
 | `subscribe_instrument_status()` | 訂閱         | `on_instrument_status()`        | 金融商品（instrument）狀態更新。            |
 | `subscribe_instrument_close()`  | 訂閱         | `on_instrument_close()`         | 金融商品（instrument）收盤更新。            |
 | `subscribe_option_greeks()`     | 訂閱         | `on_option_greeks()`            | 選擇權 Greek 更新。                         |
@@ -389,7 +389,7 @@ kernel 會記錄未知 client、不支援的 client、未知或語義不明的�
 | `request_quotes()`              | 請求         | `on_historical_quotes()`        | 歷史 quote。                                |
 | `request_trades()`              | 請求         | `on_historical_trades()`        | 歷史 trade。                                |
 | `request_bars()`                | 請求         | `on_historical_bars()`          | 歷史 bar。                                  |
-| `request_funding_rates()`       | 請求         | `on_historical_funding_rates()` | 歷史資金費率。                              |
+| `request_funding_rates()`       | 請求         | `on_historical_funding_rates()` | 歷史資金費率（funding / funding rate）。                              |
 
 ### 請求與訂閱範例
 
@@ -443,7 +443,7 @@ data actor 不管理委託（order），也不定義委託（order）事件回�
 
 ## 譯註
 
-- 佇列壓力（queue pressure）與 socket 傳輸狀態的語義來源是 live runner 與 live adapter 的傳輸層；細節（觸發／清除語義、支援的 adapter、連線邊緣語義）都在 live 頁的對應兩節，本頁僅涵蓋 actor 側的訂閱與重連 API。
+- 佇列壓力（queue pressure）與 socket 傳輸狀態（socket transport state）的語義來源是 live runner 與 live adapter 的傳輸層；細節（觸發／清除（purge）語義、支援的 adapter、連線邊緣語義）都在 live 頁的對應兩節，本頁僅涵蓋 actor 側的訂閱與重連 API。
 - 本頁 Python 範例皆為 `nautilus_trader.common`／`nautilus_trader.model`／`nautilus_trader.config` 頂層 import，無 `nautilus_trader.<module>.<deep>.<path>` 形式的 v1 殘留。
 - `DataActorNative` 僅限同 binary 的原生效能路徑與內部 runtime 接線；跨越 PyO3 邊界的 Python 使用者使用的是 `DataActor` 門面（facade）方法（見上文 Rust 實作註記）。
 

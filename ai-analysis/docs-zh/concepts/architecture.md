@@ -50,7 +50,7 @@ NautilusTrader 對關鍵路徑漸進式套用高保證（high-assurance）實務
 
 - 識別高影響力的元件，包括核心領域型別與風控、執行流程，並以平白的語言描述其不變量（invariant）。
 - 將這些不變量（invariant）編碼為在 CI 中執行的可執行檢查（單元測試、屬性測試（property test）、
-  模糊測試器（fuzzer）與靜態斷言）。
+  模糊測試（fuzzing / differential fuzzing）器（fuzzer）與靜態斷言）。
 - 運用 Rust 的所有權（ownership）與型別系統、明確的 `Result` 介面，以及 panic 即 abort 的 release
   行為。在保證效益足以抵銷成本時，才引入形式化工具。
 - 要求整合必須保留既有的關鍵路徑不變量（invariant），並為其引入或改變的不變量（invariant）
@@ -274,7 +274,7 @@ kernel 擁有共用的交易核心；adapter則透過各引擎邊界交換市場
 
 協調使用者的交易元件：
 
-- 註冊 actor、strategy 與執行演算法。
+- 註冊 actor、strategy 與執行演算法（execution algorithm）。
 - 管理其生命週期、時鐘與事件訂閱。
 
 ### 環境情境（environment contexts）
@@ -518,7 +518,7 @@ classDiagram
 - 管理如 `start`、`stop`、`resume`、`reset` 與 `dispose` 等狀態轉移。
 - 以 trader ID、時鐘與快取註冊元件。
 - 透過前述有限狀態機追蹤元件狀態。
-- 供需要受管理生命週期行為的 actor、strategy、執行演算法與 `Trader` 使用。資料引擎（data engine）、
+- 供需要受管理生命週期行為的 actor、strategy、執行演算法（execution algorithm）與 `Trader` 使用。資料引擎（data engine）、
   風控引擎（risk engine）與執行引擎（execution engine）暴露自身的生命週期方法，但未實作此 trait。
 
 :::note
@@ -531,7 +531,7 @@ classDiagram
 
 - **僅 Actor**：不帶生命週期的輕量訊息處理器（handler），如 `Throttler`。
 - **僅 Component**：有生命週期管理、但無定點 actor 派發的型別，如 `Trader`。
-- **兩者兼具**：需要生命週期管理與定點派發的資料 actor，包括 strategy 與執行演算法。
+- **兩者兼具**：需要生命週期管理與定點派發的資料 actor，包括 strategy 與執行演算法（execution algorithm）。
 
 個別的執行緒區域（thread-local）登錄表（registry）支援這些存取模式。兩個登錄表（registry）的
 `get` 方法都回傳共享的 `Rc<UnsafeCell<dyn ...>>` handle。元件生命週期的包裝函式使用私有的借用
@@ -596,11 +596,11 @@ Rust 實作之上提供 Python 門面（facade）與支援工具。
 
 - `analysis`：交易績效統計與分析。
 - `indicators`：技術指標。
-- `data`：市場資料引擎、聚合與資料工具。
+- `data`：市場資料引擎（data engine）、聚合與資料工具。
 - `execution`：委託（order）執行、emulation 與對帳（reconciliation）的基礎元件。
 - `portfolio`：投資組合（portfolio）會計與狀態。
 - `risk`：交易前控制、部位（position）規模計算與交易狀態。
-- `trading`：strategy 與執行演算法。
+- `trading`：strategy 與執行演算法（execution algorithm）。
 
 ### 基礎設施與執行環境
 
@@ -769,12 +769,12 @@ Python 標準函式庫與第三方相依，也可能在這些文檔化合約之�
 
 事件驅動（event-driven）核心以高頻率配置與釋放小物件：訊息匯流排（message bus）派發、
 委託（order）事件處理與 order book 維護，都會在每個事件上用到堆積（heap）。系統預設
-配置器（allocator）處理這種模式的效果不佳；性能剖析顯示，在委託流（order flow）工作負載下，
+配置器（allocator）處理這種模式的效果不佳；性能剖析顯示，在委託（order）流（order flow）工作負載下，
 Windows CRT 堆積（heap）與 glibc malloc 上的配置器（allocator）額外開銷接近熱迴圈（hot loop）
 時間的一半。
 
 `nautilus` CLI 與 Python wheel 使用 [mimalloc](https://github.com/microsoft/mimalloc) 作為 Rust
-配置器（allocator）。依工作負載而定，回測引擎 benchmark 快約 3% 至 44%，委託流（order flow）
+配置器（allocator）。依工作負載而定，回測引擎 benchmark 快約 3% 至 44%，委託（order）流（order flow）
 繁重的路徑受益最大。代價是 mimalloc 的區段快取使常駐記憶體（resident memory）小幅增加。
 
 一個 Rust binary 恰好連結一個全域配置器（allocator），而函式庫不會強加配置器（allocator），因此

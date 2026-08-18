@@ -5,7 +5,7 @@
 
 ## 導讀
 
-本頁是 Rust authoring 學習軌「跑起來」的第一站：純 Rust 回測的兩套官方 API——低階 `BacktestEngine`（自行建立引擎、新增 venue 與金融商品（instrument）、把資料載入記憶體、註冊 strategy）與高階 `BacktestNode`（從 `ParquetDataCatalog` 串流載入，可配置分塊大小（chunk size））。寫完自訂 actor 與 strategy 之後，用本頁把它們放進回測驗證；最後一階是 [Run Live Trading (Rust)](../../../docs/how_to/run_rust_live_trading.md)。回測（backtesting）概念、成交（fill）模型與撮合引擎（matching engine）行為見 [Backtesting](../../../docs/concepts/backtesting/) 概念指南；專案設定與功能旗標（feature flag）見 [Rust](../../../docs/concepts/rust.md#project-setup)。
+本頁是 Rust authoring 學習軌「跑起來」的第一站：純 Rust 回測的兩套官方 API——低階 `BacktestEngine`（自行建立引擎、新增 venue 與金融商品（instrument）、把資料載入記憶體、註冊 strategy）與高階 `BacktestNode`（從 `ParquetDataCatalog` 串流載入，可配置分塊（chunk）大小（chunk size））。寫完自訂 actor 與 strategy 之後，用本頁把它們放進回測驗證；最後一階是 [Run Live Trading (Rust)](../../../docs/how_to/run_rust_live_trading.md)。回測（backtesting）概念、成交（fill）模型與撮合引擎（matching engine）行為見 [Backtesting](../../../docs/concepts/backtesting/) 概念指南；專案設定與功能旗標（feature flag）見 [Rust](../../../docs/concepts/rust.md#project-setup)。
 
 ## 正文
 
@@ -44,7 +44,7 @@ ustr = "1"
 
 ## BacktestEngine（低階 API）
 
-低階 API 提供直接控制：你自行建立引擎、新增 venue（交易場所）與金融商品
+低階 API 提供直接控制：你自行建立引擎、新增 venue（交易場所）與金融商品（instrument）
 （instrument）、把資料載入記憶體、註冊 strategy，然後執行。
 
 ### 1. 建立引擎
@@ -126,7 +126,7 @@ cargo run -p nautilus-backtest --features examples --example engine-ema-cross
 
 ## BacktestNode（高階 API）
 
-高階 API 從 `ParquetDataCatalog` 載入資料，並以可配置的分塊大小（chunk size）
+高階 API 從 `ParquetDataCatalog` 載入資料，並以可配置的分塊（chunk）大小（chunk size）
 串流載入。需要在 `nautilus-backtest` 上啟用 `streaming` feature。
 
 > The high-level API loads data from a `ParquetDataCatalog` and streams in configurable chunk

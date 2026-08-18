@@ -45,8 +45,8 @@ flowchart LR
 - **L3 order book 資料（market-by-order）**：每個錄製價位上的個別委託（order）。
 - **L2 order book 資料（market-by-price）**：每個錄製價位上的聚合量。
 - **L1 quote tick（market-by-price）**：最佳買價、賣價與其數量。
-- **Trade tick**：錄製到的成交。
-- **Bar**：固定區間內聚合的價格與成交量。
+- **Trade tick**：錄製到的成交（fill）。
+- **Bar**：固定區間內聚合的價格與成交（fill）量。
 
 ### 資料選擇：成本 vs. 精確度
 
@@ -99,4 +99,4 @@ order book deltas，請將 venue `book_type` 設為 `L2_MBP` 或 `L3_MBO`。這�
 ## 譯註
 
 - 表中的「*忽略*」是對 book 與價格更新而言：資料仍會推進回測時鐘、strategy 仍會收到（見表格前段落）——不是資料被整體丟棄。
-- 兩個 warning 是同一類錯誤的兩面：`book_type` 高於資料粒度（L2/L3 venue 餵 quote/bar）或資料高於 `book_type`（L1 venue 卻訂閱 deltas）都會使 book 停止更新、委託（order）不成交；sandbox 執行與回測共用同一份配置。
+- 兩個 warning 是同一類錯誤的兩面：`book_type` 高於資料粒度（L2/L3 venue 餵 quote/bar）或資料高於 `book_type`（L1 venue 卻訂閱 deltas）都會使 book 停止更新、委託（order）不成交（fill）；sandbox 執行與回測共用同一份配置。

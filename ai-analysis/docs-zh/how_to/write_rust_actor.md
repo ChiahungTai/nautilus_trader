@@ -100,7 +100,7 @@ impl DataActor for SpreadMonitor {
 }
 ```
 
-`subscribe_quotes` 透過 `DataActor` trait 直接可用於 `self`。所有可用的處理器
+`subscribe_quotes` 透過 `DataActor` trait 直接可用於 `self`。所有可用的處理器（handler）
 （handler）請見[處理器（handler）表](../../../docs/concepts/rust.md#handler-methods)。
 
 ## 原生 runtime 存取

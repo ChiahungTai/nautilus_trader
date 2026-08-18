@@ -96,7 +96,7 @@ homepage.workspace = true
 
 從鄰近的手寫 Rust 檔案複製標準版權與授權標頭。產生的檔案則保留其產生器標頭。版權 hook 會檢查年份。
 
-修改產生器的輸入並重新執行產生器，而不是直接編輯產生的 Rust、C 標頭、Python stub 或包裝器文件註解。
+修改產生器的輸入並重新執行產生器，而不是直接編輯產生的 Rust、C 標頭、Python stub 或包裝器（wrapper）文件註解。
 
 ### 模組宣告
 
@@ -193,7 +193,7 @@ connect().context("BitMEX websocket did not become active")?;
 - log macro 使用完整限定，例如 `log::debug!` 與 `log::info!`。
 - 訊息以大寫單字開頭，結尾不加句號。
 - 當結尾句號是被記錄值的一部分而非句子標點時，在該呼叫上或其上方三行內使用 `// log-period-ok`。
-- 連線與 client 生命週期、重連、對帳（reconciliation）與大量狀態摘要維持在 `INFO`。
+- 連線與 client 生命週期、重連、對帳（reconciliation）與大量狀態（mass status / mass cancel）摘要維持在 `INFO`。
 - 訂閱細節、逐筆委託（order）確認、金融商品（instrument）數量、認證與 WebSocket 內部細節維持在 `DEBUG`。
 - 當意料之外、使用者可採取行動、或會遺失資料的狀況被就地處理時，記錄 warning 或 error。不要對會繼續透過 `?` 或 `anyhow::bail!` 傳播的錯誤記錄 error。
 - log 呼叫的上方留一個空行，除非它是函式的第一行。
@@ -264,7 +264,7 @@ pub fn build_checked(/* same inputs as new_checked */) -> CorrectnessResult<Self
 - 讓 venue 的 wire 列舉與 Nautilus 領域列舉保持分離。使用慣用的 Rust 變體名稱，以 `serde` 或 `strum` 屬性表達 wire 拼法，並在邊界明確轉換。
 - 先將 adapter 的 payload 反序列化為 wire 模型，再建構領域物件。把解析與驗證放在轉換函式中，而不要把 venue 的 wire 細節嵌入領域型別。
 
-### 領域數值型別
+### 領域數值型別（value type）
 
 離散的金融數值從擷取起就以十進位保存：
 
@@ -431,7 +431,7 @@ impl MyEnum {
 
 ### 產生的 Python 產物
 
-Python 對外介面會將產生的 `.pyi` 檔案提交在 `python/nautilus_trader/` 之下，產生的包裝器文件註解提交在 `crates/**/src/python/` 之下。兩者都以以下指令重新產生：
+Python 對外介面會將產生的 `.pyi` 檔案提交在 `python/nautilus_trader/` 之下，產生的包裝器（wrapper）文件註解提交在 `crates/**/src/python/` 之下。兩者都以以下指令重新產生：
 
 ```bash
 make py-stubs
@@ -443,7 +443,7 @@ stub 產生器會在呼叫 Cargo 前移除 `extension-module`。僅透過 `exten
 
 Python target 接受 `python/pyproject.toml` 中 `required-version` 定義的 uv minor 版本系列。當安裝的版本落在該範圍外，`make sync`、`make py-stubs` 與 `make build-debug` 會停止。執行 `make update-uv` 以安裝 `tools.toml` 中精確的專案版本。
 
-不要編輯 `crates/**/src/python/` 中的包裝器 `///` 註解。編輯核心 Rust 項目的文件並重新產生。文件同步會：
+不要編輯 `crates/**/src/python/` 中的包裝器（wrapper） `///` 註解。編輯核心 Rust 項目的文件並重新產生。文件同步會：
 
 - 保留 `# Errors` 與 `# Safety`。
 - 丟棄 `# Panics`，讓 panic 合約不跨過 Python API 邊界。
