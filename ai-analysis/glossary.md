@@ -34,6 +34,7 @@
 | market-by-order / market-by-price | 資料模態術語（L3/L2） |
 | maker / taker / BBO / tearsheet | 微結構與報表生態詞 |
 | factory / mock / nonce / dry-run / happy path / harness / fuzz target / codec / feed / pipeline / slug / doctest / profile / governor / unwind | 測試與協定生態詞（factory 依 `concepts/rust.md` 先例保留，全 corpus 統一不用「工廠」） |
+| greeks / docstring / front matter / GIL / wheel / sdist / shebang / kebab-case / snake_case | 生態專名（Sigstore／cosign／SBOM／markdownlint／ATX／MDX 等 OSS 專名同此規則） |
 | book / order book deltas | 訂簿語境 |
 | workspace / release build / node runner | Rust/部署生態詞 |
 | quote / trade | tick 資料族（`QuoteTick`/`TradeTick`） |
@@ -172,6 +173,39 @@
 | dead-letter | 死信（dead-letter） |
 | flamegraph | 火焰圖（flamegraph） |
 | fingerprint | 指紋（fingerprint） |
+| single source of truth | 單一真相來源（single source of truth） |
+| index price | 指數價格（index price） |
+| size increment | 數量最小變動單位（size increment） |
+| strike | 履約價（strike） |
+| forward price | 遠期價格（forward price） |
+| throttling | 節流（throttling） |
+| derivatives data | 衍生性商品資料（derivatives data） |
+| cooldown | 冷卻期（cooldown） |
+| release notes | 發布說明（release notes） |
+| pre-release | 預發布（pre-release） |
+| preflight | 預檢（preflight） |
+| attestation | 證明（attestation） |
+| hardening | 強化（hardening） |
+| race condition | 競爭情況（race condition） |
+| path traversal | 路徑遍歷（path traversal） |
+| artifact | 產物（artifact） |
+| digest | 摘要（digest） |
+| trust root | 信任根（trust root） |
+| drift | 漂移（drift） |
+| transparency log | 透明日誌（transparency log） |
+| reproducible builds | 可重現建置（reproducible builds） |
+| symbology | 代號體系（symbology） |
+| wrapper | 包裝器（wrapper） |
+| process substitution | 程序替換（process substitution） |
+| cache busting | 快取破壞（cache busting） |
+| truthiness | 真值判定（truthiness） |
+| type hint | 型別提示（type hint） |
+| free function | 自由函式（free function） |
+| trailing comma | 尾端逗號（trailing comma） |
+| surface | 介面（surface） |
+| eager / lazy | 即時（eager）／惰性（lazy） |
+| materialize | 物化（materialize） |
+| predicate | 判斷述詞（predicate） |
 
 ## C. 自然化中譯（不括注）
 
@@ -208,5 +242,7 @@
 | intrabar / settle / settlement / exit-only / flatten | bar 內／結算／只出不進／出清 |
 | 插件 / 回歸 / 效能基準 / 校驗和 / 列群組 / 再散布 / 供應商 / 儲存桶 / 效能剖析 / 觸發價 / 冪等 / 選擇權 | plug-in／regression／benchmark／checksum／row group／redistribution／vendor／bucket／profiling／trigger price／idempotent／options |
 | 標準基準測試 / 共享基線 / 能力矩陣 / 啟動程序 / 回報（泛指 report） | canonical benchmark／shared baseline／capability matrix／bootstrap／report |
+| 威脅模型 / 態勢（posture） / 可攜性 / 機密 / 破壞性變更 / 棄用 / Docker 映像檔 / 供應鏈 | threat model／posture／portability／secret／breaking change／deprecation／Docker image／supply chain |
+| 衍生性商品 / 永續合約 / 選擇權鏈 / 選擇權 | derivative／perpetual／option chain／options |
 
 **拼法註記**：原文 `in-flight`／`acknowledgement`（英式）與本表 `inflight`／`acknowledgment` 為同一詞，譯文括注跟隨原文拼法。

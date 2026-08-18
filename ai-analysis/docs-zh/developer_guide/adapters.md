@@ -343,7 +343,7 @@ adapter 的公開 Python 套件位於 `python/nautilus_trader/adapters/<adapter>
 
 ### 配置（config.rs）
 
-遵循共享的[配置指南](../../../docs/concepts/configuration.md)。具體而言，Rust 配置使用型別化欄位、嚴格的 Serde 解碼、預設值的單一真相來源，以及 `bon::Builder`。adapter 配置接著只加入 venue 語意：
+遵循共享的[配置指南](../../../docs/concepts/configuration.md)。具體而言，Rust 配置使用型別化欄位、嚴格的 Serde 解碼、預設值的單一真相來源（single source of truth），以及 `bon::Builder`。adapter 配置接著只加入 venue 語意：
 
 - 封閉集合（如環境、產品家族、帳戶模式或端點）使用列舉。
 - 只有當缺席本身有獨特意義時才使用 `Option<T>`，包括 runtime 憑證回退。
