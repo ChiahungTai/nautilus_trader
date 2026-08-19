@@ -459,7 +459,7 @@ def is_completely_net_flat(self, account_id: AccountId | None = None) -> bool
 使用 `Portfolio.statistics()` 與 `Portfolio.snapshots(account_id)` 進行績效分析。見
 [Analysis API 參考](https://nautilustrader.io/docs/python-api-latest/analysis.html)與
 [Portfolio 統計](../../../docs/concepts/portfolio.md#portfolio-statistics)指南。[Portfolio](../../../docs/concepts/portfolio.md)
-指南亦涵蓋權益、逐日盯市評價與多帳戶查詢範圍。
+指南亦涵蓋權益、逐日盯市（mark-to-market）評價與多帳戶查詢範圍。
 
 ### 交易命令
 

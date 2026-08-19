@@ -25,7 +25,7 @@
 
 | 頁 | 原文 | 譯文 | 狀態 |
 |---|---|---|---|
-| accounting | [docs](../docs/concepts/accounting.md) | — | ⬜ |
+| accounting | [docs](../docs/concepts/accounting.md) | [譯文](docs-zh/concepts/accounting.md) | ✅ |
 | actors | [docs](../docs/concepts/actors.md) | [譯文](docs-zh/concepts/actors.md) | ✅ |
 | adapters | [docs](../docs/concepts/adapters.md) | [譯文](docs-zh/concepts/adapters.md) | ✅ |
 | architecture | [docs](../docs/concepts/architecture.md) | [譯文](docs-zh/concepts/architecture.md) | ✅ |
@@ -39,16 +39,16 @@
 | greeks | [docs](../docs/concepts/greeks.md) | — | ⬜ |
 | index | [docs](../docs/concepts/index.md) | — | ⬜ |
 | live | [docs](../docs/concepts/live.md) | [譯文](docs-zh/concepts/live.md) | ✅ |
-| logging | [docs](../docs/concepts/logging.md) | — | ⬜ |
+| logging | [docs](../docs/concepts/logging.md) | [譯文](docs-zh/concepts/logging.md) | ✅ |
 | message_bus | [docs](../docs/concepts/message_bus.md) | [譯文](docs-zh/concepts/message_bus.md) | ✅ |
 | networking | [docs](../docs/concepts/networking.md) | [譯文](docs-zh/concepts/networking.md) | ✅ |
 | options | [docs](../docs/concepts/options.md) | — | ⬜ |
 | order_book | [docs](../docs/concepts/order_book.md) | — | ⬜ |
 | overview | [docs](../docs/concepts/overview.md) | [譯文](docs-zh/concepts/overview.md) | ✅ |
 | portfolio | [docs](../docs/concepts/portfolio.md) | — | ⬜ |
-| positions | [docs](../docs/concepts/positions.md) | — | ⬜ |
-| reconciliation | [docs](../docs/concepts/reconciliation.md) | — | ⬜ |
-| reports | [docs](../docs/concepts/reports.md) | — | ⬜ |
+| positions | [docs](../docs/concepts/positions.md) | [譯文](docs-zh/concepts/positions.md) | ✅ |
+| reconciliation | [docs](../docs/concepts/reconciliation.md) | [譯文](docs-zh/concepts/reconciliation.md) | ✅ |
+| reports | [docs](../docs/concepts/reports.md) | [譯文](docs-zh/concepts/reports.md) | ✅ |
 | rust | [docs](../docs/concepts/rust.md) | [譯文](docs-zh/concepts/rust.md) | ✅ |
 | strategies | [docs](../docs/concepts/strategies.md) | [譯文](docs-zh/concepts/strategies.md) | ✅ |
 | synthetics | [docs](../docs/concepts/synthetics.md) | — | ⬜ |

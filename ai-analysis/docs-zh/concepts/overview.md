@@ -226,5 +226,5 @@ NautilusTrader 定義以下內建市場與參考資料型別。歷史請求與 l
 ## 譯註
 
 - 「research-to-live 一致性」是 v2 的核心價值主張——對 mosaic 的意義：研究端（Polars batch）與引擎端（streaming）的等價正是 mosaic indicator 四端等價約束的背景（見 mosaic `ai-analysis/v2/v2-system-architecture.md` §4.2）。
-- 值型別（value type）精度：官方 wheel 恆為 128 位元高精度——回測數值對照（golden fixture）時的容差與序列化位數須以此為準。
+- 值型別（value type）精度：官方 wheel 恆為 128 位元高精度——回測數值對照（golden fixture）時的容差（tolerance）與序列化位數須以此為準。
 - 本頁 bar 聚合清單即 NT 內建聚合的權威清單；mosaic feed 決策（自建 tick→bar 聚合 vs 使用 NT 內建）應先對照此清單與 `crates/data` 的實作（`BarAggregation` 的 `TICK_IMBALANCE`／`VALUE` 等資訊驅動聚合 NT 已內建——afml ch2 的 bars 家族在引擎層有直接對應）。

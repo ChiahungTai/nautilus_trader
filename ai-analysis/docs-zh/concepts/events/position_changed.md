@@ -22,7 +22,7 @@ events/ 群的部位（position）變更頁——開倉之後、平倉之前的�
 | `avg_px_close`    | `float` 或 `None` | 迄今為止的平均出場價（若有任何數量已平倉）。            |
 | `realized_return` | `float`           | 該部位（position）的已實現報酬。                        |
 | `realized_pnl`    | `Money` 或 `None` | 已實現損益（PnL）（若有）。                             |
-| `unrealized_pnl`  | `Money`           | 由引擎設為零，不是逐市價（mark-to-market）計算。        |
+| `unrealized_pnl`  | `Money`           | 由引擎設為零，不是逐日盯市（mark-to-market）計算。        |
 | `ts_opened`       | `int`             | 部位（position）開倉時的 UNIX 時間戳（奈秒）。          |
 
 ## 範例
