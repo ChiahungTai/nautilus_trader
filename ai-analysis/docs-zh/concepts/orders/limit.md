@@ -5,7 +5,7 @@
 
 ## 導讀
 
-orders/ 群的價格控制型委託（order）頁——限價委託（limit order）以指定價格掛在 limit order book 上，只在該價格或更佳時成交（fill），是控制執行價格（並在適當時機提供流動性）的基本工具：造市（market making）、在選定價位分批進出部位（position）、搭配 post-only 爭取 maker 費率。它保證「不會成交（fill）得比限價差」，代價是可能一直未成交或只部分成交（fill）。與 [Market](../../../../docs/concepts/orders/market.md)（無價格保護的對比）、[Emulated orders](../../../../docs/concepts/orders/emulated.md)（觸發後轉為市價釋出的 emulation 機制）互補。
+orders/ 群的價格控制型委託（order）頁——限價委託（limit order）以指定價格掛在 limit order book 上，只在該價格或更佳時成交（fill），是控制執行價格（並在適當時機提供流動性）的基本工具：造市（market making）、在選定價位分批進出部位（position）、搭配 post-only 爭取 maker 費率。它保證「不會成交（fill）得比限價差」，代價是可能一直未成交（fill）或只部分成交（fill）。與 [Market](../../../../docs/concepts/orders/market.md)（無價格保護的對比）、[Emulated orders](../../../../docs/concepts/orders/emulated.md)（觸發後轉為市價釋出（release）的 emulation 機制）互補。
 
 ## 正文
 
@@ -15,7 +15,7 @@ orders/ 群的價格控制型委託（order）頁——限價委託（limit orde
 
 ## 使用情境
 
-使用限價委託（limit order）控制執行價格，並在適當時機提供流動性。常見用途包括造市（market making）、在選定價位分批建立或了結部位（position），以及搭配 post-only 爭取 maker 費率。該委託（order）不會以劣於限價的價格成交（fill），但可能一直未成交，或只部分成交（fill）。
+使用限價委託（limit order）控制執行價格，並在適當時機提供流動性。常見用途包括造市（market making）、在選定價位分批建立或了結部位（position），以及搭配 post-only 爭取 maker 費率。該委託（order）不會以劣於限價的價格成交（fill），但可能一直未成交（fill），或只部分成交（fill）。
 
 > The order cannot fill worse than its limit price, but it may remain unfilled or fill only partially.
 
@@ -77,7 +77,7 @@ order: LimitOrder = self.order_factory.limit(
 ## 相關指南
 
 - [Orders](../../../../docs/concepts/orders/index.md) — 委託（order）概念、執行指示與 order factory。
-- [Emulated orders](../../../../docs/concepts/orders/emulated.md) — 對限價委託（limit order）做 emulation，觸發時釋出為市價委託（market order）。
+- [Emulated orders](../../../../docs/concepts/orders/emulated.md) — 對限價委託（limit order）做 emulation，觸發時釋出（release）為市價委託（market order）。
 - [Execution](../../../../docs/concepts/execution.md) — 委託（order）如何送達 venue、成交（fill）如何被處理。
 
 ## 譯註

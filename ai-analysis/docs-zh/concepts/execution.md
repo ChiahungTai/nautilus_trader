@@ -159,10 +159,10 @@ live 對帳（reconciliation）如何監控並解決這些狀態，見[runtime �
 | `INVALID_ORDER_SIDE`                             | 委託（order）方向對此操作無效。                             |
 | `MISSING_EXPIRE_TIME`                            | GTD 委託（order）缺少到期時間。                             |
 | `EXPIRE_TIME_IN_PAST`                            | 委託（order）的到期時間在過去。                             |
-| `MISSING_TRAILING_OFFSET_TYPE`                   | 委託（order）缺少必要的追蹤偏移類型。                      |
-| `UNSUPPORTED_TRAILING_OFFSET_TYPE`               | 委託（order）的追蹤偏移類型不受支援。                      |
+| `MISSING_TRAILING_OFFSET_TYPE`                   | 委託（order）缺少必要的追蹤偏移（trailing offset）類型。                      |
+| `UNSUPPORTED_TRAILING_OFFSET_TYPE`               | 委託（order）的追蹤偏移（trailing offset）類型不受支援。                      |
 | `MISSING_TRIGGER_TYPE`                           | 委託（order）缺少必要的觸發類型。                           |
-| `MISSING_TRAILING_OFFSET`                        | 委託（order）缺少必要的追蹤偏移。                           |
+| `MISSING_TRAILING_OFFSET`                        | 委託（order）缺少必要的追蹤偏移（trailing offset）。                           |
 | `INSTRUMENT_NOT_FOUND`                           | 快取中找不到金融商品（instrument）。                        |
 | `POSITION_NOT_FOUND`                             | 找不到 reduce-only 委託（order）對應的部位（position）。    |
 | `MARKET_PRICE_UNAVAILABLE`                       | 委託（order）風控檢查沒有可用的市場價格。                   |
@@ -239,7 +239,7 @@ venue 部位（position）模式可能需要 adapter 專屬配置，例如 [Bina
 
 ### 跨 NETTING 週期的部位（position）重放
 
-在 `NETTING` 下，引擎跨平倉與重開週期重用單一部位（position）ID，因此部位（position）的重放日誌可能累積套用過的每一筆成交（fill）。`ExecutionEngineConfig.carry_replay_events_on_reopen` 選項控制該日誌是否在重開後保留：
+在 `NETTING` 下，引擎跨平倉與重開（reopen）週期重用單一部位（position）ID，因此部位（position）的重放日誌可能累積套用過的每一筆成交（fill）。`ExecutionEngineConfig.carry_replay_events_on_reopen` 選項控制該日誌是否在重開（reopen）後保留：
 
 | `carry_replay_events_on_reopen` | 行為                                                |
 | ------------------------------- | --------------------------------------------------- |
@@ -464,7 +464,7 @@ config = LiveExecEngineConfig(
 > Without a local fill, a non-reopened correction makes the whole order terminal, even when
 > `voided_qty` is less than the order quantity.
 
-adapter 必須在重開型修正、或讓委託（order）保持可執行的部分修正之前，先發布被引用的成交（fill）。沒有本地成交（fill）時，非重開型修正會使整筆委託（order）進入終態，即使 `voided_qty` 小於委託（order）數量。之後的運作狀態回報不會重開 `VOIDED`。完整合約見 [`OrderFillVoided` 契約](../../../docs/concepts/events/order_fill_voided.md#contract)。
+adapter 必須在重開（reopen）型修正、或讓委託（order）保持可執行的部分修正之前，先發布被引用的成交（fill）。沒有本地成交（fill）時，非重開（reopen）型修正會使整筆委託（order）進入終態，即使 `voided_qty` 小於委託（order）數量。之後的運作狀態回報不會重開（reopen） `VOIDED`。完整合約見 [`OrderFillVoided` 契約](../../../docs/concepts/events/order_fill_voided.md#contract)。
 
 ### 作廢（void）成交（voided fill）如何發生
 
@@ -505,7 +505,7 @@ Nautilus adapter 在 venue 於 adapter 消費的串流上發布作廢（void）�
 | 變體                 | 用途                    | 缺少委託（order）時的行動                  |
 | -------------------- | ----------------------- | ------------------------------------------- |
 | `OrderStatusReport`  | 委託（order）狀態更新。 | 建立委託（order）並推斷任何回報的成交（fill）。 |
-| `FillReport`         | 獨立成交（fill）。      | 建立市價委託（market order），再套用成交（fill）詮釋資料。 |
+| `FillReport`         | 獨立成交（fill）。      | 建立市價委託（market order），再套用成交（fill）詮釋資料（metadata）。 |
 | `OrderWithFills`     | 委託（order）狀態加成交（fill）。 | 建立委託（order）、套用成交（fill）並推斷殘餘量。 |
 | `PositionStatusReport` | venue 部位（position）快照。 | 記錄回報；部位（position）仍由成交（fill）推導。 |
 

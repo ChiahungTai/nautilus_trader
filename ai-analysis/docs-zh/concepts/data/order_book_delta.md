@@ -28,7 +28,7 @@ data/ 群的訂簿逐筆頁——`OrderBookDelta` 承載對 order book 的單筆
 | `instrument_id` | `InstrumentId` | `InstrumentId` | 必填      | book 正在變動的金融商品（instrument）。   |
 | `action`        | `BookAction`   | `BookAction`   | 必填      | `ADD`、`UPDATE`、`DELETE` 或 `CLEAR`。   |
 | `order`         | `BookOrder`    | `BookOrder`    | 必填      | 價格、數量、邊與委託（order）ID 的 payload。 |
-| `flags`         | `u8`           | `int`          | 必填      | `RecordFlag` 位元欄位，承載事件詮釋資料。 |
+| `flags`         | `u8`           | `int`          | 必填      | `RecordFlag` 位元欄位，承載事件詮釋資料（metadata）。 |
 | `sequence`      | `u64`          | `int`          | 必填      | venue 序號，若無則為零。                 |
 | `ts_event`      | `UnixNanos`    | `int`          | 必填      | 事件時間戳，單位奈秒。                   |
 | `ts_init`       | `UnixNanos`    | `int`          | 必填      | 初始化時間戳，單位奈秒。                 |
@@ -59,7 +59,7 @@ null／預設委託（order）使用 `NO_ORDER_SIDE`、零價格、零數量，�
 
 - `ADD` 與 `UPDATE` delta 要求為正的委託（order）數量。
 - `CLEAR` delta 會重置 book 狀態，並使用 null book order。
-- `flags` 承載事件邊界與快照詮釋資料。詳見 [Delta flags 與事件邊界](../../../../docs/concepts/data/index.md#delta-flags-and-event-boundaries)。
+- `flags` 承載事件邊界與快照詮釋資料（metadata）。詳見 [Delta flags 與事件邊界](../../../../docs/concepts/data/index.md#delta-flags-and-event-boundaries)。
 - Rust 提供 `OrderBookDelta::clear(...)`；Python 使用者以 `BookAction.CLEAR` 搭配 null 或預設 book order 建構 clear delta。
 
 ## 範例

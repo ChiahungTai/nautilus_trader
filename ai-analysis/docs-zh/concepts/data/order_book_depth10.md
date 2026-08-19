@@ -22,7 +22,7 @@ data/ 群的訂簿快照頁——`OrderBookDepth10` 承載固定 10 個買方與
 | `asks`          | `[BookOrder; 10]` | `list[BookOrder]` | 必填      | 恰好 10 個賣方檔位。                     |
 | `bid_counts`    | `[u32; 10]`       | `list[int]`       | 必填      | 每個檔位的買方委託（order）筆數。        |
 | `ask_counts`    | `[u32; 10]`       | `list[int]`       | 必填      | 每個檔位的賣方委託（order）筆數。        |
-| `flags`         | `u8`              | `int`             | 必填      | `RecordFlag` 位元欄位，承載事件詮釋資料。 |
+| `flags`         | `u8`              | `int`             | 必填      | `RecordFlag` 位元欄位，承載事件詮釋資料（metadata）。 |
 | `sequence`      | `u64`             | `int`             | 必填      | venue 序號，若無則為零。                 |
 | `ts_event`      | `UnixNanos`       | `int`             | 必填      | 事件時間戳，單位奈秒。                   |
 | `ts_init`       | `UnixNanos`       | `int`             | 必填      | 初始化時間戳，單位奈秒。                 |

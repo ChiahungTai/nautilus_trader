@@ -15,7 +15,7 @@ orders/ 群最基礎的委託（order）型別頁——市價委託（market ord
 
 ## 使用情境
 
-當「迅速執行」比「精確價格」更重要時使用市價委託（market order），例如緊急的風險削減，或進入流動性佳、變動快速的市場。市價委託（market order）沒有價格保護：可能產生價差成本與滑價，而且當沒有可交易的市場時，venue 仍可能駁回該委託（order）或讓它維持未成交。
+當「迅速執行」比「精確價格」更重要時使用市價委託（market order），例如緊急的風險削減，或進入流動性佳、變動快速的市場。市價委託（market order）沒有價格保護：可能產生價差成本與滑價，而且當沒有可交易的市場時，venue 仍可能駁回該委託（order）或讓它維持未成交（fill）。
 
 > A *Market* order has no price protection: it can incur spread costs and slippage, and the venue can still reject it or leave it unfilled when no market is available.
 

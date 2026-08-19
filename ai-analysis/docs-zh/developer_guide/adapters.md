@@ -515,7 +515,7 @@ client trait 使用 `#[async_trait(?Send)]`。client 物件不打算跨執行緒
 - 提交之前，先驗證確定性的本地約束。
 - 只有當指令進入 adapter 的提交路徑時，才發布 `OrderSubmitted`。
 - 將 venue 回應與串流更新，關聯到正確的 client 與 venue 委託（order）ID。
-- 以 factory 所用的帳戶類型與基準貨幣，發布餘額與保證金。
+- 以 factory 所用的帳戶類型與基準貨幣（base / quote / cost currency），發布餘額與保證金。
 - 從 venue 狀態產生委託（order）、成交（fill）、部位（position）與大量狀態（mass status）回報，供對帳（reconciliation）使用。
 - 在發布帳戶狀態之前，先釋放共享時鐘、快取或帳戶借用，因為訂閱者可能同步存取同一狀態。
 

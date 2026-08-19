@@ -127,7 +127,7 @@ Python 將 `instrument_poll_interval_secs` 暴露為 `instrument_status_poll_sec
 | ---------------------------- | -------- | ---------------------------------------------------------- |
 | `reconciliation`             | `True`   | 啟動時執行對帳（reconciliation）。                          |
 | `inflight_check_interval_ms` | `2_000`  | 檢查在途（in-flight）委託（order）是否超過門檻。            |
-| `open_check_threshold_ms`    | `5_000`  | 對未成交委託（open order）差異採取行動前的等待時間。        |
+| `open_check_threshold_ms`    | `5_000`  | 對未成交（fill）委託（open order）差異採取行動前的等待時間。        |
 
 `open_check_interval_secs` 與 `position_check_interval_secs` 這類可選欄位，會啟用或停用各自的定期檢查：
 
@@ -144,7 +144,7 @@ assert config.open_check_lookback_mins == 60
 assert config.position_check_interval_secs is None  # Disabled by default
 ```
 
-live node 完成啟動之後，只要 execution client 可用，此配置便會每 30 秒排程一次未成交委託（open order）回報請求，並將每次請求限定於前 60 分鐘。它不會排程定期的部位（position）回報請求。所提供的定期間隔必須是正值、有限、且至少一奈秒的數值。
+live node 完成啟動之後，只要 execution client 可用，此配置便會每 30 秒排程一次未成交（fill）委託（open order）回報請求，並將每次請求限定於前 60 分鐘。它不會排程定期的部位（position）回報請求。所提供的定期間隔必須是正值、有限、且至少一奈秒的數值。
 
 獨立的 `reconciliation` 欄位啟用啟動時的對帳（reconciliation），預設為 `True`；各間隔欄位則獨立控制定期檢查。啟用啟動對帳（reconciliation）時，`reconciliation_startup_delay_secs` 另會延後啟動之後的第一次定期檢查。
 

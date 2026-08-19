@@ -35,7 +35,7 @@
 | market-by-order / market-by-price | 資料模態術語（L3/L2） |
 | maker / taker / BBO / tearsheet | 微結構與報表生態詞 |
 | factory / mock / nonce / dry-run / happy path / harness / fuzz target / codec / feed / pipeline / slug / doctest / profile / governor / unwind / wrangler / record batch / delta | 測試與協定生態詞（factory 依 `concepts/rust.md` 先例保留，全 corpus 統一不用「工廠」；delta=訂簿增量語境） |
-| greeks / docstring / front matter / GIL / wheel / sdist / shebang / kebab-case / snake_case | 生態專名（Sigstore／cosign／SBOM／markdownlint／ATX／MDX 等 OSS 專名同此規則） |
+| greeks / docstring / front matter / GIL / wheel / sdist / shebang / kebab-case / snake_case / tick scheme / quanto | 生態專名（Sigstore／cosign／SBOM／markdownlint／ATX／MDX 等 OSS 專名同此規則） |
 | debug build | 對稱 release build 條目保留英文 |
 | sink / keepalive | 網路生態詞 |
 | book / order book deltas | 訂簿語境 |
@@ -177,6 +177,32 @@
 | flamegraph | 火焰圖（flamegraph） |
 | fingerprint | 指紋（fingerprint） |
 | single source of truth | 單一真相來源（single source of truth） |
+| metadata | 詮釋資料（metadata）——zh-TW 標準譯法；code 內欄位名依機械規則保留 |
+| implied volatility | 隱含波動率（implied volatility） |
+| open interest | 未平倉量（open interest） |
+| numeraire | 計價單位（numeraire） |
+| liquidation | 強制平倉（liquidation） |
+| imbalance bars / runs bars | 失衡 bar（imbalance bars）／連續 bar（runs bars）（afml 家族詞） |
+| stop-market / stop-limit / market-to-limit order | 停損市價委託（stop-market order）／停損限價委託（stop-limit order）／市價轉限價委託（market-to-limit order） |
+| market-if-touched / limit-if-touched order | 觸價市價委託（market-if-touched order，MIT）／觸價限價委託（limit-if-touched order，LIT） |
+| trailing-stop-market / trailing-stop-limit order | 追蹤停損市價委託（trailing-stop-market order）／追蹤停損限價委託（trailing-stop-limit order） |
+| parent / child / sibling / linked order | 父委託（parent order）／子委託（child order）／兄弟委託（sibling order）／連結委託（linked order） |
+| entry / exit order | 進場委託（entry order）／出場委託（exit order）（bracket 語境） |
+| release | 釋出（release）（emulation 釋出語境；資源釋放為「釋放」） |
+| trailing offset | 追蹤偏移（trailing offset） |
+| activation price | 啟動價格（activation price）——不用「激活」 |
+| basis point | 基點（basis point） |
+| touch price | 觸價（touch price） |
+| active local | 本地活躍（active local） |
+| fill correction | 成交修正（fill correction） |
+| base / quote / cost currency | 基準貨幣（base currency）／計價貨幣（quote currency）／成本貨幣（cost currency） |
+| peak quantity | 峰值數量（peak quantity） |
+| aggregate handler | 彙總處理器（aggregate handler） |
+| reopen | 重開（reopen）（`is_reopened` 語境） |
+| rebate | 退佣（rebate） |
+| lot size | 每手數量（lot size） |
+| board size / board lot | 整股單位（board size／board lot） |
+| selection / runner（betting 語境） | 投注選項（selection）／參賽方（runner） |
 | index price | 指數價格（index price） |
 | size increment | 數量最小變動單位（size increment） |
 | strike | 履約價（strike） |
@@ -271,6 +297,8 @@
 | constructor | 建構子 |
 | state recovery | 狀態恢復 |
 | documentation | 文件（「文檔集」為本 corpus 自稱慣例，不變） |
+| 運作中 / 剩餘量 / 種子事件 / 翻轉情境 / 帳戶狀態 / 派發 | working／leaves（`leaves_qty` 語境）／seed event／flip case／account state／dispatch |
+| 線性 / 反向 / 賣權 / 買權 / 權利金 / 差價合約 / 現貨 / 合成 / 穩定幣 / 代幣化資產 / 日曆・垂直・跨商品價差 | linear／inverse／put／call／premium／CFD／spot／synthetic／stablecoin／tokenized asset／calendar・vertical・inter-commodity spread |
 | signal / custom data / replay / back-pressure / lookback window / bounded | 訊號／自訂資料／重放／背壓／回看窗口／有界 |
 | queue（撮合語境） | 佇列 |
 | latency model / margin model / simulated exchange | 延遲模型／保證金模型／模擬交易所（`LatencyModel` 等型別依機械規則保留） |

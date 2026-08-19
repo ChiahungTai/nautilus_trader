@@ -99,4 +99,4 @@ order: TrailingStopLimitOrder = self.order_factory.trailing_stop_limit(
 
 - 原文對 API 參考站的站內絕對連結（`/docs/python-api-latest/...`）在譯文中改寫為完整的 `https://nautilustrader.io/docs/...` URL，連結目標相同（站內相對前綴在譯文位置無法解析；同 corpus 慣例）。
 - 檔首 `FIX OrdType` 規格行屬 FIX 協定標記，原樣保留不譯（FIX 無追蹤停損專屬 OrdType，慣例以 Stop Limit 加 trailing peg 實現）。
-- 「追蹤停損限價委託（trailing-stop-limit order）」「停損限價委託（stop-limit order）」「追蹤偏移（trailing offset）」「釋出（release）」為 glossary 未登錄的新譯名——均建議入表。範例中 `limit_offset`（限價偏移）決定觸發時限價相對觸發價的距離，與 `trailing_offset`（觸發價的追蹤偏移）是兩個不同的偏移參數。Python 範例採 v2 頂層 `nautilus_trader.model` import，無 v1 殘留。
+- 「追蹤停損限價委託（trailing-stop-limit order）」「停損限價委託（stop-limit order）」「追蹤偏移（trailing offset）」「釋出（release）」為 glossary 未登錄的新譯名——均建議入表。範例中 `limit_offset`（限價偏移）決定觸發時限價相對觸發價的距離，與 `trailing_offset`（觸發價的追蹤偏移（trailing offset））是兩個不同的偏移參數。Python 範例採 v2 頂層 `nautilus_trader.model` import，無 v1 殘留。

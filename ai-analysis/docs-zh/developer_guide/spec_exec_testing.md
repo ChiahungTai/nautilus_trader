@@ -324,7 +324,7 @@ ExecTesterConfig::builder()
 | **前置條件**      | adapter 已連線、金融商品（instrument）已載入、adapter 支援 quote quantity。|
 | **操作**          | 以 `use_quote_quantity=True` 開部位（position），數量以報價貨幣計。    |
 | **事件序列**      | `OrderInitialized` -> `OrderSubmitted` -> `OrderAccepted` -> `OrderFilled`。|
-| **通過準則**      | 委託（order）以報價貨幣數量提交；成交（fill）數量以基準貨幣計。        |
+| **通過準則**      | 委託（order）以報價貨幣數量提交；成交（fill）數量以基準貨幣（base / quote / cost currency）計。        |
 | **跳過條件**      | adapter 不支援 quote quantity 委託（order）。                                   |
 
 **Python 配置：**
@@ -1570,7 +1570,7 @@ ExecTesterConfig::builder()
     .build()?
 ```
 
-### TC-E62：顯示量（display quantity）（冰山單（iceberg））
+### TC-E62：顯示量（display quantity）（冰山單）
 
 | 欄位              | 內容                                                              |
 | ----------------- | ------------------------------------------------------------------ |

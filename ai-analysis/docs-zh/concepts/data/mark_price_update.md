@@ -26,7 +26,7 @@ data/ 群的衍生性商品資料（derivatives data）頁之一——`MarkPrice
 
 - 標記價格（mark price）收到時會按金融商品（instrument）快取。
 - 回測可以餵入標記價格（mark price），讓保證金與損益（PnL）行為和「將參考價格與交易分開發布」的 venue 對齊。
-- 資料目錄（data catalog）以金融商品（instrument）ID 與價格精度詮釋資料儲存標記價格（mark price）。
+- 資料目錄（data catalog）以金融商品（instrument）ID 與價格精度詮釋資料（metadata）儲存標記價格（mark price）。
 
 ## 範例
 
@@ -62,7 +62,7 @@ mark = MarkPriceUpdate(
 ## 相關指南
 
 - [IndexPriceUpdate](../../../../docs/concepts/data/index_price_update.md) 涵蓋指數參考價格。
-- [FundingRateUpdate](../../../../docs/concepts/data/funding_rate_update.md) 涵蓋永續合約的資金費用（funding）詮釋資料。
+- [FundingRateUpdate](../../../../docs/concepts/data/funding_rate_update.md) 涵蓋永續合約的資金費用（funding）詮釋資料（metadata）。
 - [Python API 參考](https://nautilustrader.io/docs/python-api-latest/model/data.html) 列出 Python 成員。
 
 ## 譯註
@@ -70,4 +70,4 @@ mark = MarkPriceUpdate(
 - 原文對 API 參考站的站內絕對連結（`/docs/python-api-latest/...`）在譯文中改寫為完整的 `https://nautilustrader.io/docs/...` URL，連結目標相同（站內相對前綴在譯文位置無法解析；同 execution.md／strategies.md 慣例）。
 
 - 本頁 Python 範例用 v2 頂層 `nautilus_trader.model` import，無 v1 殘留。
-- 「強制平倉（liquidation）」沿用 [execution](../../../../docs/concepts/execution.md) 頁譯法（venue 主動的 ADL、強制平倉與結算事件家族）；「liquidation checks」指 venue 以標記價格（mark price）判斷部位（position）是否觸及維持保證金門檻。
+- 「強制平倉（liquidation）」沿用 [execution](../../../../docs/concepts/execution.md) 頁譯法（venue 主動的 ADL、強制平倉（liquidation）與結算事件家族）；「liquidation checks」指 venue 以標記價格（mark price）判斷部位（position）是否觸及維持保證金門檻。

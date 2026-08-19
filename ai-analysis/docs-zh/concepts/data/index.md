@@ -26,7 +26,7 @@ NautilusTrader 支援細粒度的 order book 資料、quote、trade、bar、參�
 | [`MarkPriceUpdate`](../../../../docs/concepts/data/mark_price_update.md)     | 衍生性商品參考 | 衍生性金融商品（instrument）的標記價格（mark price）。             |
 | [`IndexPriceUpdate`](../../../../docs/concepts/data/index_price_update.md)   | 衍生性商品參考 | 衍生性市場所使用的指數價格（index price）。            |
 | [`FundingRateUpdate`](../../../../docs/concepts/data/funding_rate_update.md) | 衍生性商品參考 | 資金費率（funding rate）與下一次資金費用（funding）的 metadata。              |
-| [`OptionGreeks`](../../../../docs/concepts/data/option_greeks.md)            | 選擇權              | venue 提供的 Greeks 與隱含波動率。        |
+| [`OptionGreeks`](../../../../docs/concepts/data/option_greeks.md)            | 選擇權              | venue 提供的 Greeks 與隱含波動率（implied volatility）。        |
 | [`InstrumentStatus`](../../../../docs/concepts/data/instrument_status.md)    | 金融商品（instrument）事件     | 交易、報價與停牌狀態變更。           |
 | [`InstrumentClose`](../../../../docs/concepts/data/instrument_close.md)      | 金融商品（instrument）事件     | 收盤、結算或其他 venue 收盤價事件。 |
 
@@ -67,13 +67,13 @@ quote、trade 與 bar 資料（`QuoteTick`、`TradeTick` 與 `Bar`）在回測�
 
 ### Bar 簡介
 
-*bar*——又稱 candle、candlestick（蠟燭線）或 kline（K 線）——摘要一段區間內的價格與成交量：
+*bar*——又稱 candle、candlestick（蠟燭線）或 kline（K 線）——摘要一段區間內的價格與成交（fill）量：
 
 - 開盤價
 - 最高價
 - 最低價
 - 收盤價
-- 成交量（或以 tick 數作為成交量代理）
+- 成交（fill）量（或以 tick 數作為成交（fill）量代理）
 
 *聚合方法*（aggregation method）定義 NautilusTrader 如何將輸入資料分組成 bar。
 
@@ -94,9 +94,9 @@ NautilusTrader 支援以下聚合方法：
 | `TICK`             | tick 數量。                                          | 門檻   |
 | `TICK_IMBALANCE`   | tick 的買賣失衡。                              | 門檻   |
 | `TICK_RUNS`        | tick 的連續買賣走勢。                        | 資訊 |
-| `VOLUME`           | 成交量。                                            | 門檻   |
-| `VOLUME_IMBALANCE` | 成交量的買賣失衡。                      | 門檻   |
-| `VOLUME_RUNS`      | 成交量的連續買賣走勢。                | 資訊 |
+| `VOLUME`           | 成交（fill）量。                                            | 門檻   |
+| `VOLUME_IMBALANCE` | 成交（fill）量的買賣失衡。                      | 門檻   |
+| `VOLUME_RUNS`      | 成交（fill）量的連續買賣走勢。                | 資訊 |
 | `VALUE`            | 名目金額（notional）交易值，又稱 dollar bars。          | 門檻   |
 | `VALUE_IMBALANCE`  | 名目金額（notional）交易值的買賣失衡。               | 門檻   |
 | `VALUE_RUNS`       | 名目金額（notional）交易值的連續買賣走勢。         | 資訊 |
@@ -110,15 +110,15 @@ NautilusTrader 支援以下聚合方法：
 | `MONTH`            | 月粒度的時間區間。              | 時間        |
 | `YEAR`             | 年粒度的時間區間。              | 時間        |
 
-門檻、資訊與時間等分類對應 `BarSpecification` 的判斷述詞（predicate）。`RENKO` 由價格驅動，沒有對應的判斷述詞（predicate）。下方更廣義的資訊驅動概念同時涵蓋失衡 bar 與連續 bar。
+門檻、資訊與時間等分類對應 `BarSpecification` 的判斷述詞（predicate）。`RENKO` 由價格驅動，沒有對應的判斷述詞（predicate）。下方更廣義的資訊驅動概念同時涵蓋失衡 bar（imbalance bars / runs bars） 與連續 bar（imbalance bars / runs bars）。
 
 ### 資訊驅動 bar
 
 資訊驅動 bar 依市場活躍程度調整取樣頻率，而非使用固定區間。它們以主動方（aggressor side）概念（交易發起者是買方還是賣方）為基礎，分為兩個家族：**失衡（imbalance）**與**連續（runs）**。
 
-**失衡 bar（imbalance bars）**在買賣**淨**活動達到門檻時收盤。每筆交易貢獻一個帶符號的值：買方發起的交易為正，賣方發起的交易為負。當絕對失衡達到設定的步長時 bar 收盤。這意味著方向相反的交易會互相抵銷，因此失衡 bar 在均衡市場中形成較慢、在趨勢行情中形成較快。
+**失衡 bar（imbalance bars）**在買賣**淨**活動達到門檻時收盤。每筆交易貢獻一個帶符號的值：買方發起的交易為正，賣方發起的交易為負。當絕對失衡達到設定的步長時 bar 收盤。這意味著方向相反的交易會互相抵銷，因此失衡 bar（imbalance bars / runs bars） 在均衡市場中形成較慢、在趨勢行情中形成較快。
 
-**連續 bar（runs bars）**在來自同一主動方（aggressor side）的**連續**活動達到門檻時收盤。與失衡 bar 不同，連續 bar 會在主動方（aggressor side）改變時重置計數器。這使它們對持續的單邊壓力敏感，而非對淨失衡敏感。
+**連續 bar（runs bars）**在來自同一主動方（aggressor side）的**連續**活動達到門檻時收盤。與失衡 bar（imbalance bars / runs bars） 不同，連續 bar（imbalance bars / runs bars） 會在主動方（aggressor side）改變時重置計數器。這使它們對持續的單邊壓力敏感，而非對淨失衡敏感。
 
 兩個家族依衡量對象各有三種變體：
 
@@ -416,7 +416,7 @@ config = DataEngineConfig(
 - DeFi 資料（`DefiData`）在 `ts_init` 相同時以鏈上位置（區塊編號、交易索引、日誌索引）打破平手，讓同一區塊的事件依標準鏈序重放。
 - 此排序讓回測具有確定性的重放。
 
-#### 即時交易環境
+#### 即時交易（live trading）環境
 
 即時交易（live trading）在資料到達時即行處理。對 venue 端來源的資料，`ts_event` 記錄外部事件時間，`ts_init` 通常記錄接收後的本地物件初始化。
 

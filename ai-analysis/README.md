@@ -91,53 +91,53 @@
 
 | 頁 | 原文 | 譯文 | 狀態 |
 |---|---|---|---|
-| index | [docs](../docs/concepts/events/index.md) | — | ⬜ |
-| account_state | [docs](../docs/concepts/events/account_state.md) | — | ⬜ |
-| order_accepted | [docs](../docs/concepts/events/order_accepted.md) | — | ⬜ |
-| order_cancel_rejected | [docs](../docs/concepts/events/order_cancel_rejected.md) | — | ⬜ |
-| order_canceled | [docs](../docs/concepts/events/order_canceled.md) | — | ⬜ |
-| order_denied | [docs](../docs/concepts/events/order_denied.md) | — | ⬜ |
-| order_emulated | [docs](../docs/concepts/events/order_emulated.md) | — | ⬜ |
-| order_expired | [docs](../docs/concepts/events/order_expired.md) | — | ⬜ |
-| order_fill_voided | [docs](../docs/concepts/events/order_fill_voided.md) | — | ⬜ |
+| index | [docs](../docs/concepts/events/index.md) | [譯文](docs-zh/concepts/events/index.md) | ✅ |
+| account_state | [docs](../docs/concepts/events/account_state.md) | [譯文](docs-zh/concepts/events/account_state.md) | ✅ |
+| order_accepted | [docs](../docs/concepts/events/order_accepted.md) | [譯文](docs-zh/concepts/events/order_accepted.md) | ✅ |
+| order_cancel_rejected | [docs](../docs/concepts/events/order_cancel_rejected.md) | [譯文](docs-zh/concepts/events/order_cancel_rejected.md) | ✅ |
+| order_canceled | [docs](../docs/concepts/events/order_canceled.md) | [譯文](docs-zh/concepts/events/order_canceled.md) | ✅ |
+| order_denied | [docs](../docs/concepts/events/order_denied.md) | [譯文](docs-zh/concepts/events/order_denied.md) | ✅ |
+| order_emulated | [docs](../docs/concepts/events/order_emulated.md) | [譯文](docs-zh/concepts/events/order_emulated.md) | ✅ |
+| order_expired | [docs](../docs/concepts/events/order_expired.md) | [譯文](docs-zh/concepts/events/order_expired.md) | ✅ |
+| order_fill_voided | [docs](../docs/concepts/events/order_fill_voided.md) | [譯文](docs-zh/concepts/events/order_fill_voided.md) | ✅ |
 | order_filled | [docs](../docs/concepts/events/order_filled.md) | [譯文](docs-zh/concepts/events/order_filled.md) | ✅ |
-| order_initialized | [docs](../docs/concepts/events/order_initialized.md) | — | ⬜ |
-| order_modify_rejected | [docs](../docs/concepts/events/order_modify_rejected.md) | — | ⬜ |
-| order_pending_cancel | [docs](../docs/concepts/events/order_pending_cancel.md) | — | ⬜ |
-| order_pending_update | [docs](../docs/concepts/events/order_pending_update.md) | — | ⬜ |
-| order_rejected | [docs](../docs/concepts/events/order_rejected.md) | — | ⬜ |
-| order_released | [docs](../docs/concepts/events/order_released.md) | — | ⬜ |
-| order_submitted | [docs](../docs/concepts/events/order_submitted.md) | — | ⬜ |
-| order_triggered | [docs](../docs/concepts/events/order_triggered.md) | — | ⬜ |
-| order_updated | [docs](../docs/concepts/events/order_updated.md) | — | ⬜ |
-| position_changed | [docs](../docs/concepts/events/position_changed.md) | — | ⬜ |
-| position_closed | [docs](../docs/concepts/events/position_closed.md) | — | ⬜ |
-| position_opened | [docs](../docs/concepts/events/position_opened.md) | — | ⬜ |
+| order_initialized | [docs](../docs/concepts/events/order_initialized.md) | [譯文](docs-zh/concepts/events/order_initialized.md) | ✅ |
+| order_modify_rejected | [docs](../docs/concepts/events/order_modify_rejected.md) | [譯文](docs-zh/concepts/events/order_modify_rejected.md) | ✅ |
+| order_pending_cancel | [docs](../docs/concepts/events/order_pending_cancel.md) | [譯文](docs-zh/concepts/events/order_pending_cancel.md) | ✅ |
+| order_pending_update | [docs](../docs/concepts/events/order_pending_update.md) | [譯文](docs-zh/concepts/events/order_pending_update.md) | ✅ |
+| order_rejected | [docs](../docs/concepts/events/order_rejected.md) | [譯文](docs-zh/concepts/events/order_rejected.md) | ✅ |
+| order_released | [docs](../docs/concepts/events/order_released.md) | [譯文](docs-zh/concepts/events/order_released.md) | ✅ |
+| order_submitted | [docs](../docs/concepts/events/order_submitted.md) | [譯文](docs-zh/concepts/events/order_submitted.md) | ✅ |
+| order_triggered | [docs](../docs/concepts/events/order_triggered.md) | [譯文](docs-zh/concepts/events/order_triggered.md) | ✅ |
+| order_updated | [docs](../docs/concepts/events/order_updated.md) | [譯文](docs-zh/concepts/events/order_updated.md) | ✅ |
+| position_changed | [docs](../docs/concepts/events/position_changed.md) | [譯文](docs-zh/concepts/events/position_changed.md) | ✅ |
+| position_closed | [docs](../docs/concepts/events/position_closed.md) | [譯文](docs-zh/concepts/events/position_closed.md) | ✅ |
+| position_opened | [docs](../docs/concepts/events/position_opened.md) | [譯文](docs-zh/concepts/events/position_opened.md) | ✅ |
 
 ### concepts/instruments（20）
 
 | 頁 | 原文 | 譯文 | 狀態 |
 |---|---|---|---|
-| betting_instrument | [docs](../docs/concepts/instruments/betting_instrument.md) | — | ⬜ |
-| binary_option | [docs](../docs/concepts/instruments/binary_option.md) | — | ⬜ |
-| cfd | [docs](../docs/concepts/instruments/cfd.md) | — | ⬜ |
-| commodity | [docs](../docs/concepts/instruments/commodity.md) | — | ⬜ |
-| crypto_future | [docs](../docs/concepts/instruments/crypto_future.md) | — | ⬜ |
-| crypto_futures_spread | [docs](../docs/concepts/instruments/crypto_futures_spread.md) | — | ⬜ |
-| crypto_option | [docs](../docs/concepts/instruments/crypto_option.md) | — | ⬜ |
-| crypto_option_spread | [docs](../docs/concepts/instruments/crypto_option_spread.md) | — | ⬜ |
-| crypto_perpetual | [docs](../docs/concepts/instruments/crypto_perpetual.md) | — | ⬜ |
-| currency_pair | [docs](../docs/concepts/instruments/currency_pair.md) | — | ⬜ |
-| equity | [docs](../docs/concepts/instruments/equity.md) | — | ⬜ |
-| futures_contract | [docs](../docs/concepts/instruments/futures_contract.md) | — | ⬜ |
-| futures_spread | [docs](../docs/concepts/instruments/futures_spread.md) | — | ⬜ |
-| index | [docs](../docs/concepts/instruments/index.md) | — | ⬜ |
-| index_instrument | [docs](../docs/concepts/instruments/index_instrument.md) | — | ⬜ |
-| option_contract | [docs](../docs/concepts/instruments/option_contract.md) | — | ⬜ |
-| option_spread | [docs](../docs/concepts/instruments/option_spread.md) | — | ⬜ |
-| perpetual_contract | [docs](../docs/concepts/instruments/perpetual_contract.md) | — | ⬜ |
-| synthetic_instrument | [docs](../docs/concepts/instruments/synthetic_instrument.md) | — | ⬜ |
-| tokenized_asset | [docs](../docs/concepts/instruments/tokenized_asset.md) | — | ⬜ |
+| betting_instrument | [docs](../docs/concepts/instruments/betting_instrument.md) | [譯文](docs-zh/concepts/instruments/betting_instrument.md) | ✅ |
+| binary_option | [docs](../docs/concepts/instruments/binary_option.md) | [譯文](docs-zh/concepts/instruments/binary_option.md) | ✅ |
+| cfd | [docs](../docs/concepts/instruments/cfd.md) | [譯文](docs-zh/concepts/instruments/cfd.md) | ✅ |
+| commodity | [docs](../docs/concepts/instruments/commodity.md) | [譯文](docs-zh/concepts/instruments/commodity.md) | ✅ |
+| crypto_future | [docs](../docs/concepts/instruments/crypto_future.md) | [譯文](docs-zh/concepts/instruments/crypto_future.md) | ✅ |
+| crypto_futures_spread | [docs](../docs/concepts/instruments/crypto_futures_spread.md) | [譯文](docs-zh/concepts/instruments/crypto_futures_spread.md) | ✅ |
+| crypto_option | [docs](../docs/concepts/instruments/crypto_option.md) | [譯文](docs-zh/concepts/instruments/crypto_option.md) | ✅ |
+| crypto_option_spread | [docs](../docs/concepts/instruments/crypto_option_spread.md) | [譯文](docs-zh/concepts/instruments/crypto_option_spread.md) | ✅ |
+| crypto_perpetual | [docs](../docs/concepts/instruments/crypto_perpetual.md) | [譯文](docs-zh/concepts/instruments/crypto_perpetual.md) | ✅ |
+| currency_pair | [docs](../docs/concepts/instruments/currency_pair.md) | [譯文](docs-zh/concepts/instruments/currency_pair.md) | ✅ |
+| equity | [docs](../docs/concepts/instruments/equity.md) | [譯文](docs-zh/concepts/instruments/equity.md) | ✅ |
+| futures_contract | [docs](../docs/concepts/instruments/futures_contract.md) | [譯文](docs-zh/concepts/instruments/futures_contract.md) | ✅ |
+| futures_spread | [docs](../docs/concepts/instruments/futures_spread.md) | [譯文](docs-zh/concepts/instruments/futures_spread.md) | ✅ |
+| index | [docs](../docs/concepts/instruments/index.md) | [譯文](docs-zh/concepts/instruments/index.md) | ✅ |
+| index_instrument | [docs](../docs/concepts/instruments/index_instrument.md) | [譯文](docs-zh/concepts/instruments/index_instrument.md) | ✅ |
+| option_contract | [docs](../docs/concepts/instruments/option_contract.md) | [譯文](docs-zh/concepts/instruments/option_contract.md) | ✅ |
+| option_spread | [docs](../docs/concepts/instruments/option_spread.md) | [譯文](docs-zh/concepts/instruments/option_spread.md) | ✅ |
+| perpetual_contract | [docs](../docs/concepts/instruments/perpetual_contract.md) | [譯文](docs-zh/concepts/instruments/perpetual_contract.md) | ✅ |
+| synthetic_instrument | [docs](../docs/concepts/instruments/synthetic_instrument.md) | [譯文](docs-zh/concepts/instruments/synthetic_instrument.md) | ✅ |
+| tokenized_asset | [docs](../docs/concepts/instruments/tokenized_asset.md) | [譯文](docs-zh/concepts/instruments/tokenized_asset.md) | ✅ |
 
 ### concepts/orders（12）
 

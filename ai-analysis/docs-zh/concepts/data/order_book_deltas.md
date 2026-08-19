@@ -28,7 +28,7 @@ data/ 群的訂簿批次頁——`OrderBookDeltas` 將同一邏輯 book 事件�
 
 - 批次必須包含至少一筆 delta。
 - 每筆 delta 的 `instrument_id` 必須與批次的 `instrument_id` 一致。
-- 批次詮釋資料鏡射最後一筆 delta。
+- 批次詮釋資料（metadata）鏡射最後一筆 delta。
 - 當最後一筆 delta 為某個邏輯事件群組的結尾時，應攜帶 `F_LAST`。
 - 快照批次通常以一筆 `CLEAR` delta 開始，並以 `F_SNAPSHOT | F_LAST` 結束。
 
@@ -120,4 +120,4 @@ deltas = OrderBookDeltas(instrument_id, [bid, ask])
 
 - 原文對 API 參考站的站內絕對連結（`/docs/python-api-latest/...`）在譯文中改寫為完整的 `https://nautilustrader.io/docs/...` URL，連結目標相同（站內相對前綴在譯文位置無法解析；同 execution.md／strategies.md 慣例）。
 - 本頁 Python 範例 import 形式同 [OrderBookDelta](../../../../docs/concepts/data/order_book_delta.md) 頁（頂層 `nautilus_trader.model` 加 `model.data` 深層），照原文逐字保留。
-- 「批次詮釋資料鏡射最後一筆 delta」的設計意義：下游可直接以批次層的 `sequence`／`ts_event` 做排序與新舊判斷，不需展開整批 delta。
+- 「批次詮釋資料（metadata）鏡射最後一筆 delta」的設計意義：下游可直接以批次層的 `sequence`／`ts_event` 做排序與新舊判斷，不需展開整批 delta。

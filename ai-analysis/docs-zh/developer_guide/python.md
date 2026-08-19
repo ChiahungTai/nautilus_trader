@@ -78,7 +78,7 @@ def first[T](values: list[T]) -> T:
 
 私有方法需要脈絡時（如棘手的前置條件或副作用），偏好在相關邏輯附近用簡短的行內註解（`#`），而不是 docstring。
 
-### Property 與方法（PyO3 繫結（binding））
+### Property 與方法（PyO3 繫結）
 
 透過 PyO3 將 Rust 型別暴露給 Python 時，依呼叫端所傳達的語意選擇 `#[getter]`（property）或普通方法，而不是依值是否會變化：
 

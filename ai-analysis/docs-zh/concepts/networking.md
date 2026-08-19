@@ -118,7 +118,7 @@ flowchart LR
 
 停用預設 Cargo feature 會移除 `sockudo-ws`，使 Tungstenite 成為預設。可識別的 SOCKS 代理（proxy）URL 會記錄警告並直接連線，因為 WebSocket 的 SOCKS 通道尚未實作。畸形的代理（proxy）URL 與其他不支援的協定會回傳錯誤。兩個後端對 `wss://` 連線都使用 `rustls`，並在 Nautilus 自行建立 TCP 串流的路徑上設定 `TCP_NODELAY`。
 
-### 活性與恢復
+### 活性（liveness）與恢復
 
 配置的心跳會以固定間隔送出 RFC 6455 Ping 或 venue 專屬的文字訊息。它不隱含任何回應期限。處理器（handler）模式可再加上心跳逾時，在每個入站幀（包括 Ping 與 Pong）上重置。另一個獨立的閒置逾時只在文字或二進位應用資料上重置，因此控制流量無法掩蓋一條已沉默的市場資料串流。
 
@@ -221,7 +221,7 @@ flowchart LR
 
 writer 擁有定界與重放順序；adapter 收到的是已剝除配置後綴的完整訊息。
 
-### 定界與活性
+### 定界與活性（liveness）
 
 後綴至少須包含一個位元組，且雙向都適用。reader 會跨多次讀取保留不完整的幀，並在叫用回呼（callback）之前剝除後綴。session 保持活躍期間，它按到達順序發出完整訊息。若一個未終結的幀增長超過 10 MiB，reader 會停止並由 controller 重連，而不是放任記憶體無限制增長。
 

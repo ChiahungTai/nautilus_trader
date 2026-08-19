@@ -15,7 +15,7 @@ emulation 讓你即使在交易 venue 不原生支援某些委託（order）類�
 
 `OrderEmulator` 監控由 `emulation_trigger` 選定的市場資料。當本地委託（order）滿足其釋出（release）條件時，emulator 會將它轉換為 `MARKET` 或 `LIMIT` 委託（order），並經由正常的風控與執行路徑送出。例如，一張 emulated `STOP_LIMIT` 在停損價觸發後會變成 `LIMIT` 委託（order）。
 
-## 提交委託以進行 emulation
+## 提交委託（order）以進行 emulation
 
 在委託（order）建構子或 `OrderFactory` 方法上設定 `emulation_trigger`。本地 emulator 接受這些值：
 
@@ -57,10 +57,10 @@ emulated 委託（order）會通過正常的風控。strategy 可以修改或取
 :::
 
 :::info
-emulated 委託（order）在轉換後仍保留其客戶端委託 ID（client order ID），因此快取查詢會繼續使用同一個 ID。
+emulated 委託（order）在轉換後仍保留其客戶端委託（order） ID（client order ID），因此快取查詢會繼續使用同一個 ID。
 :::
 
-### 被持有的 emulated 委託
+### 被持有的 emulated 委託（order）
 
 當 `OrderEmulator` 持有一張委託（order）時：
 
@@ -69,7 +69,7 @@ emulated 委託（order）在轉換後仍保留其客戶端委託 ID（client or
 - 若沒有現成的相符訂閱，它會訂閱所需的 quote 或 trade 資料。
 - 在釋出（release）或取消之前，它接受 strategy 的修改與市場驅動的更新。
 
-### 已釋出的 emulated 委託
+### 已釋出（release）的 emulated 委託（order）
 
 當市場資料與一張 emulated 委託（order）相符時，釋出（release）會執行這些動作：
 
@@ -78,7 +78,7 @@ emulated 委託（order）在轉換後仍保留其客戶端委託 ID（client or
 - 它將轉換後的委託（order）與原始的 `SubmitOrder` 命令，重新送經 `RiskEngine`。
 - 若風控引擎（risk engine）沒有將它拒絕（deny），`ExecutionEngine` 會將它路由至 `ExecutionClient`。
 
-## 可進行 emulation 的委託類型
+## 可進行 emulation 的委託（order）類型
 
 釋出（release）的類型取決於原本 emulated 的委託（order）類型：
 
@@ -103,12 +103,12 @@ emulated 委託（order）在轉換後仍保留其客戶端委託 ID（client or
 `Cache` 提供這些方法：
 
 - `self.cache.orders_emulated(...)` 回傳所有符合其篩選條件的 emulated 委託（order）。
-- `self.cache.is_order_emulated(...)` 檢查單一客戶端委託 ID（client order ID）。
+- `self.cache.is_order_emulated(...)` 檢查單一客戶端委託（order） ID（client order ID）。
 - `self.cache.orders_emulated_count(...)` 回傳相符 emulated 委託（order）的數量。
 
 完整細節見 [API 參考](https://nautilustrader.io/docs/python-api-latest/cache.html)。
 
-### 直接查詢委託物件
+### 直接查詢委託（order）物件
 
 使用 `order.is_emulated` 直接查詢委託（order）物件。值為 `False` 表示該委託（order）已被釋出（release），或從未被 emulate。
 
@@ -131,7 +131,7 @@ emulated 委託（order）在轉換後仍保留其客戶端委託 ID（client or
 ## 相關指南
 
 - [Orders](../../../../docs/concepts/orders/index.md) — 委託（order）概念、執行指示與 order factory。
-- [Advanced orders](../../../../docs/concepts/orders/advanced.md) — 委託清單（order list）、連動委託（contingency order）類型與 bracket 委託（bracket order）。
+- [Advanced orders](../../../../docs/concepts/orders/advanced.md) — 委託（order）清單（order list）、連動委託（contingency order）類型與 bracket 委託（bracket order）。
 - [Strategies](../../../../docs/concepts/strategies.md) — 從 strategy 端管理委託（order）。
 
 ## 譯註

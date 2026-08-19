@@ -30,7 +30,7 @@ events 群的成交（fill）事件頁——委託（order）生命週期中最�
 | `currency`       | `Currency`                 | 必填             | 成交（fill）價的貨幣。                                                            |
 | `commission`     | `Money` 或 `None`          | `None`           | 此筆成交（fill）的手續費（若有申報）。                                              |
 | `liquidity_side` | `LiquiditySide`            | 必填             | 執行的流動性方向（liquidity side）（`MAKER`、`TAKER` 或 `NO_LIQUIDITY_SIDE`）。 |
-| `info`           | `dict[str, str]` 或 `None` | `None`           | 額外的 venue 或 adapter 專屬成交（fill）詮釋資料。                                   |
+| `info`           | `dict[str, str]` 或 `None` | `None`           | 額外的 venue 或 adapter 專屬成交（fill）詮釋資料（metadata）。                                   |
 | `reconciliation` | `bool`                     | 必填             | 此事件是否於 對帳（reconciliation）期間產生。                                 |
 
 ## 範例

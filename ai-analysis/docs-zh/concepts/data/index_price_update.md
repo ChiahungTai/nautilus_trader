@@ -26,7 +26,7 @@ data/ 群的衍生性商品資料（derivatives data）頁之一——`IndexPric
 
 - 指數價格（index price）是參考資料，不代表發生過任何交易。
 - 永續合約與期貨 venue 可能同時發布標記價格（mark price）與指數價格（index price）。
-- 資料目錄（data catalog）以金融商品（instrument）ID 與價格精度詮釋資料儲存指數價格（index price）。
+- 資料目錄（data catalog）以金融商品（instrument）ID 與價格精度詮釋資料（metadata）儲存指數價格（index price）。
 
 ## 範例
 
@@ -62,7 +62,7 @@ index = IndexPriceUpdate(
 ## 相關指南
 
 - [MarkPriceUpdate](../../../../docs/concepts/data/mark_price_update.md) 涵蓋標記價格（mark price）。
-- [FundingRateUpdate](../../../../docs/concepts/data/funding_rate_update.md) 涵蓋永續合約的資金費用（funding）詮釋資料。
+- [FundingRateUpdate](../../../../docs/concepts/data/funding_rate_update.md) 涵蓋永續合約的資金費用（funding）詮釋資料（metadata）。
 - [Python API 參考](https://nautilustrader.io/docs/python-api-latest/model/data.html) 列出 Python 成員。
 
 ## 譯註

@@ -5,17 +5,17 @@
 
 ## 導讀
 
-orders/ 群的條件觸發型委託（order）頁——停損市價委託（stop-market order）本身不進入撮合，而是在觸發價被觸及時釋出市價委託（market order）。最常見用途是保護性停損（stop-loss）：多頭（LONG）部位（position）搭配 SELL、空頭（SHORT）部位（position）搭配 BUY；也用於突破進場。代價是觸發價不等於成交（fill）價，快速或跳空的市場可能帶來顯著滑價。與 [Stop-Limit](../../../../docs/concepts/orders/stop_limit.md)（有價格保護的變體）、[Orders 索引](../../../../docs/concepts/orders/index.md#trigger-type)（觸發型別等執行指示）互補。
+orders/ 群的條件觸發型委託（order）頁——停損市價委託（stop-market order）本身不進入撮合，而是在觸發價被觸及時釋出（release）市價委託（market order）。最常見用途是保護性停損（stop-loss）：多頭（LONG）部位（position）搭配 SELL、空頭（SHORT）部位（position）搭配 BUY；也用於突破進場。代價是觸發價不等於成交（fill）價，快速或跳空的市場可能帶來顯著滑價。與 [Stop-Limit](../../../../docs/concepts/orders/stop_limit.md)（有價格保護的變體）、[Orders 索引](../../../../docs/concepts/orders/index.md#trigger-type)（觸發型別等執行指示）互補。
 
 ## 正文
 
 `FIX OrdType <40>=3` (Stop)
 
-停損市價委託（stop-market order）會在觸發價被觸及時釋出市價委託（market order）。它常被用作停損（stop-loss）：針對多頭（LONG）部位（position）的 SELL 委託（order），或針對空頭（SHORT）部位（position）的 BUY 委託（order）。
+停損市價委託（stop-market order）會在觸發價被觸及時釋出（release）市價委託（market order）。它常被用作停損（stop-loss）：針對多頭（LONG）部位（position）的 SELL 委託（order），或針對空頭（SHORT）部位（position）的 BUY 委託（order）。
 
 ## 使用情境
 
-使用停損市價委託（stop-market order）在價位被突破後優先執行，例如保護性停損（stop-loss）或突破進場。觸發價不是保證的成交（fill）價格：快速或跳空的市場可能產生可觀的滑價，而且釋出的委託（order）仍可能被駁回，或在沒有可交易市場時維持未成交。停損限價委託（stop-limit order）則改為提供價格保護，但可能不成交（fill）。
+使用停損市價委託（stop-market order）在價位被突破後優先執行，例如保護性停損（stop-loss）或突破進場。觸發價不是保證的成交（fill）價格：快速或跳空的市場可能產生可觀的滑價，而且釋出（release）的委託（order）仍可能被駁回，或在沒有可交易市場時維持未成交（fill）。停損限價委託（stop-limit order）則改為提供價格保護，但可能不成交（fill）。
 
 > The trigger price is not a guaranteed fill price: a fast or gapping market can produce substantial slippage, and the released order can still be rejected or remain unfilled when no market is available.
 

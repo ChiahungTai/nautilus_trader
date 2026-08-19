@@ -17,11 +17,11 @@ orders/ 群的追蹤停損頁——追蹤停損市價委託（trailing-stop-mark
 
 ## 使用情境
 
-使用追蹤停損市價委託（trailing-stop-market order），在讓部位（position）隨有利行情繼續延續的同時保護既有獲利。偏移設得太緊，可能在日常波動中就被觸發；設得太寬，則可能回吐較多獲利。急遽反轉時，釋出（release）的市價委託（market order）也可能滑價、被駁回（rejected）或保持未成交。
+使用追蹤停損市價委託（trailing-stop-market order），在讓部位（position）隨有利行情繼續延續的同時保護既有獲利。偏移設得太緊，可能在日常波動中就被觸發；設得太寬，則可能回吐較多獲利。急遽反轉時，釋出（release）的市價委託（market order）也可能滑價、被駁回（rejected）或保持未成交（fill）。
 
 ## 範例
 
-以下範例在 Binance Futures 建立一張追蹤停損市價委託（trailing-stop-market order），SELL（賣出）10 口 COIN-M 保證金的 ETHUSD-PERP 永續合約。它在 5,000 USD 的價格啟動，之後以距當前最後成交價 1%（以基點（basis point）計）的追蹤偏移（trailing offset）追蹤市場：
+以下範例在 Binance Futures 建立一張追蹤停損市價委託（trailing-stop-market order），SELL（賣出）10 口 COIN-M 保證金的 ETHUSD-PERP 永續合約。它在 5,000 USD 的價格啟動，之後以距當前最後成交（fill）價 1%（以基點（basis point）計）的追蹤偏移（trailing offset）追蹤市場：
 
 ```rust tab="Rust"
 use nautilus_model::{
@@ -96,4 +96,4 @@ order: TrailingStopMarketOrder = self.order_factory.trailing_stop_market(
 
 - 原文對 API 參考站的站內絕對連結（`/docs/python-api-latest/...`）在譯文中改寫為完整的 `https://nautilustrader.io/docs/...` URL，連結目標相同（站內相對前綴在譯文位置無法解析；同 corpus 慣例）。
 - 檔首 `FIX OrdType` 規格行屬 FIX 協定標記，原樣保留不譯（FIX 無追蹤停損專屬 OrdType，慣例以 Stop 加 trailing peg 實現）。
-- 「追蹤停損市價委託（trailing-stop-market order）」「追蹤偏移（trailing offset）」「啟動價格（activation price，原文本頁以 activation price 稱之）」「基點（basis point）」「釋出（release）」為 glossary 未登錄的新譯名——均建議入表；「追蹤偏移」在 corpus execution.md（`MISSING_TRAILING_OFFSET` 等列）已有裸用先例。Rust 範例註解 `trigger_price (materializes from the offset on the first trail)` 對應正文「第一次更新時由 `trailing_offset` 物化（materialize）」。Python 範例採 v2 頂層 `nautilus_trader.model` import，無 v1 殘留。
+- 「追蹤停損市價委託（trailing-stop-market order）」「追蹤偏移（trailing offset）」「啟動價格（activation price，原文本頁以 activation price 稱之）」「基點（basis point）」「釋出（release）」為 glossary 未登錄的新譯名——均建議入表；「追蹤偏移（trailing offset）」在 corpus execution.md（`MISSING_TRAILING_OFFSET` 等列）已有裸用先例。Rust 範例註解 `trigger_price (materializes from the offset on the first trail)` 對應正文「第一次更新時由 `trailing_offset` 物化（materialize）」。Python 範例採 v2 頂層 `nautilus_trader.model` import，無 v1 殘留。

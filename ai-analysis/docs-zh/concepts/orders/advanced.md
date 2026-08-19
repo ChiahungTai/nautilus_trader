@@ -5,7 +5,7 @@
 
 ## 導讀
 
-本頁涵蓋委託（order）的進階語義：委託清單（order list）的分組規則（單一 venue 限制與混合金融商品（instrument）的五項注意事項）、OTO／OCO／OUO 三種連動類型在回測中的觸發與釋放行為、連動委託（contingency order）的建構路徑與驗證規則，以及以 `OrderFactory.bracket` 一次建立「進場＋停利（take-profit）＋停損（stop-loss）」的 bracket 委託（bracket order）。核心提醒：清單與連動 metadata 只描述意圖，實際行為由處理清單的元件（回測撮合引擎（matching engine）、order emulator、live adapter／venue 或 strategy 程式碼）決定，跨整合使用前須逐一驗證。
+本頁涵蓋委託（order）的進階語義：委託（order）清單（order list）的分組規則（單一 venue 限制與混合金融商品（instrument）的五項注意事項）、OTO／OCO／OUO 三種連動類型在回測中的觸發與釋放行為、連動委託（contingency order）的建構路徑與驗證規則，以及以 `OrderFactory.bracket` 一次建立「進場＋停利（take-profit）＋停損（stop-loss）」的 bracket 委託（bracket order）。核心提醒：清單與連動 metadata 只描述意圖，實際行為由處理清單的元件（回測撮合引擎（matching engine）、order emulator、live adapter／venue 或 strategy 程式碼）決定，跨整合使用前須逐一驗證。
 
 ## 正文
 
@@ -85,7 +85,7 @@ OTO 關係有兩個部分：
 請驗證子委託（child order）的數量。
 :::
 
-#### 在 strategy 程式碼中強制全量成交觸發
+#### 在 strategy 程式碼中強制全量成交（fill）觸發
 
 若執行環境無法提供所需的全量成交（full fill）行為：
 

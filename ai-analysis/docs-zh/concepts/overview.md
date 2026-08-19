@@ -173,9 +173,9 @@ NautilusTrader 定義以下內建市場與參考資料型別。歷史請求與 l
 
 [會計引擎](../../../docs/concepts/accounting.md#account-types)在 live 與回測環境支援以下配置：
 
-- `Cash` 單一貨幣（基準貨幣）
+- `Cash` 單一貨幣（基準貨幣（base / quote / cost currency））
 - `Cash` 多貨幣
-- `Margin` 單一貨幣（基準貨幣）
+- `Margin` 單一貨幣（基準貨幣（base / quote / cost currency））
 - `Margin` 多貨幣
 - `Betting` 單一貨幣
 

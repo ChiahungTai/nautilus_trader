@@ -1,27 +1,27 @@
-# 觸價市價委託（Market-If-Touched）
+# 觸價（touch price）市價委託（Market-If-Touched）
 
 > 原文：[docs/concepts/orders/market_if_touched.md](../../../../docs/concepts/orders/market_if_touched.md) · 最後對齊 `a878206761`
 > 譯名依據：[glossary](../../../glossary.md) · [目錄](../../../README.md)
 
 ## 導讀
 
-orders/ 群的條件單（conditional order）頁——觸價市價委託（market-if-touched order，常用簡稱 MIT）在觸發價被觸及時，釋出（release）一張市價委託（market order），觸發方向與停損單（stop order）相反：買在當前市場下方、賣在上方。典型用途是回檔進場，或對既有部位（position）停利（take-profit）出場；若 venue（交易場所）不原生支援，可交由 [Emulated 委託（order）](../../../../docs/concepts/orders/emulated.md)機制在本地模擬。
+orders/ 群的條件單（conditional order）頁——觸價（touch price）市價委託（market-if-touched order，常用簡稱 MIT）在觸發價被觸及時，釋出（release）一張市價委託（market order），觸發方向與停損單（stop order）相反：買在當前市場下方、賣在上方。典型用途是回檔進場，或對既有部位（position）停利（take-profit）出場；若 venue（交易場所）不原生支援，可交由 [Emulated 委託（order）](../../../../docs/concepts/orders/emulated.md)機制在本地模擬。
 
 ## 正文
 
 `FIX OrdType <40>=J` (Market If Touched)
 
-觸價市價委託（market-if-touched order）在觸發價被觸及時，釋出（release）一張市價委託（market order）。交易者常用它在回檔時進場，或對多頭部位（position）掛 SELL 委託（order）、對空頭部位（position）掛 BUY 委託（order）來停利（take-profit）。
+觸價（touch price）市價委託（market-if-touched order）在觸發價被觸及時，釋出（release）一張市價委託（market order）。交易者常用它在回檔時進場，或對多頭部位（position）掛 SELL 委託（order）、對空頭部位（position）掛 BUY 委託（order）來停利（take-profit）。
 
 > A *Market-If-Touched* order releases a *Market* order when its trigger price is reached.
 
 ## 使用情境
 
-當目標價被觸及、而你優先考慮執行時，使用觸價市價委託（market-if-touched order）。它的觸發方向與停損單（stop order）相反——例如在當前市場下方買入、或在上方賣出。觸價（touch price）並不保證成交（fill）價格：釋出（release）的市價委託（market order）仍可能滑價、被駁回（rejected）或保持未成交。
+當目標價被觸及、而你優先考慮執行時，使用觸價（touch price）市價委託（market-if-touched order）。它的觸發方向與停損單（stop order）相反——例如在當前市場下方買入、或在上方賣出。觸價（touch price）並不保證成交（fill）價格：釋出（release）的市價委託（market order）仍可能滑價、被駁回（rejected）或保持未成交（fill）。
 
 ## 範例
 
-以下範例在 Binance Futures 建立一張觸價市價委託（market-if-touched order）：以 10,000 USDT 的觸發價 SELL（賣出）10 口 ETHUSDT-PERP 永續合約，有效直至另行通知：
+以下範例在 Binance Futures 建立一張觸價（touch price）市價委託（market-if-touched order）：以 10,000 USDT 的觸發價 SELL（賣出）10 口 ETHUSDT-PERP 永續合約，有效直至另行通知：
 
 ```rust tab="Rust"
 use nautilus_model::{
@@ -84,4 +84,4 @@ order: MarketIfTouchedOrder = self.order_factory.market_if_touched(
 
 - 原文對 API 參考站的站內絕對連結（`/docs/python-api-latest/...`）在譯文中改寫為完整的 `https://nautilustrader.io/docs/...` URL，連結目標相同（站內相對前綴在譯文位置無法解析；同 corpus 慣例）。
 - 檔首 `FIX OrdType` 規格行屬 FIX 協定標記，原樣保留不譯。
-- 「觸價市價委託（market-if-touched order）」為 glossary 未登錄的新譯名（zh-TW 業界慣稱 MIT，corpus spec_exec_testing.md 亦用此簡稱）；「觸價（touch price）」「釋出（release）」同為新詞——均建議入表。Python 範例採 v2 頂層 `nautilus_trader.model` import，無 v1 殘留。
+- 「觸價（touch price）市價委託（market-if-touched order）」為 glossary 未登錄的新譯名（zh-TW 業界慣稱 MIT，corpus spec_exec_testing.md 亦用此簡稱）；「觸價（touch price）」「釋出（release）」同為新詞——均建議入表。Python 範例採 v2 頂層 `nautilus_trader.model` import，無 v1 殘留。

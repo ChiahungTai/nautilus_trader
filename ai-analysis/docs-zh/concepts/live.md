@@ -49,7 +49,7 @@ config 結構如何處理預設值、`T` 與 `Option<T>` 的語義差異，以�
 
 提交、修改與取消命令的結果如何判定，見[命令結果](../../../docs/concepts/execution.md#command-outcomes)。
 
-啟動時，對帳（reconciliation）會在 trader 元件啟動之前，將快取中的委託（order）與部位（position）狀態，和 venue 回報對齊。之後可在節點運行期間，以持續檢查監控在途（in-flight）委託（order）、未成交委託（open order）、部位（position）與 own order book。
+啟動時，對帳（reconciliation）會在 trader 元件啟動之前，將快取中的委託（order）與部位（position）狀態，和 venue 回報對齊。之後可在節點運行期間，以持續檢查監控在途（in-flight）委託（order）、未成交（fill）委託（open order）、部位（position）與 own order book。
 
 當 adapter 宣告有界限的歷史回報時，啟動對帳（reconciliation）只有在回報集合與保留狀態能證明一次連貫的部位（position）轉移時，才會套用其成交（fill）經濟數字。
 

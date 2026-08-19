@@ -5,13 +5,13 @@
 
 ## 導讀
 
-orders/ 群條件觸發型的第二頁——停損限價委託（stop-limit order）在觸發價被觸及時，於指定價格釋出限價委託（limit order），比停損市價委託（stop-market order）多一層價格保護：成交（fill）不會劣於限價。適合「停損觸發還必須約束最差可接受價格」的場景（有價格保護的出場、突破進場）；代價是市場跳空同時穿越觸發價與限價時可能完全不成交（fill），使部位（position）失去保護。與 [Stop-Market](../../../../docs/concepts/orders/stop_market.md)、[Orders 索引](../../../../docs/concepts/orders/index.md#trigger-type)（觸發型別等執行指示）互補。
+orders/ 群條件觸發型的第二頁——停損限價委託（stop-limit order）在觸發價被觸及時，於指定價格釋出（release）限價委託（limit order），比停損市價委託（stop-market order）多一層價格保護：成交（fill）不會劣於限價。適合「停損觸發還必須約束最差可接受價格」的場景（有價格保護的出場、突破進場）；代價是市場跳空同時穿越觸發價與限價時可能完全不成交（fill），使部位（position）失去保護。與 [Stop-Market](../../../../docs/concepts/orders/stop_market.md)、[Orders 索引](../../../../docs/concepts/orders/index.md#trigger-type)（觸發型別等執行指示）互補。
 
 ## 正文
 
 `FIX OrdType <40>=4` (Stop Limit)
 
-停損限價委託（stop-limit order）會在觸發價被觸及時，以指定價格釋出限價委託（limit order）。
+停損限價委託（stop-limit order）會在觸發價被觸及時，以指定價格釋出（release）限價委託（limit order）。
 
 ## 使用情境
 

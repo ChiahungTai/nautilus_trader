@@ -75,4 +75,4 @@ close = InstrumentClose(
 - 原文對 API 參考站的站內絕對連結（`/docs/python-api-latest/...`）在譯文中改寫為完整的 `https://nautilustrader.io/docs/...` URL，連結目標相同（站內相對前綴在譯文位置無法解析；同 execution.md／strategies.md 慣例）。
 
 - 本頁 Python 範例用 v2 頂層 `nautilus_trader.model` import，無 v1 殘留。
-- 「收盤價或結算僅是參考資料」對回測的意義：close_price 可能是結算價（settlement price）而非可成交價——到期結算（如期貨最後結算價）不應假設能在該價位撮合。
+- 「收盤價或結算僅是參考資料」對回測的意義：close_price 可能是結算價（settlement price）而非可成交（fill）價——到期結算（如期貨最後結算價）不應假設能在該價位撮合。

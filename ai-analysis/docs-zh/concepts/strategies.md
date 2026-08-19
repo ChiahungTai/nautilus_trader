@@ -76,7 +76,7 @@ class MyStrategy(Strategy):
 生命週期狀態變化會觸發這些處理器（handler）。建議：
 
 - 使用 `on_start` 方法初始化你的 strategy（例如抓取金融商品（instrument）、訂閱資料）。
-- 使用 `on_stop` 方法做清理工作（例如取消未成交委託（open order）、平倉未平倉部位（position）、退訂資料）。
+- 使用 `on_stop` 方法做清理工作（例如取消未成交（fill）委託（open order）、平倉未平倉部位（position）、退訂資料）。
 
 ```python
 def on_start(self) -> None:
@@ -535,14 +535,14 @@ def buy(self) -> None:
 
 若委託（order）已*關閉*（closed）或已在等待取消，會記錄一條警告。
 
-若委託（order）目前處於*未成交*（open）狀態，狀態會變為 `PENDING_CANCEL`。
+若委託（order）目前處於*未成交（fill）*（open）狀態，狀態會變為 `PENDING_CANCEL`。
 
 路由取決於命令與每筆委託（order）的狀態：
 
 - `cancel_order(...)`：委託（order）為 emulated 時*首先*送往 `OrderEmulator`；委託（order）帶有
   `exec_algorithm_id` 且仍在本地系統內活躍時，送往對應的 `ExecutionAlgorithm`；否則送往
   `ExecutionEngine`。
-- `cancel_all_orders(...)` 採扇出：未成交與在途（inflight）委託（order）送往 `ExecutionEngine`，
+- `cancel_all_orders(...)` 採扇出：未成交（fill）與在途（inflight）委託（order）送往 `ExecutionEngine`，
   emulated 委託（order）送往 `OrderEmulator`，每筆執行演算法（execution algorithm）委託（order）
   則逐一取消。
 - `cancel_orders(...)` 一律作為單一 `BatchCancelOrders` 命令送往 `ExecutionEngine`。
@@ -580,10 +580,10 @@ self.cancel_all_orders(self.instrument_id)
 
 #### 修改委託（order）
 
-委託（order）可在處於 emulated 狀態時個別修改，或在 venue 上*未成交*（open）時修改（若 venue 支援）。
+委託（order）可在處於 emulated 狀態時個別修改，或在 venue 上*未成交（fill）*（open）時修改（若 venue 支援）。
 
 若委託（order）已*關閉*（closed）或已在等待取消，會記錄一條警告。
-若委託（order）目前處於*未成交*（open）狀態，狀態會變為 `PENDING_UPDATE`。
+若委託（order）目前處於*未成交（fill）*（open）狀態，狀態會變為 `PENDING_UPDATE`。
 
 :::warning
 命令要有效，至少須有一個值與原始委託（order）不同。
@@ -598,7 +598,7 @@ self.cancel_all_orders(self.instrument_id)
 與 `CancelOrder` 不同，`ModifyOrder` 命令永遠不會路由到執行演算法（execution algorithm）。
 :::
 
-以下展示如何修改目前在 venue 上*未成交*（open）之 `LIMIT` 買入委託（order）的數量：
+以下展示如何修改目前在 venue 上*未成交（fill）*（open）之 `LIMIT` 買入委託（order）的數量：
 
 ```python
 from nautilus_trader.model import Quantity
@@ -631,7 +631,7 @@ self.market_exit()
 市場退出（market exit）流程：
 
 1. 呼叫 `on_market_exit()`。
-2. 取消該 strategy 的所有未成交與在途（inflight）委託（order）。
+2. 取消該 strategy 的所有未成交（fill）與在途（inflight）委託（order）。
 3. 以標記 `MARKET_EXIT` 的市價委託（market order）平掉所有未平倉部位（position）。
 4. 定期檢查（間隔 `market_exit_interval_ms`），直到所有委託（order）落定且部位（position）全部平倉；
    一旦沒有運作中的委託（order），對仍開立的部位（position）重新提交平倉委託（order）。
@@ -805,7 +805,7 @@ strategy 可以為有效時間（time-in-force）為 GTD（*Good 'till Date*）�
 要使用此選項，在 `StrategyConfig` 傳入 `manage_gtd_expiry=True`。當提交有效時間（time-in-force）為
 GTD 的委託（order）時，strategy 會自動啟動一個內部時間警示。內部 GTD 時間警示觸發後，該委託（order）會被取消（若尚未*關閉*（closed））。
 
-啟動時，strategy 也會為快取中持有的未成交 GTD 委託（order）重建警示，並取消到期時間已過的委託（order）。
+啟動時，strategy 也會為快取中持有的未成交（fill） GTD 委託（order）重建警示，並取消到期時間已過的委託（order）。
 
 某些 venue（如 Binance Futures）支援 GTD 有效時間（time-in-force），因此使用 `manage_gtd_expiry` 時，應為執行客戶端配置設 `use_gtd=False`，以避免衝突。
 
@@ -813,7 +813,7 @@ GTD 的委託（order）時，strategy 會自動啟動一個內部時間警示�
 
 若你打算以不同配置（例如交易不同金融商品（instrument））執行同一個 strategy 的多個實例，則每個實例都需要唯一的 strategy ID 與委託（order）ID tag。
 
-系統必須能識別各種命令與事件屬於哪個 strategy。委託（order）ID tag 也讓產生的客戶端委託 ID（client order ID）在同一 trader 的不同 strategy 之間保持唯一。
+系統必須能識別各種命令與事件屬於哪個 strategy。委託（order）ID tag 也讓產生的客戶端委託（order） ID（client order ID）在同一 trader 的不同 strategy 之間保持唯一。
 
 > The system must be able to identify which strategy various commands and events belong to. The
 > order ID tag also keeps generated client order IDs unique across strategies for the same trader.
@@ -843,7 +843,7 @@ trader ID 以相同方式攜帶 tag，其最後一段連字號分隔的部分會
 :::
 
 :::info Rust 實作
-Rust 將 `StrategyConfig` 視為不可變的建構輸入。runtime `StrategyId` 攜帶委託（order）ID tag，與 Python 行為一致。這讓 actor 註冊、客戶端委託 ID（client order ID）產生、委託（order）清單（order list）ID 產生與部位（position）ID 產生，都透過 `strategy_id.get_tag()` 對齊。
+Rust 將 `StrategyConfig` 視為不可變的建構輸入。runtime `StrategyId` 攜帶委託（order）ID tag，與 Python 行為一致。這讓 actor 註冊、客戶端委託（order） ID（client order ID）產生、委託（order）清單（order list）ID 產生與部位（position）ID 產生，都透過 `strategy_id.get_tag()` 對齊。
 :::
 
 進一步細節見 [`StrategyId` API 參考](https://nautilustrader.io/docs/python-api-latest/model/identifiers.html)。
@@ -852,7 +852,7 @@ Rust 將 `StrategyConfig` 視為不可變的建構輸入。runtime `StrategyId` 
 
 - 原文對 API 參考站的站內絕對連結（`/docs/python-api-latest/...`）在譯文中改寫為完整的 `https://nautilustrader.io/docs/...` URL，連結目標相同（站內相對前綴在譯文位置無法解析；同 execution.md 慣例）。
 - 本頁 Python 範例皆為 `nautilus_trader.<module>` 頂層 import，無 `nautilus_trader.model.*`／`nautilus_trader.common.*` 形式的 v1 殘留。
-- 原文以斜體標示的委託（order）狀態形容詞（*closed*／*open*），譯文以「*關閉*（closed）／*未成交*（open）」呈現，與 B 詞「未成交委託（open order）」同族。
+- 原文以斜體標示的委託（order）狀態形容詞（*closed*／*open*），譯文以「*關閉*（closed）／*未成交（fill）*（open）」呈現，與 B 詞「未成交（fill）委託（open order）」同族。
 - 「市場退出（market exit）」與「時間警示」為本頁首度出現的功能詞，前者建議列入 glossary（見翻譯報告）；`market_exit()` 家族方法名依機械規則保留原文。
 - Rust strategy 的完整撰寫流程（`nautilus_strategy!` 巨集（macro）等）見 [write_rust_strategy](../../../docs/how_to/write_rust_strategy.md)；本頁的 Rust 實作 admonition 僅摘要 `DataActorNative`／`StrategyNative` 的 native 存取差異。
 

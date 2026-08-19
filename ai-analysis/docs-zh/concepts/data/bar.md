@@ -9,7 +9,7 @@ data/ 群的核心資料頁——`Bar` 承載特定 `BarType` 的 OHLCV 價量�
 
 ## 正文
 
-`Bar` 代表特定 `BarType` 的 OHLCV 價格與成交量資料。bar 可由 venue（交易場所）或資料供應商提供，也可以由 NautilusTrader 從 quote tick、trade tick 或較小的 bar 聚合而成。
+`Bar` 代表特定 `BarType` 的 OHLCV 價格與成交（fill）量資料。bar 可由 venue（交易場所）或資料供應商提供，也可以由 NautilusTrader 從 quote tick、trade tick 或較小的 bar 聚合而成。
 
 > A venue or data provider can supply bars, or NautilusTrader can aggregate them from quote ticks, trade ticks, or smaller bars.
 
@@ -22,7 +22,7 @@ data/ 群的核心資料頁——`Bar` 承載特定 `BarType` 的 OHLCV 價量�
 | `high`     | `Price`     | `Price`     | 必填      | bar 區間的最高價。                               |
 | `low`      | `Price`     | `Price`     | 必填      | bar 區間的最低價。                               |
 | `close`    | `Price`     | `Price`     | 必填      | bar 區間的最後一個價格。                         |
-| `volume`   | `Quantity`  | `Quantity`  | 必填      | 成交量，或以 tick 計數作為代理值。               |
+| `volume`   | `Quantity`  | `Quantity`  | 必填      | 成交（fill）量，或以 tick 計數作為代理值。               |
 | `ts_event` | `UnixNanos` | `int`       | 必填      | bar 事件時間戳，單位奈秒。                       |
 | `ts_init`  | `UnixNanos` | `int`       | 必填      | 初始化時間戳，單位奈秒。                         |
 

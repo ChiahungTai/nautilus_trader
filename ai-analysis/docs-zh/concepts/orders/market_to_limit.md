@@ -5,17 +5,17 @@
 
 ## 導讀
 
-orders/ 群的混合型委託（order）頁——市價轉限價委託（market-to-limit order）先以市價委託（market order）身分送出，首次成交（fill）後將未成交數量轉為掛在該成交價的限價委託（limit order）。設計目的：以最佳可得價格取用流動性、但不一路掃過更深檔位，適合薄弱的 order book 或需要限制市場衝擊的大額委託（order）；若市場離開首次成交（fill）價，剩餘量可能一直未成交。與 [Market](../../../../docs/concepts/orders/market.md)、[Limit](../../../../docs/concepts/orders/limit.md)（兩個組成階段各自的型別頁）互補。
+orders/ 群的混合型委託（order）頁——市價轉限價委託（market-to-limit order）先以市價委託（market order）身分送出，首次成交（fill）後將未成交（fill）數量轉為掛在該成交（fill）價的限價委託（limit order）。設計目的：以最佳可得價格取用流動性、但不一路掃過更深檔位，適合薄弱的 order book 或需要限制市場衝擊的大額委託（order）；若市場離開首次成交（fill）價，剩餘量可能一直未成交（fill）。與 [Market](../../../../docs/concepts/orders/market.md)、[Limit](../../../../docs/concepts/orders/limit.md)（兩個組成階段各自的型別頁）互補。
 
 ## 正文
 
 `FIX OrdType <40>=K` (Market With Left Over as Limit)
 
-市價轉限價委託（market-to-limit order）以市價委託（market order）送出。首次成交（fill）後，任何未成交數量會以該成交（fill）價格掛為限價委託（limit order）。
+市價轉限價委託（market-to-limit order）以市價委託（market order）送出。首次成交（fill）後，任何未成交（fill）數量會以該成交（fill）價格掛為限價委託（limit order）。
 
 ## 使用情境
 
-使用市價轉限價委託（market-to-limit order）以最佳可得價格取用流動性，而不一路掃過更深的檔位。這適合薄弱的 order book，或限制進一步市場衝擊很重要的大額委託（order）。若市場價格離開首次成交（fill）價，剩餘數量可能維持未成交。
+使用市價轉限價委託（market-to-limit order）以最佳可得價格取用流動性，而不一路掃過更深的檔位。這適合薄弱的 order book，或限制進一步市場衝擊很重要的大額委託（order）。若市場價格離開首次成交（fill）價，剩餘數量可能維持未成交（fill）。
 
 > Use a *Market‑To‑Limit* order to take liquidity at the best available price without sweeping deeper levels.
 

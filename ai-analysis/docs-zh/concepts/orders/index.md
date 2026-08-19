@@ -5,7 +5,7 @@
 
 ## 導讀
 
-本頁是 orders/ 子目錄的群入口：先建立委託（order）的用語與狀態機基礎——主動／被動、本地活躍（active local）／在途（in-flight）／未成交（open）／關閉（closed）的狀態分類、mermaid 生命週期圖與 16 個狀態的定義表；再逐一說明共通執行指令（有效時間（time-in-force）、到期時間、post-only、reduce-only、顯示量（display quantity）、觸發類型、追蹤偏移類型）與 `OrderFactory` 的角色。後半以九種 `OrderType` 的對照表（附 FIX `OrdType <40>` 映射）收束，並預告進階連動委託（contingency order）與 emulated 委託（order）兩個主題。各型別（market、limit、stop_market 等）的專屬指南另列於本子目錄。
+本頁是 orders/ 子目錄的群入口：先建立委託（order）的用語與狀態機基礎——主動／被動、本地活躍（active local）／在途（in-flight）／未成交（open）／關閉（closed）的狀態分類、mermaid 生命週期圖與 16 個狀態的定義表；再逐一說明共通執行指令（有效時間（time-in-force）、到期時間、post-only、reduce-only、顯示量（display quantity）、觸發類型、追蹤偏移（trailing offset）類型）與 `OrderFactory` 的角色。後半以九種 `OrderType` 的對照表（附 FIX `OrdType <40>` 映射）收束，並預告進階連動委託（contingency order）與 emulated 委託（order）兩個主題。各型別（market、limit、stop_market 等）的專屬指南另列於本子目錄。
 
 ## 正文
 
@@ -146,10 +146,10 @@ flowchart TB
 
 ### 有效時間（time-in-force）
 
-有效時間（time-in-force）指定在未成交數量被取消之前，委託（order）保持活躍的時間長度。
+有效時間（time-in-force）指定在未成交（fill）數量被取消之前，委託（order）保持活躍的時間長度。
 
 - `GTC` **（Good Till Cancel）**：委託（order）保持活躍，直到交易者或 venue 取消它。
-- `IOC` **（Immediate or Cancel／Fill and Kill）**：委託（order）立即執行，任何未成交
+- `IOC` **（Immediate or Cancel／Fill and Kill）**：委託（order）立即執行，任何未成交（fill）
   部分隨即取消。
 - `FOK` **（Fill or Kill）**：委託（order）要嘛立即全部成交（fill），要嘛完全不執行。
 - `GTD` **（Good Till Date）**：委託（order）保持活躍，直到指定的到期日期與時間。
@@ -195,22 +195,22 @@ Nautilus 的 `SimulatedExchange` 套用以下規則：
 
 - `NO_TRIGGER`：表示未指定觸發；對需要觸發的委託（order）無效。
 - `DEFAULT`：使用 venue 的預設觸發類型。
-- `LAST_PRICE`：使用最後成交價。
+- `LAST_PRICE`：使用最後成交（fill）價。
 - `BID_ASK`：BUY 委託（order）使用 ask，SELL 委託（order）使用 bid。
-- `DOUBLE_LAST`：需要兩個連續相符的最後成交價。
+- `DOUBLE_LAST`：需要兩個連續相符的最後成交（fill）價。
 - `DOUBLE_BID_ASK`：依委託（order）方向，需要兩個連續相符的 bid 或 ask 價。
-- `LAST_OR_BID_ASK`：使用最後成交價，或依方向對應的 bid／ask。
+- `LAST_OR_BID_ASK`：使用最後成交（fill）價，或依方向對應的 bid／ask。
 - `MID_POINT`：使用 bid 與 ask 的中點。
 - `MARK_PRICE`：使用 venue 對該金融商品（instrument）的標記價格（mark price）。
 - `INDEX_PRICE`：使用 venue 對該金融商品（instrument）的指數價格（index price）。
 
-### 追蹤偏移類型
+### 追蹤偏移（trailing offset）類型
 
-追蹤偏移類型指定追蹤委託（order）如何從適用的市場價格計算其觸發偏移。
+追蹤偏移（trailing offset）類型指定追蹤委託（order）如何從適用的市場價格計算其觸發偏移。
 
 - `NO_TRAILING_OFFSET`：表示未指定偏移；對追蹤委託（order）無效。
 - `PRICE`：使用價格差。
-- `BASIS_POINTS`：使用以基點表示的百分比差；100 基點等於 1%。
+- `BASIS_POINTS`：使用以基點（basis point）表示的百分比差；100 基點（basis point）等於 1%。
 - `TICKS`：使用 tick 數。
 - `PRICE_TIER`：使用 venue 專屬的價格檔位。
 
