@@ -67,7 +67,7 @@ quote、trade 與 bar 資料（`QuoteTick`、`TradeTick` 與 `Bar`）在回測�
 
 ### Bar 簡介
 
-*bar*——又稱 candle、candlestick（蠟燭線）或 kline（K 線）——摘要一段區間內的價格與成交（fill）量：
+*bar*——又稱 candle、candlestick 或 kline（皆指 K 線（candlestick），或稱蠟燭線）——摘要一段區間內的價格與成交（fill）量：
 
 - 開盤價
 - 最高價

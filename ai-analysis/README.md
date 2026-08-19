@@ -33,8 +33,8 @@
 | configuration | [docs](../docs/concepts/configuration.md) | [譯文](docs-zh/concepts/configuration.md) | ✅ |
 | continuous_futures | [docs](../docs/concepts/continuous_futures.md) | — | ⬜ |
 | custom_data | [docs](../docs/concepts/custom_data.md) | — | ⬜ |
-| dst | [docs](../docs/concepts/dst.md) | — | ⬜ |
-| event_sourcing | [docs](../docs/concepts/event_sourcing.md) | — | ⬜ |
+| dst | [docs](../docs/concepts/dst.md) | [譯文](docs-zh/concepts/dst.md) | ✅ |
+| event_sourcing | [docs](../docs/concepts/event_sourcing.md) | [譯文](docs-zh/concepts/event_sourcing.md) | ✅ |
 | execution | [docs](../docs/concepts/execution.md) | [譯文](docs-zh/concepts/execution.md) | ✅ |
 | greeks | [docs](../docs/concepts/greeks.md) | — | ⬜ |
 | index | [docs](../docs/concepts/index.md) | — | ⬜ |
@@ -53,7 +53,7 @@
 | strategies | [docs](../docs/concepts/strategies.md) | [譯文](docs-zh/concepts/strategies.md) | ✅ |
 | synthetics | [docs](../docs/concepts/synthetics.md) | — | ⬜ |
 | value_types | [docs](../docs/concepts/value_types.md) | — | ⬜ |
-| visualization | [docs](../docs/concepts/visualization.md) | — | ⬜ |
+| visualization | [docs](../docs/concepts/visualization.md) | [譯文](docs-zh/concepts/visualization.md) | ✅ |
 
 ### concepts/backtesting（9）
 

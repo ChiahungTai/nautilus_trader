@@ -35,7 +35,7 @@
 | market-by-order / market-by-price | 資料模態術語（L3/L2） |
 | maker / taker / BBO / tearsheet | 微結構與報表生態詞 |
 | factory / mock / nonce / dry-run / happy path / harness / fuzz target / codec / feed / pipeline / slug / doctest / profile / governor / unwind / wrangler / record batch / delta | 測試與協定生態詞（factory 依 `concepts/rust.md` 先例保留，全 corpus 統一不用「工廠」；delta=訂簿增量語境） |
-| greeks / docstring / front matter / GIL / wheel / sdist / shebang / kebab-case / snake_case / tick scheme / quanto | 生態專名（Sigstore／cosign／SBOM／markdownlint／ATX／MDX 等 OSS 專名同此規則） |
+| greeks / docstring / front matter / GIL / wheel / sdist / shebang / kebab-case / snake_case / tick scheme / quanto / soak / trace / figure | 生態專名（Sigstore／cosign／SBOM／markdownlint／ATX／MDX 等 OSS 專名同此規則） |
 | debug build | 對稱 release build 條目保留英文 |
 | sink / keepalive | 網路生態詞 |
 | book / order book deltas | 訂簿語境 |
@@ -203,6 +203,20 @@
 | lot size | 每手數量（lot size） |
 | board size / board lot | 整股單位（board size／board lot） |
 | selection / runner（betting 語境） | 投注選項（selection）／參賽方（runner） |
+| event sourcing | 事件溯源（event sourcing） |
+| high-watermark | 高水位（high-watermark） |
+| snapshot anchor | 快照錨點（snapshot anchor） |
+| sidecar | 邊車（sidecar） |
+| fail-stop | 故障即停（fail-stop） |
+| predecessor | 前身（predecessor）（recovery sealing 語境） |
+| data marker / cursor snapshot / high-fidelity marker | 資料標記（data marker）／游標快照（cursor snapshot）／高保真標記（high-fidelity marker） |
+| compaction | 壓實（compaction） |
+| drawdown | 回落（drawdown） |
+| equity curve | 權益曲線（equity curve） |
+| Sharpe / Sortino ratio | 夏普比率（Sharpe ratio）／索提諾比率（Sortino ratio） |
+| profit factor | 獲利因子（profit factor） |
+| candlestick | K 線（candlestick） |
+| heatmap | 熱力圖（heatmap） |
 | index price | 指數價格（index price） |
 | size increment | 數量最小變動單位（size increment） |
 | strike | 履約價（strike） |
@@ -298,7 +312,8 @@
 | state recovery | 狀態恢復 |
 | documentation | 文件（「文檔集」為本 corpus 自稱慣例，不變） |
 | 運作中 / 剩餘量 / 種子事件 / 翻轉情境 / 帳戶狀態 / 派發 | working／leaves（`leaves_qty` 語境）／seed event／flip case／account state／dispatch |
-| 線性 / 反向 / 賣權 / 買權 / 權利金 / 差價合約 / 現貨 / 合成 / 穩定幣 / 代幣化資產 / 日曆・垂直・跨商品價差 | linear／inverse／put／call／premium／CFD／spot／synthetic／stablecoin／tokenized asset／calendar・vertical・inter-commodity spread |
+| 線性 / 反向 / 賣權 / 買權 / 權利金 / 差價合約 / 現貨 / 合成 / 穩定幣 / 代幣化資產 / 日曆・垂直・跨商品價差 / 單調 / 種子 / 交錯 / 稽核 / 條目 / 勝率 / 直方圖 / 渲染器 / 主題 |
+| DST | 確定性模擬測試——僅首現括注（縮寫 DST 到處保留） | linear／inverse／put／call／premium／CFD／spot／synthetic／stablecoin／tokenized asset／calendar・vertical・inter-commodity spread |
 | signal / custom data / replay / back-pressure / lookback window / bounded | 訊號／自訂資料／重放／背壓／回看窗口／有界 |
 | queue（撮合語境） | 佇列 |
 | latency model / margin model / simulated exchange | 延遲模型／保證金模型／模擬交易所（`LatencyModel` 等型別依機械規則保留） |
