@@ -30,7 +30,7 @@
 | adapters | [docs](../docs/concepts/adapters.md) | — | ⬜ |
 | architecture | [docs](../docs/concepts/architecture.md) | [譯文](docs-zh/concepts/architecture.md) | ✅ |
 | cache | [docs](../docs/concepts/cache.md) | [譯文](docs-zh/concepts/cache.md) | ✅ |
-| configuration | [docs](../docs/concepts/configuration.md) | — | ⬜ |
+| configuration | [docs](../docs/concepts/configuration.md) | [譯文](docs-zh/concepts/configuration.md) | ✅ |
 | continuous_futures | [docs](../docs/concepts/continuous_futures.md) | — | ⬜ |
 | custom_data | [docs](../docs/concepts/custom_data.md) | — | ⬜ |
 | dst | [docs](../docs/concepts/dst.md) | — | ⬜ |
@@ -41,7 +41,7 @@
 | live | [docs](../docs/concepts/live.md) | — | ⬜ |
 | logging | [docs](../docs/concepts/logging.md) | — | ⬜ |
 | message_bus | [docs](../docs/concepts/message_bus.md) | [譯文](docs-zh/concepts/message_bus.md) | ✅ |
-| networking | [docs](../docs/concepts/networking.md) | — | ⬜ |
+| networking | [docs](../docs/concepts/networking.md) | [譯文](docs-zh/concepts/networking.md) | ✅ |
 | options | [docs](../docs/concepts/options.md) | — | ⬜ |
 | order_book | [docs](../docs/concepts/order_book.md) | — | ⬜ |
 | overview | [docs](../docs/concepts/overview.md) | [譯文](docs-zh/concepts/overview.md) | ✅ |
@@ -50,7 +50,7 @@
 | reconciliation | [docs](../docs/concepts/reconciliation.md) | — | ⬜ |
 | reports | [docs](../docs/concepts/reports.md) | — | ⬜ |
 | rust | [docs](../docs/concepts/rust.md) | [譯文](docs-zh/concepts/rust.md) | ✅ |
-| strategies | [docs](../docs/concepts/strategies.md) | — | ⬜ |
+| strategies | [docs](../docs/concepts/strategies.md) | [譯文](docs-zh/concepts/strategies.md) | ✅ |
 | synthetics | [docs](../docs/concepts/synthetics.md) | — | ⬜ |
 | value_types | [docs](../docs/concepts/value_types.md) | — | ⬜ |
 | visualization | [docs](../docs/concepts/visualization.md) | — | ⬜ |

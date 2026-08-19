@@ -36,10 +36,11 @@ SKIP_ZH = {
     "主題",  # topic vs generic
     "世代",  # epoch vs generation
     "停損", "停利",  # 微結構慣用語已自然化（停損單等複合仍嚴格）
+    "持久", "幀", "定界",  # durable（與持久化同形）／frame/framing（已高頻自然化）
 }
 
 # 已註冊複合詞/自然化複合（strip 用，不產 finding）
-STRIP_WORDS = ("成交量", "成交價", "委託管理系統", "委託清單", "客戶端委託", "未成交委託")
+STRIP_WORDS = ("成交量", "成交價", "委託管理系統", "委託清單", "客戶端委託", "未成交委託", "未成交", "已成交")
 
 
 def parse_b_pairs() -> list[tuple[str, str]]:
