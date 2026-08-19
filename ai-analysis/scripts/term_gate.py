@@ -21,7 +21,7 @@ GLOSSARY = AI_DIR / "glossary.md"
 DOCS_ZH = AI_DIR / "docs-zh"
 
 B_SECTION = re.compile(r"^## B\. 中譯＋每次括注(.*?)(?=^## )", re.MULTILINE | re.DOTALL)
-ROW = re.compile(r"^\|\s*([^|]+?)\s*\|\s*([^|]+?)\s*\|\s*$", re.MULTILINE)
+ROW = re.compile(r"^\|\s*([^|]+?)\s*\|\s*([^|]*?)\s*\|", re.MULTILINE)  # 不錨尾：容忍未來加第三欄（取前兩欄）
 
 # 中譯與日常中文/其他詞類碰撞的 B 詞——機械 gate 跳過，人工把關
 SKIP_ZH = {
@@ -36,9 +36,11 @@ SKIP_ZH = {
     "主題",  # topic vs generic
     "世代",  # epoch vs generation
     "停損", "停利",  # 微結構慣用語已自然化（停損單等複合仍嚴格）
-    "持久", "幀", "定界", "清除",  # purge（cache）與 trigger 清除同形
+    "持久",  # durable（與 C 類「持久化」同形）
+    "幀", "定界",  # frame/framing（已高頻自然化）
+    "清除",  # purge（cache）與 trigger 清除同形
     "基準",  # benchmark（比較基準）與效能基準（performance benchmark）同形
-    "交叉", "階梯",  # crossed/ladder（book 語境）與日常中文同形  # durable（與持久化同形）／frame/framing（已高頻自然化）
+    "交叉", "階梯",  # crossed/ladder（book 語境）與日常中文同形
 }
 
 # 已註冊複合詞/自然化複合（strip 用，不產 finding）

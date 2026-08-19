@@ -20,6 +20,7 @@ REPO_ROOT = os.path.dirname(AI_DIR)
 DOCS_ZH = os.path.join(AI_DIR, "docs-zh")
 
 LINK_RE = re.compile(r"\]\(([^)#\s]+?)(?:#[^)]*)?\)")
+REF_DEF_RE = re.compile(r"^\s{0,3}\[[^\]]+\]:\s*(\S+)\s*$", re.MULTILINE)
 FENCE_RE = re.compile(r"```.*?```", re.DOTALL)
 INLINE_CODE_RE = re.compile(r"`[^`\n]*`")
 ALIGNED_RE = re.compile(r"最後對齊\s*`?([0-9a-f]{7,40})")
@@ -43,14 +44,17 @@ def check_links() -> int:
     fails = []
     for path in iter_md_files():
         with open(path, encoding="utf-8") as f:
-            text = strip_non_prose(f.read())
+            raw = f.read()
+        if raw.count("```") % 2:
+            print(f"[WARN] 未配對 code fence（strip 結果不可信，人工檢查）: {os.path.relpath(path, REPO_ROOT)}")
+        text = strip_non_prose(raw)
         for match in LINK_RE.finditer(text):
             href = match.group(1)
             if href.startswith(("http://", "https://", "mailto:")):
                 continue
             if href.startswith("#"):
                 continue
-            if "<" in href or ">" in href:
+            if href.startswith("<") or href.startswith(">"):
                 continue  # 模板 placeholder（如 <相對路徑>），非真連結
             target = (
                 os.path.normpath(os.path.join(REPO_ROOT, href.lstrip("/")))
@@ -60,6 +64,14 @@ def check_links() -> int:
             total += 1
             if not os.path.exists(target):
                 fails.append(f"{os.path.relpath(path, REPO_ROOT)} -> {href}")
+        for match in REF_DEF_RE.finditer(text):
+            href = match.group(1)
+            if href.startswith(("http://", "https://", "mailto:", "#", "<")):
+                continue
+            target = os.path.normpath(os.path.join(os.path.dirname(path), href))
+            total += 1
+            if not os.path.exists(target):
+                fails.append(f"{os.path.relpath(path, REPO_ROOT)} [refstyle] -> {href}")
     if fails:
         print(f"[FAIL] {len(fails)} broken link(s) of {total}:")
         for line in fails:
@@ -82,6 +94,9 @@ def drift() -> None:
     for page in sorted(pages):
         rel = os.path.relpath(page, DOCS_ZH)
         original = os.path.join(REPO_ROOT, "docs", rel)
+        if not os.path.exists(original):
+            manual.append(f"{rel}（鏡像路徑無對應原文 docs/{rel}——譯文頁放錯目錄或原文已搬移）")
+            continue
         with open(page, encoding="utf-8") as f:
             head = f.read(500)
         aligned = ALIGNED_RE.search(head)
