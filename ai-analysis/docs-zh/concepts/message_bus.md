@@ -45,7 +45,7 @@ Nautilus 將市場資料主題（topic）放在 `data` 根之下。live 資料�
 由此衍生三條所有權（ownership）規則：
 
 - 呼叫端提供的請求選項留在訊息上。
-- 回傳給呼叫端的回應 metadata 留在回應上。
+- 回傳給呼叫端的回應詮釋資料（metadata）留在回應上。
 - 元件工作流狀態（有界的日期範圍、分組狀態、重放游標、計數器、處理旗標）保存在以訊息或請求 ID 為鍵、由元件擁有的 context 中。
 
 當元件需要衍生訊息時，它會以所需值建立新的訊息，而不是改寫原始訊息。
@@ -283,7 +283,7 @@ Redis 是可序列化訊息的內建外部後備儲存（backing）。最低支�
 }
 ```
 
-信封（envelope）必填 `type` 與 `payload`；`data_type` 在入口（ingress）端可選，省略時預設為訊息型別、不含 metadata 或 identifier。在正規的發布形式中，`data_type.type_name` 使用同一個自訂型別名稱、`metadata` 是可為空的物件、`identifier` 僅在被指派時出現。信封（envelope）的 `type` 必須與 Redis 串流的 `type` 一致。信封（envelope）的 `payload` 是傳給已註冊類別之 `from_json(...)` 方法的裸物件。MessagePack 使用同樣的 map 欄位、編碼為 MessagePack 位元組。
+信封（envelope）必填 `type` 與 `payload`；`data_type` 在入口（ingress）端可選，省略時預設為訊息型別、不含詮釋資料（metadata）或 identifier。在正規的發布形式中，`data_type.type_name` 使用同一個自訂型別名稱、`metadata` 是可為空的物件、`identifier` 僅在被指派時出現。信封（envelope）的 `type` 必須與 Redis 串流的 `type` 一致。信封（envelope）的 `payload` 是傳給已註冊類別之 `from_json(...)` 方法的裸物件。MessagePack 使用同樣的 map 欄位、編碼為 MessagePack 位元組。
 
 對 Python 自訂資料，在啟動節點之前註冊類別：
 

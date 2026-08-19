@@ -34,7 +34,7 @@
 | guard / hook / wire / stub / spec / builder / client / production / payload / metadata / fence / typestate | 框架與生態詞（`ActorRef` guard、Strategy hook、wire enums、`.pyi` stub、bon builder、adapter client 等） |
 | market-by-order / market-by-price | 資料模態術語（L3/L2） |
 | maker / taker / BBO / tearsheet | 微結構與報表生態詞 |
-| factory / mock / nonce / dry-run / happy path / harness / fuzz target / codec / feed / pipeline / slug / doctest / profile / governor / unwind | 測試與協定生態詞（factory 依 `concepts/rust.md` 先例保留，全 corpus 統一不用「工廠」） |
+| factory / mock / nonce / dry-run / happy path / harness / fuzz target / codec / feed / pipeline / slug / doctest / profile / governor / unwind / wrangler / record batch / delta | 測試與協定生態詞（factory 依 `concepts/rust.md` 先例保留，全 corpus 統一不用「工廠」；delta=訂簿增量語境） |
 | greeks / docstring / front matter / GIL / wheel / sdist / shebang / kebab-case / snake_case | 生態專名（Sigstore／cosign／SBOM／markdownlint／ATX／MDX 等 OSS 專名同此規則） |
 | debug build | 對稱 release build 條目保留英文 |
 | sink / keepalive | 網路生態詞 |
@@ -278,7 +278,7 @@
 | 插件 / 回歸 / 效能基準 / 校驗和 / 列群組 / 再散布 / 供應商 / 儲存桶 / 效能剖析 / 觸發價 / 冪等 / 選擇權 | plug-in／regression／benchmark／checksum／row group／redistribution／vendor／bucket／profiling／trigger price／idempotent／options |
 | 標準基準測試 / 共享基線 / 能力矩陣 / 啟動程序 / 回報（泛指 report） | canonical benchmark／shared baseline／capability matrix／bootstrap／report |
 | 威脅模型 / 態勢（posture） / 可攜性 / 機密 / 破壞性變更 / 棄用 / Docker 映像檔 / 供應鏈 | threat model／posture／portability／secret／breaking change／deprecation／Docker image／supply chain |
-| 退避 / 指數退避 / 心跳 / 重連 / 認證 / 配額 / 幀 / 定界 | backoff／heartbeat／reconnect／authentication／quota／frame／framing（幀＝protocol frame、定界＝訊息邊界——譯註中區分，正文自然化） |
+| 退避 / 指數退避 / 心跳 / 重連 / 認證 / 配額 / 幀 / 定界 / 快照 / 整併 / 停牌 / 檔位 / 標的價格 / 資訊驅動 bar | snapshot／consolidate／halt／book level／underlying price／information-driven bars | backoff／heartbeat／reconnect／authentication／quota／frame／framing（幀＝protocol frame、定界＝訊息邊界——譯註中區分，正文自然化） |
 | 衍生性商品 / 永續合約 / 選擇權鏈 / 選擇權 | derivative／perpetual／option chain／options |
 
 **拼法註記**：原文 `in-flight`／`acknowledgement`（英式）與本表 `inflight`／`acknowledgment` 為同一詞，譯文括注跟隨原文拼法。

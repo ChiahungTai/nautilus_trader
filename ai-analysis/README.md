@@ -73,19 +73,19 @@
 
 | 頁 | 原文 | 譯文 | 狀態 |
 |---|---|---|---|
-| bar | [docs](../docs/concepts/data/bar.md) | — | ⬜ |
-| funding_rate_update | [docs](../docs/concepts/data/funding_rate_update.md) | — | ⬜ |
-| index | [docs](../docs/concepts/data/index.md) | — | ⬜ |
-| index_price_update | [docs](../docs/concepts/data/index_price_update.md) | — | ⬜ |
-| instrument_close | [docs](../docs/concepts/data/instrument_close.md) | — | ⬜ |
-| instrument_status | [docs](../docs/concepts/data/instrument_status.md) | — | ⬜ |
-| mark_price_update | [docs](../docs/concepts/data/mark_price_update.md) | — | ⬜ |
-| option_greeks | [docs](../docs/concepts/data/option_greeks.md) | — | ⬜ |
-| order_book_delta | [docs](../docs/concepts/data/order_book_delta.md) | — | ⬜ |
-| order_book_deltas | [docs](../docs/concepts/data/order_book_deltas.md) | — | ⬜ |
-| order_book_depth10 | [docs](../docs/concepts/data/order_book_depth10.md) | — | ⬜ |
-| quote_tick | [docs](../docs/concepts/data/quote_tick.md) | — | ⬜ |
-| trade_tick | [docs](../docs/concepts/data/trade_tick.md) | — | ⬜ |
+| bar | [docs](../docs/concepts/data/bar.md) | [譯文](docs-zh/concepts/data/bar.md) | ✅ |
+| funding_rate_update | [docs](../docs/concepts/data/funding_rate_update.md) | [譯文](docs-zh/concepts/data/funding_rate_update.md) | ✅ |
+| index | [docs](../docs/concepts/data/index.md) | [譯文](docs-zh/concepts/data/index.md) | ✅ |
+| index_price_update | [docs](../docs/concepts/data/index_price_update.md) | [譯文](docs-zh/concepts/data/index_price_update.md) | ✅ |
+| instrument_close | [docs](../docs/concepts/data/instrument_close.md) | [譯文](docs-zh/concepts/data/instrument_close.md) | ✅ |
+| instrument_status | [docs](../docs/concepts/data/instrument_status.md) | [譯文](docs-zh/concepts/data/instrument_status.md) | ✅ |
+| mark_price_update | [docs](../docs/concepts/data/mark_price_update.md) | [譯文](docs-zh/concepts/data/mark_price_update.md) | ✅ |
+| option_greeks | [docs](../docs/concepts/data/option_greeks.md) | [譯文](docs-zh/concepts/data/option_greeks.md) | ✅ |
+| order_book_delta | [docs](../docs/concepts/data/order_book_delta.md) | [譯文](docs-zh/concepts/data/order_book_delta.md) | ✅ |
+| order_book_deltas | [docs](../docs/concepts/data/order_book_deltas.md) | [譯文](docs-zh/concepts/data/order_book_deltas.md) | ✅ |
+| order_book_depth10 | [docs](../docs/concepts/data/order_book_depth10.md) | [譯文](docs-zh/concepts/data/order_book_depth10.md) | ✅ |
+| quote_tick | [docs](../docs/concepts/data/quote_tick.md) | [譯文](docs-zh/concepts/data/quote_tick.md) | ✅ |
+| trade_tick | [docs](../docs/concepts/data/trade_tick.md) | [譯文](docs-zh/concepts/data/trade_tick.md) | ✅ |
 
 ### concepts/events（22）
 
