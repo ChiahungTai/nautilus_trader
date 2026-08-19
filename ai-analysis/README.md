@@ -27,7 +27,7 @@
 |---|---|---|---|
 | accounting | [docs](../docs/concepts/accounting.md) | — | ⬜ |
 | actors | [docs](../docs/concepts/actors.md) | [譯文](docs-zh/concepts/actors.md) | ✅ |
-| adapters | [docs](../docs/concepts/adapters.md) | — | ⬜ |
+| adapters | [docs](../docs/concepts/adapters.md) | [譯文](docs-zh/concepts/adapters.md) | ✅ |
 | architecture | [docs](../docs/concepts/architecture.md) | [譯文](docs-zh/concepts/architecture.md) | ✅ |
 | cache | [docs](../docs/concepts/cache.md) | [譯文](docs-zh/concepts/cache.md) | ✅ |
 | configuration | [docs](../docs/concepts/configuration.md) | [譯文](docs-zh/concepts/configuration.md) | ✅ |
@@ -38,7 +38,7 @@
 | execution | [docs](../docs/concepts/execution.md) | [譯文](docs-zh/concepts/execution.md) | ✅ |
 | greeks | [docs](../docs/concepts/greeks.md) | — | ⬜ |
 | index | [docs](../docs/concepts/index.md) | — | ⬜ |
-| live | [docs](../docs/concepts/live.md) | — | ⬜ |
+| live | [docs](../docs/concepts/live.md) | [譯文](docs-zh/concepts/live.md) | ✅ |
 | logging | [docs](../docs/concepts/logging.md) | — | ⬜ |
 | message_bus | [docs](../docs/concepts/message_bus.md) | [譯文](docs-zh/concepts/message_bus.md) | ✅ |
 | networking | [docs](../docs/concepts/networking.md) | [譯文](docs-zh/concepts/networking.md) | ✅ |

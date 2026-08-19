@@ -128,7 +128,7 @@
 | hash-flooding | 雜湊洪水（hash-flooding） |
 | discriminant | 判別值（discriminant）（Rust enum 語境） |
 | egress / ingress | 出口（egress）／入口（ingress） |
-| purge | 清除（purge）（cache API 家族語境） |
+| purge | 清除（purge）——僅 cache API 語境（鄰近 `cache.purge()` 等 code 時）；trigger「清除」為自然化動詞，機械 gate 跳過 |
 | envelope | 信封（envelope）（msgbus 自訂資料 JSON 外殼） |
 | autotrim | 自動修剪（autotrim）（Redis 串流） |
 | correlation ID | 關聯 ID（correlation ID） |
