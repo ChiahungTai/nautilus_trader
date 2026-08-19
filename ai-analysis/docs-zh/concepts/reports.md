@@ -61,9 +61,9 @@ orders_report = ReportProvider.generate_orders_report(cache.orders())
 | `type`            | MARKET、LIMIT 等。                                   |
 | `status`          | 當前委託（order）狀態。                              |
 | `quantity`        | 原始委託（order）數量（字串）。                      |
-| `filled_qty`      | 已成交數量（字串）。                                 |
+| `filled_qty`      | 已成交（fill）數量（字串）。                                 |
 | `price`           | 限價（字串，依委託（order）類型而定）。              |
-| `avg_px`          | 平均成交價（字串，若已成交）。                       |
+| `avg_px`          | 平均成交（fill）價（字串，若已成交（fill））。                       |
 | `time_in_force`   | 有效時間（time-in-force）指示。                      |
 | `ts_init`         | 委託（order）初始化時間戳（Unix 奈秒）。             |
 | `ts_last`         | 最後更新時間戳（Unix 奈秒）。                        |
@@ -73,7 +73,7 @@ orders_report = ReportProvider.generate_orders_report(cache.orders())
 
 ### 委託（order）成交（fill）報表
 
-提供已成交委託（order）的摘要（每筆委託（order）一列）：
+提供已成交（fill）委託（order）的摘要（每筆委託（order）一列）：
 
 ```python
 # From a completed backtest run

@@ -1,6 +1,8 @@
 # EP: NT v2 文檔繁中翻譯集（docs-zh）— concepts 全量 + Rust authoring 文檔
 
 > **ep_type**: implementation（**docs mode 主體** — 產出幾乎全為 `.md`；唯一例外是 S1 的一支 stdlib-only 工具腳本 `link_check.py`，驗證 = 實際執行兩模式）
+>
+> **狀態：✅ 完成（2026-08-20）** — 128/128 頁全譯（concepts 105 + Rust authoring 5 + developer_guide 18）；三機械 gate 綠（term_gate 256 pairs / link_check 1551 links / drift 128 clean）；滾動模式結案，後續維護 = rebase 後跑 README「drift 使用說明」流程。
 
 baseline: `26bd89c6d5`（2026-08-18，EP 建立當下 `git rev-parse --short HEAD`）
 

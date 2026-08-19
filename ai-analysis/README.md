@@ -31,28 +31,28 @@
 | architecture | [docs](../docs/concepts/architecture.md) | [譯文](docs-zh/concepts/architecture.md) | ✅ |
 | cache | [docs](../docs/concepts/cache.md) | [譯文](docs-zh/concepts/cache.md) | ✅ |
 | configuration | [docs](../docs/concepts/configuration.md) | [譯文](docs-zh/concepts/configuration.md) | ✅ |
-| continuous_futures | [docs](../docs/concepts/continuous_futures.md) | — | ⬜ |
-| custom_data | [docs](../docs/concepts/custom_data.md) | — | ⬜ |
+| continuous_futures | [docs](../docs/concepts/continuous_futures.md) | [譯文](docs-zh/concepts/continuous_futures.md) | ✅ |
+| custom_data | [docs](../docs/concepts/custom_data.md) | [譯文](docs-zh/concepts/custom_data.md) | ✅ |
 | dst | [docs](../docs/concepts/dst.md) | [譯文](docs-zh/concepts/dst.md) | ✅ |
 | event_sourcing | [docs](../docs/concepts/event_sourcing.md) | [譯文](docs-zh/concepts/event_sourcing.md) | ✅ |
 | execution | [docs](../docs/concepts/execution.md) | [譯文](docs-zh/concepts/execution.md) | ✅ |
-| greeks | [docs](../docs/concepts/greeks.md) | — | ⬜ |
-| index | [docs](../docs/concepts/index.md) | — | ⬜ |
+| greeks | [docs](../docs/concepts/greeks.md) | [譯文](docs-zh/concepts/greeks.md) | ✅ |
+| index | [docs](../docs/concepts/index.md) | [譯文](docs-zh/concepts/index.md) | ✅ |
 | live | [docs](../docs/concepts/live.md) | [譯文](docs-zh/concepts/live.md) | ✅ |
 | logging | [docs](../docs/concepts/logging.md) | [譯文](docs-zh/concepts/logging.md) | ✅ |
 | message_bus | [docs](../docs/concepts/message_bus.md) | [譯文](docs-zh/concepts/message_bus.md) | ✅ |
 | networking | [docs](../docs/concepts/networking.md) | [譯文](docs-zh/concepts/networking.md) | ✅ |
-| options | [docs](../docs/concepts/options.md) | — | ⬜ |
-| order_book | [docs](../docs/concepts/order_book.md) | — | ⬜ |
+| options | [docs](../docs/concepts/options.md) | [譯文](docs-zh/concepts/options.md) | ✅ |
+| order_book | [docs](../docs/concepts/order_book.md) | [譯文](docs-zh/concepts/order_book.md) | ✅ |
 | overview | [docs](../docs/concepts/overview.md) | [譯文](docs-zh/concepts/overview.md) | ✅ |
-| portfolio | [docs](../docs/concepts/portfolio.md) | — | ⬜ |
+| portfolio | [docs](../docs/concepts/portfolio.md) | [譯文](docs-zh/concepts/portfolio.md) | ✅ |
 | positions | [docs](../docs/concepts/positions.md) | [譯文](docs-zh/concepts/positions.md) | ✅ |
 | reconciliation | [docs](../docs/concepts/reconciliation.md) | [譯文](docs-zh/concepts/reconciliation.md) | ✅ |
 | reports | [docs](../docs/concepts/reports.md) | [譯文](docs-zh/concepts/reports.md) | ✅ |
 | rust | [docs](../docs/concepts/rust.md) | [譯文](docs-zh/concepts/rust.md) | ✅ |
 | strategies | [docs](../docs/concepts/strategies.md) | [譯文](docs-zh/concepts/strategies.md) | ✅ |
-| synthetics | [docs](../docs/concepts/synthetics.md) | — | ⬜ |
-| value_types | [docs](../docs/concepts/value_types.md) | — | ⬜ |
+| synthetics | [docs](../docs/concepts/synthetics.md) | [譯文](docs-zh/concepts/synthetics.md) | ✅ |
+| value_types | [docs](../docs/concepts/value_types.md) | [譯文](docs-zh/concepts/value_types.md) | ✅ |
 | visualization | [docs](../docs/concepts/visualization.md) | [譯文](docs-zh/concepts/visualization.md) | ✅ |
 
 ### concepts/backtesting（9）

@@ -35,7 +35,7 @@
 | market-by-order / market-by-price | 資料模態術語（L3/L2） |
 | maker / taker / BBO / tearsheet | 微結構與報表生態詞 |
 | factory / mock / nonce / dry-run / happy path / harness / fuzz target / codec / feed / pipeline / slug / doctest / profile / governor / unwind / wrangler / record batch / delta | 測試與協定生態詞（factory 依 `concepts/rust.md` 先例保留，全 corpus 統一不用「工廠」；delta=訂簿增量語境） |
-| greeks / docstring / front matter / GIL / wheel / sdist / shebang / kebab-case / snake_case / tick scheme / quanto / soak / trace / figure / tracing / tracing subscriber | 生態專名（Sigstore／cosign／SBOM／markdownlint／ATX／MDX 等 OSS 專名同此規則） |
+| greeks / docstring / front matter / GIL / wheel / sdist / shebang / kebab-case / snake_case / tick scheme / quanto / soak / trace / figure / tracing / tracing subscriber / schema / ATM（at-the-money，價平） | 生態專名（Sigstore／cosign／SBOM／markdownlint／ATX／MDX 等 OSS 專名同此規則） |
 | debug build | 對稱 release build 條目保留英文 |
 | sink / keepalive | 網路生態詞 |
 | book / order book deltas | 訂簿語境 |
@@ -223,6 +223,18 @@
 | zero-crossing | 零軸穿越（zero-crossing） |
 | tolerance | 容差（tolerance） |
 | synthetic fill | 合成成交（synthetic fill） |
+| moneyness | 價內外（moneyness） |
+| hysteresis | 遲滯（hysteresis） |
+| extractor | 抽取器（extractor） |
+| shock scenario | 衝擊情境（shock scenario） |
+| cold path | 冷路徑（cold path） |
+| filtered view | 過濾檢視（filtered view） |
+| parity transform | 平價轉換（parity transform） |
+| locked market | 鎖定市場（locked market） |
+| zero-allocation | 零配置（zero-allocation）——記憶體語境，消歧 config 的「配置」 |
+| expression engine | 數值運算式引擎（expression engine） |
+| crossed | 交叉（crossed）（book 語境）——日常「交叉引用」同形，人工把關 |
+| ladder | 階梯（ladder）（book 語境）——「機制階梯」等自然化用法同形，人工把關 |
 | index price | 指數價格（index price） |
 | size increment | 數量最小變動單位（size increment） |
 | strike | 履約價（strike） |
@@ -319,7 +331,8 @@
 | documentation | 文件（「文檔集」為本 corpus 自稱慣例，不變） |
 | 運作中 / 剩餘量 / 種子事件 / 翻轉情境 / 帳戶狀態 / 派發 | working／leaves（`leaves_qty` 語境）／seed event／flip case／account state／dispatch |
 | 線性 / 反向 / 賣權 / 買權 / 權利金 / 差價合約 / 現貨 / 合成 / 穩定幣 / 代幣化資產 / 日曆・垂直・跨商品價差 / 單調 / 種子 / 交錯 / 稽核 / 條目 / 勝率 / 直方圖 / 渲染器 / 主題 / 擔保品 / 淨額化 / 帳戶整體 / 投注金額 |
-| 生命週期 / 開倉-平倉週期 / 結單 / 後備資料庫 / 參考計數 / 沖刷 / 直譯器 / 日誌輪替 / 日誌等級 / 特徵萃取器 / 原子計數器 / 歸檔週期 | lifecycle／open-close cycle／broker statement／backing database／reference counting／flush／interpreter／log rotation／log level／feature extractor／atomic counter／archived cycle |
+| 生命週期 / 開倉-平倉週期 / 結單 / 後備資料庫 / 參考計數 / 沖刷 / 直譯器 / 日誌輪替 / 日誌等級 / 特徵萃取器 / 原子計數器 / 歸檔週期 |
+| 轉倉 / 連續期貨 / 轉換（transition） / 段 / 回溯・前推 / 收益率曲線 / 持有成本 / 暖機 / 二元市場 / 美化列印 / 乘數 / 切片 / 後備 | roll／continuous future／transition／segment／backward・forward／yield curve／cost of carry／warm-up／binary market／pretty printing／multiplier／slice／fallback | lifecycle／open-close cycle／broker statement／backing database／reference counting／flush／interpreter／log rotation／log level／feature extractor／atomic counter／archived cycle |
 | DST | 確定性模擬測試——僅首現括注（縮寫 DST 到處保留） | linear／inverse／put／call／premium／CFD／spot／synthetic／stablecoin／tokenized asset／calendar・vertical・inter-commodity spread |
 | signal / custom data / replay / back-pressure / lookback window / bounded | 訊號／自訂資料／重放／背壓／回看窗口／有界 |
 | queue（撮合語境） | 佇列 |

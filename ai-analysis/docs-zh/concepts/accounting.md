@@ -30,7 +30,7 @@ Cash 帳戶全額結算交易；沒有槓桿，因此沒有保證金概念。鎖
 
 ### Margin 帳戶
 
-Margin 帳戶支援需要擔保品的金融商品（instrument），如期貨或槓桿加密貨幣永續合約。它們追蹤帳戶餘額、為未成交委託（open order）與部位（position）保留保證金，並對每個金融商品（instrument）套用可配置的槓桿。保證金以兩種範圍追蹤；見下方[保證金範圍](../../../docs/concepts/accounting.md#margin-scopes)。
+Margin 帳戶支援需要擔保品的金融商品（instrument），如期貨或槓桿加密貨幣永續合約。它們追蹤帳戶餘額、為未成交（fill）委託（open order）與部位（position）保留保證金，並對每個金融商品（instrument）套用可配置的槓桿。保證金以兩種範圍追蹤；見下方[保證金範圍](../../../docs/concepts/accounting.md#margin-scopes)。
 
 **術語**：
 
@@ -49,7 +49,7 @@ Betting 帳戶專為「投入一筆金額、贏得或輸掉固定賠付」的 ve
 
 ### Wallet 帳戶
 
-Wallet 帳戶代表區塊鏈錢包：無槓桿、多貨幣持有原生幣與 ERC-20 代幣餘額，沒有保證金也沒有借貸。就回報狀態而言，`total` 是觀察到的鏈上餘額；`locked` 追蹤本地待處理委託（order）的保留量，且 `free = total - locked`。帳戶狀態事件只提供總額：帳戶忽略送入的 `locked` 與 `free` 值，保留其本地保留量，並重新推導 `free`。live 啟動期間，帳戶會從已提交與未成交委託（order）重建暫時性保留。當修改尚在待定時，帳戶會保留扣款貨幣的全部觀察餘額，因為待定事件並不攜帶請求的條款。若保留金額超過最新觀察到的 `total`，`locked` 以 `total` 為上限，且 `free` 保持為零，直到餘額或保留量改變為止。
+Wallet 帳戶代表區塊鏈錢包：無槓桿、多貨幣持有原生幣與 ERC-20 代幣餘額，沒有保證金也沒有借貸。就回報狀態而言，`total` 是觀察到的鏈上餘額；`locked` 追蹤本地待處理委託（order）的保留量，且 `free = total - locked`。帳戶狀態事件只提供總額：帳戶忽略送入的 `locked` 與 `free` 值，保留其本地保留量，並重新推導 `free`。live 啟動期間，帳戶會從已提交與未成交（fill）委託（order）重建暫時性保留。當修改尚在待定時，帳戶會保留扣款貨幣的全部觀察餘額，因為待定事件並不攜帶請求的條款。若保留金額超過最新觀察到的 `total`，`locked` 以 `total` 為上限，且 `free` 保持為零，直到餘額或保留量改變為止。
 
 總額為負的餘額會被拒絕，不會被套用。ERC-20 allowance 屬於對 spender 的授權，永遠不會表示為餘額或鎖定資金。
 
@@ -58,7 +58,7 @@ Wallet 帳戶代表區塊鏈錢包：無槓桿、多貨幣持有原生幣與 ERC
 一個 `AccountBalance` 持有三個同貨幣的值：
 
 - `total`：venue 回報的總餘額數字（依 venue 而定，可能是錢包餘額、淨清算值或保證金餘額）。
-- `locked`：為未成交委託（open order）與部位（position）保留的金額。
+- `locked`：為未成交（fill）委託（open order）與部位（position）保留的金額。
 - `free`：可用於新委託（order）的金額（`total - locked`）。
 
 不變量（invariant）`total == locked + free` 必須隨時在貨幣精度下成立。
@@ -103,7 +103,7 @@ Python 的 `AccountBalance(total, locked, free)` 建構子需要預先提供全�
 `MarginBalance.instrument_id` 設為具體金融商品（instrument）。用於：
 
 - 逐倉（isolated margin）：以每個部位（position）為單位的擔保品。
-- 回測或計算保證金：`AccountsManager` 在本地從未成交委託（open order）與部位（position）逐金融商品（instrument）推導保證金。
+- 回測或計算保證金：`AccountsManager` 在本地從未成交（fill）委託（open order）與部位（position）逐金融商品（instrument）推導保證金。
 
 ### 帳戶整體範圍
 

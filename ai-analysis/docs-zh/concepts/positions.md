@@ -294,8 +294,8 @@ notional = position.notional_value(current_price)
 - `account_id`：持有部位（position）的帳戶。
 - `trader_id`：擁有部位（position）的交易者。
 - `strategy_id`：管理部位（position）的 strategy。
-- `opening_order_id`：開倉的客戶端委託 ID（client order ID）。
-- `closing_order_id`：平倉的客戶端委託 ID（client order ID）（若已平倉）。
+- `opening_order_id`：開倉的客戶端委託（order） ID（client order ID）。
+- `closing_order_id`：平倉的客戶端委託（order） ID（client order ID）（若已平倉）。
 
 ### 部位（position）狀態
 
@@ -338,7 +338,7 @@ notional = position.notional_value(current_price)
 
 - `symbol`：金融商品（instrument）的代號（symbol）。
 - `venue`：交易的 venue。
-- `client_order_ids`：當前週期保留成交（fill）的唯一客戶端委託 ID（client order ID）。
+- `client_order_ids`：當前週期保留成交（fill）的唯一客戶端委託（order） ID（client order ID）。
 - `venue_order_ids`：當前週期保留成交（fill）的唯一 venue 委託（order）ID。
 - `trade_ids`：當前週期保留成交（fill）的唯一 trade ID。
 - `events`：當前週期保留的委託（order）成交（fill）事件。
@@ -356,7 +356,7 @@ notional = position.notional_value(current_price)
 每個 `Position` 物件記錄其當前開倉-平倉週期的成交（fill）與調整：
 
 - 成交（fill）事件保持套用順序。
-- 客戶端委託 ID（client order ID）、venue 委託（order）ID 與 trade ID 的存取器回傳排序後的唯一值。
+- 客戶端委託（order） ID（client order ID）、venue 委託（order）ID 與 trade ID 的存取器回傳排序後的唯一值。
 - `event_count` 回報保留的成交（fill）事件數。
 - 已關閉的 `NETTING` 週期會在前述快取快照中保留其事件歷史。
 

@@ -37,7 +37,8 @@ SKIP_ZH = {
     "世代",  # epoch vs generation
     "停損", "停利",  # 微結構慣用語已自然化（停損單等複合仍嚴格）
     "持久", "幀", "定界", "清除",  # purge（cache）與 trigger 清除同形
-    "基準",  # benchmark（比較基準）與效能基準（performance benchmark）同形  # durable（與持久化同形）／frame/framing（已高頻自然化）
+    "基準",  # benchmark（比較基準）與效能基準（performance benchmark）同形
+    "交叉", "階梯",  # crossed/ladder（book 語境）與日常中文同形  # durable（與持久化同形）／frame/framing（已高頻自然化）
 }
 
 # 已註冊複合詞/自然化複合（strip 用，不產 finding）

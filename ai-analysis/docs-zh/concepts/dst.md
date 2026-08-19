@@ -593,7 +593,7 @@ nextest 會編譯選定的 library 與測試目標，因此閘門（gate）不�
 
 #### `nautilus-execution` 測試
 
-該執行會執行所有 `nautilus-execution` 測試。這些普通的 `#[rstest]` 案例在不進入 madsim runtime 的情況下，鍛鍊撮合引擎（matching engine）、成交模型（fill model）與執行引擎（execution engine）中的 cfg 閘控分支。因此，`default_std_rng()` 在這些測試中採用其主機 RNG 回退。
+該執行會執行所有 `nautilus-execution` 測試。這些普通的 `#[rstest]` 案例在不進入 madsim runtime 的情況下，鍛鍊撮合引擎（matching engine）、成交（fill）模型（fill model）與執行引擎（execution engine）中的 cfg 閘控分支。因此，`default_std_rng()` 在這些測試中採用其主機 RNG 回退。
 
 #### `nautilus-core` 接縫（seam）測試
 

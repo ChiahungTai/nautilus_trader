@@ -286,7 +286,7 @@ kernel 管理的重放使用 `EventStoreConfig::replay_from_run_id`。設定後�
 快取重放載入器僅處理狀態。它還原快取擁有的快照、按 `seq` 順序掃描事件儲存（event store）尾部、解碼受支援的影響快取 payload，並將其直接套用到 `Cache`。受支援的 payload 包括：
 
 - 合成的帳戶、委託（order）與部位（position）事件
-- 擷取到的委託清單（order list）
+- 擷取到的委託（order）清單（order list）
 - 金融商品（instrument）、quote、trade、資金費率（funding rate）與 bar 的完整資料回應
 
 載入器**不會**：
