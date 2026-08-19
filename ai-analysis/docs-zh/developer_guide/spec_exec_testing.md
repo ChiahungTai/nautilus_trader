@@ -784,7 +784,7 @@ ExecTesterConfig::builder()
 | **前置條件**      | adapter 已連線、金融商品（instrument）已載入、quote 流動中。    |
 | **操作**          | ExecTester 掛 StopLimit 買單，觸發價在 ask 上方並帶限價偏移。   |
 | **事件序列**      | `OrderInitialized` -> `OrderSubmitted` -> `OrderAccepted`。     |
-| **通過準則**      | 停損限價單以正確的觸發價、限價與 side=BUY 被接受。              |
+| **通過準則**      | 停損限價委託（stop-limit order）以正確的觸發價、限價與 side=BUY 被接受。              |
 | **跳過條件**      | adapter 不支援 `StopLimit` 委託（order）。                      |
 
 **注意事項：**
@@ -833,7 +833,7 @@ ExecTesterConfig::builder()
 | **前置條件**      | adapter 已連線、金融商品（instrument）已載入、quote 流動中。    |
 | **操作**          | ExecTester 掛 StopLimit 賣單，觸發價在 bid 下方。               |
 | **事件序列**      | `OrderInitialized` -> `OrderSubmitted` -> `OrderAccepted`。     |
-| **通過準則**      | 停損限價單以正確的觸發價、限價與 side=SELL 被接受。             |
+| **通過準則**      | 停損限價委託（stop-limit order）以正確的觸發價、限價與 side=SELL 被接受。             |
 | **跳過條件**      | adapter 不支援 `StopLimit` 委託（order）。                      |
 
 **Python 配置：**

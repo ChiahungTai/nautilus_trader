@@ -41,8 +41,8 @@
 | `STOP_LIMIT` | 觸發後使用限價型規則。 |
 | `MARKET_IF_TOUCHED` | 觸發後走過交叉層級。 |
 | `LIMIT_IF_TOUCHED` | 觸發後使用限價型規則。 |
-| `TRAILING_STOP_MARKET` | 激活並觸發後走過交叉層級。 |
-| `TRAILING_STOP_LIMIT` | 激活並觸發後使用限價型規則。 |
+| `TRAILING_STOP_MARKET` | 啟動（activation）並觸發後走過交叉層級。 |
+| `TRAILING_STOP_LIMIT` | 啟動（activation）並觸發後使用限價型規則。 |
 
 當可用的交叉量小於剩餘數量時，深度委託（order）可以部分成交（fill）。
 

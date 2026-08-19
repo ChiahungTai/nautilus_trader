@@ -143,18 +143,18 @@
 
 | 頁 | 原文 | 譯文 | 狀態 |
 |---|---|---|---|
-| advanced | [docs](../docs/concepts/orders/advanced.md) | — | ⬜ |
-| emulated | [docs](../docs/concepts/orders/emulated.md) | — | ⬜ |
-| index | [docs](../docs/concepts/orders/index.md) | — | ⬜ |
-| limit | [docs](../docs/concepts/orders/limit.md) | — | ⬜ |
-| limit_if_touched | [docs](../docs/concepts/orders/limit_if_touched.md) | — | ⬜ |
-| market | [docs](../docs/concepts/orders/market.md) | — | ⬜ |
-| market_if_touched | [docs](../docs/concepts/orders/market_if_touched.md) | — | ⬜ |
-| market_to_limit | [docs](../docs/concepts/orders/market_to_limit.md) | — | ⬜ |
-| stop_limit | [docs](../docs/concepts/orders/stop_limit.md) | — | ⬜ |
-| stop_market | [docs](../docs/concepts/orders/stop_market.md) | — | ⬜ |
-| trailing_stop_limit | [docs](../docs/concepts/orders/trailing_stop_limit.md) | — | ⬜ |
-| trailing_stop_market | [docs](../docs/concepts/orders/trailing_stop_market.md) | — | ⬜ |
+| advanced | [docs](../docs/concepts/orders/advanced.md) | [譯文](docs-zh/concepts/orders/advanced.md) | ✅ |
+| emulated | [docs](../docs/concepts/orders/emulated.md) | [譯文](docs-zh/concepts/orders/emulated.md) | ✅ |
+| index | [docs](../docs/concepts/orders/index.md) | [譯文](docs-zh/concepts/orders/index.md) | ✅ |
+| limit | [docs](../docs/concepts/orders/limit.md) | [譯文](docs-zh/concepts/orders/limit.md) | ✅ |
+| limit_if_touched | [docs](../docs/concepts/orders/limit_if_touched.md) | [譯文](docs-zh/concepts/orders/limit_if_touched.md) | ✅ |
+| market | [docs](../docs/concepts/orders/market.md) | [譯文](docs-zh/concepts/orders/market.md) | ✅ |
+| market_if_touched | [docs](../docs/concepts/orders/market_if_touched.md) | [譯文](docs-zh/concepts/orders/market_if_touched.md) | ✅ |
+| market_to_limit | [docs](../docs/concepts/orders/market_to_limit.md) | [譯文](docs-zh/concepts/orders/market_to_limit.md) | ✅ |
+| stop_limit | [docs](../docs/concepts/orders/stop_limit.md) | [譯文](docs-zh/concepts/orders/stop_limit.md) | ✅ |
+| stop_market | [docs](../docs/concepts/orders/stop_market.md) | [譯文](docs-zh/concepts/orders/stop_market.md) | ✅ |
+| trailing_stop_limit | [docs](../docs/concepts/orders/trailing_stop_limit.md) | [譯文](docs-zh/concepts/orders/trailing_stop_limit.md) | ✅ |
+| trailing_stop_market | [docs](../docs/concepts/orders/trailing_stop_market.md) | [譯文](docs-zh/concepts/orders/trailing_stop_market.md) | ✅ |
 
 ### Rust authoring（5；concepts/rust.md 已列於根目錄表）
 

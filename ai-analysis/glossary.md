@@ -158,7 +158,7 @@
 | open order | 未成交委託（open order） |
 | limit order | 限價委託（limit order） |
 | smoke test / smoke run | 煙霧測試（smoke test） |
-| aggressive / passive price | 主動價（aggressive）／被動價（passive） |
+| aggressive / passive price | 主動價（aggressive）／被動價（passive）——order 形容詞語境自然化為「主動／被動」不括注 |
 | memory leak | 記憶體洩漏（memory leak） |
 | wall-clock | 掛鐘（wall-clock） |
 | typed publish | 型別化發布（typed publish） |
