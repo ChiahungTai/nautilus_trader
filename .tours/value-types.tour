@@ -1,0 +1,88 @@
+{
+ "title": "17 - Value types：Price/Quantity/Money 的 fixed-point 算術",
+ "description": "NT v2 cold-start 導覽第 17 條：平台「算術精確性鐵律」的真身。心智模型：**值以縮放整數存（raw × 10^FIXED_PRECISION），不是浮點**——precision 只記小數位數（控制顯示與構造驗證，不參與相等比較）。防護是三層的：轉換邊界（f64/Decimal → fixed 各有 rounding 策略與溢出 panic）、算術層（checked 整數運算＋`.expect` 崩潰，無靜默 wrap-around）、會計層（Money 幣別 mismatch 直接 panic）。f64 的刻意使用邊界在 Position 內部——回傳時經 `Money::new_checked` 收回 fixed-point。",
+ "steps": [
+  {
+   "file": "crates/model/src/types/price.rs",
+   "line": 169,
+   "title": "pub struct Price：縮放整數＋精度",
+   "description": "兩個欄位：`raw: PriceRaw`（:79 `pub type PriceRaw = i128`——high-precision 模式；非高精度為 i64）與 `precision: u8`。**整個精確算術故事的起點**：值以縮放整數存、precision 只記 decimal places，不是浮點儲存。`PartialEq`/`Hash`/`Ord` 全部**只比 raw**（:621-659）——「precision controls display, not identity」。",
+   "pattern": "^[ \\t]*pub\\ struct\\ Price\\ \\{[ \\t]*$"
+  },
+  {
+   "file": "crates/model/src/types/fixed.rs",
+   "line": 87,
+   "title": "FIXED_PRECISION = 16：全域固定精度",
+   "description": "`pub const FIXED_PRECISION: u8 = 16;`（high-precision；標準模式 :91 為 9）——配套 :122 `FIXED_SCALAR_RAW = 10_000_000_000_000_000`、:129 `FIXED_SCALAR: f64`。**所有 raw 值統一以 10^16（或 10^9）縮放**——docs「global fixed precision」的實體。Makefile `BASE_FEATURES` 預設含 `high-precision`——出貨 Python wheel 就是 16dp/i128 模式；`defi` feature 允許 precision 到 18（WEI）。"
+  },
+  {
+   "file": "crates/model/src/types/quantity.rs",
+   "line": 136,
+   "title": "Quantity：無號的對照極",
+   "description": "同樣兩欄位，但 `raw: QuantityRaw`（:78 `u128`——**unsigned**）；`QUANTITY_MAX`（:105）、`QUANTITY_MIN = 0.0`（:114）。**無號性是型別層不變量**——減成負值會在 `Sub` 溢出 panic（:730），數量為負在型別上就不可能。",
+   "pattern": "^[ \\t]*pub\\ struct\\ Quantity\\ \\{[ \\t]*$"
+  },
+  {
+   "file": "crates/model/src/types/money.rs",
+   "line": 155,
+   "title": "Money：精度綁定幣別",
+   "description": "`raw: MoneyRaw` + `currency: Currency`——**沒有自身 precision 欄位**（:156 doc 明言由 `currency.precision` 定義，Currency struct 見 currency.rs:68-79）。三型對照的第三極：USD=2dp、BTC=8dp 由幣別決定——這也是加減法必須同幣別的原因之一（第 10 步）。",
+   "pattern": "^[ \\t]*pub\\ struct\\ Money\\ \\{[ \\t]*$"
+  },
+  {
+   "file": "crates/model/src/types/fixed.rs",
+   "line": 813,
+   "title": "f64 邊界：rounding 在 precision 層、溢出即崩潰",
+   "description": "`f64_to_fixed_i128`：:817 `(value * pow1 as f64).round() as i128` **先在使用者 precision 取整再縮放**（half away from zero）；:820 `.expect(\"Overflow when scaling f64 to fixed-point i128\")`。**f64 進入 fixed-point 世界的閘門之一**——「溢出即崩潰」鐵律的第一手程式證據（crash-only，不靜默）。",
+   "pattern": "^[ \\t]*pub\\ fn\\ f64_to_fixed_i128\\(value:\\ f64,\\ precision:\\ u8\\)\\ \\->\\ i128\\ \\{[ \\t]*$"
+  },
+  {
+   "file": "crates/model/src/types/fixed.rs",
+   "line": 694,
+   "title": "Decimal 邊界：banker's rounding（兩種策略並存）",
+   "description": "`mantissa_exponent_to_fixed_i128`——純整數算術把 mantissa×10^exponent 縮到 fixed，超位時用 `bankers_round`（:658，round half to even）；doc 註明是 Money/Price/Quantity 的 from_decimal 家族共用核心。**找單一「RoundMode enum」會落空**——f64 邊界走 half-away-from-zero、Decimal 邊界走 half-to-even，v2 沒有那個統一抽象。",
+   "pattern": "^[ \\t]*pub\\ fn\\ mantissa_exponent_to_fixed_i128\\([ \\t]*$"
+  },
+  {
+   "file": "crates/model/src/types/fixed.rs",
+   "line": 442,
+   "title": "check_fixed_raw_i128：spurious bits 防線（未完全接線）",
+   "description": "驗證 raw 是 10^(FIXED_PRECISION−precision) 的倍數（**非倍數代表上游 scaling 錯誤——fail-fast 而非靜默接受損壞數據**）；配套 `correct_raw_i128`（:552）把髒 raw 修回最近有效倍數，供 Arrow decode 修 legacy catalog 的浮點誤差資料。**陷阱**：`from_raw` 家族內的呼叫目前被註解掉、留 `TODO: Enforce spurious bits validation in v2`（price.rs:245-251 等）——驗證現在主要服務 Arrow decode 路徑。",
+   "pattern": "^[ \\t]*pub\\ fn\\ check_fixed_raw_i128\\(raw:\\ i128,\\ precision:\\ u8\\)\\ \\->\\ anyhow::Result<\\(\\)>\\ \\{[ \\t]*$"
+  },
+  {
+   "file": "crates/model/src/types/price.rs",
+   "line": 683,
+   "title": "impl Add for Price：checked＋expect 的標準算術模式",
+   "description": ":687-690 `checked_add(rhs.raw).expect(\"Overflow occurred when adding Price\")`；:691 結果 precision 取兩運算元**最大值**。**核心算術的典型模式**：整數 checked 運算＋expect panic——無靜默 wrap-around；docs「Arithmetic precision」的實作。",
+   "pattern": "^[ \\t]*impl\\ Add\\ for\\ Price\\ \\{[ \\t]*$"
+  },
+  {
+   "file": "crates/model/src/types/quantity.rs",
+   "line": 736,
+   "title": "impl Mul for Quantity：fixed-point 乘法要除回 scalar",
+   "description": ":744 `checked_mul_div_fixed(self.raw, rhs.raw).filter(|raw| *raw <= QUANTITY_RAW_MAX)`——即 `lhs*rhs/FIXED_SCALAR` 的分段 checked 實作（fixed.rs:268），溢出 :750 expect panic。**縮放整數乘法必須除回 scalar 才停留在同一 scale**——與一般整數乘法的差異；Python 端同型別相乘回 `Decimal`（numeric tower，最終步）。",
+   "pattern": "^[ \\t]*impl\\ Mul\\ for\\ Quantity\\ \\{[ \\t]*$"
+  },
+  {
+   "file": "crates/model/src/types/money.rs",
+   "line": 594,
+   "title": "impl Add for Money：幣別 mismatch 即 panic",
+   "description": ":597-601 `assert_eq!(self.currency, rhs.currency, \"Currency mismatch: cannot add {} to {}\")` 後才做 raw checked_add。**Money 的型別安全第二軸**——不同幣別相加是邏輯錯誤，直接 panic 而非產出無意義金額（［Portfolio］[Portfolio 與會計：成交如何變成損益#1] 的 `AccountBalance` 不變量 `locked+free==total` 就靠這族 checked 方法守住）。",
+   "pattern": "^[ \\t]*impl\\ Add\\ for\\ Money\\ \\{[ \\t]*$"
+  },
+  {
+   "file": "crates/model/src/position.rs",
+   "line": 1115,
+   "title": "f64 的刻意邊界：PnL 回傳時重新定錨",
+   "description": "`Money::new_checked(pnl_raw, self.settlement_currency)`——上游 `calculate_pnl_raw`（:1081-1100）回 **f64 中間值**，此行在回傳邊界收回 fixed-point Money。**Position 內部以 f64 計算是設計決策**（:931-964 有完整註解；docs 明言 Position 不提供 exact-decimal 保證），但對外的 PnL 一律經 `new_checked` 定錨——這是 f64 與 fixed-point 兩個世界的交接儀式（［Portfolio］[Portfolio 與會計：成交如何變成損益#1] 第 6 步的下游視角）。"
+  },
+  {
+   "file": "crates/model/src/python/types/price.rs",
+   "line": 98,
+   "title": "Python 邊界：__add__ 的 numeric tower＆縫點",
+   "description": "三路分派：`PyFloat` → f64 算術、`Price` → `checked_add`（None 轉 `ArithmeticError::Overflow` 例外）、int/Decimal → `checked_decimal`。**雙軌錯誤風格**：Rust operator 是 checked＋expect panic（crash-only）、PyO3 的 checked_* 家族把 None 轉成 Python 例外——**Python 使用者看到的是例外不是 panic**。縫點：python/nautilus_trader/model/__init__.pyi:6077 `class Price`（:6078 `__init__(value: float, precision: int)`、:6100 `raw()` property、:6121 `checked_add`）↔ 兩處真身：struct 在 types/price.rs:169、PyO3 建構在 python/types/price.rs:51（`py_new` 直呼 `new_checked`）。\n\n系列導航：PnL 公式的下游 → ［Portfolio 與會計］[Portfolio 與會計：成交如何變成損益#1]；Price 的精度約束 → ［Instruments 與 synthetics］[Instruments 與 synthetics：可交易標的的定義層#1]；Arrow decode 的修復用途 → ［Serialization］[Serialization：Arrow 列存與 Cap'n Proto/SBE 線格式#1]。",
+   "pattern": "^[ \\t]*fn\\ __add__\\(\\&self,\\ other:\\ \\&Bound<'_,\\ PyAny>,\\ py:\\ Python\\)\\ \\->\\ PyResult<Py<PyAny>>\\ \\{[ \\t]*$"
+  }
+ ]
+}

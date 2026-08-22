@@ -1,0 +1,88 @@
+{
+ "title": "09 - Adapter 整合：venue client trait、factory 生產線與 LiveNode 接線",
+ "description": "NT v2 cold-start 導覽第 9 條：一個 venue adapter 從契約到接線的完整縱切（貫穿案例：**bybit**——平面單檔結構，錨點乾淨）。引擎向 venue 開出兩份契約：`DataClient`/`ExecutionClient` trait（都在 `crates/common`，`?Send` 單線程契約）。v1 的 `FactoryRouter` 字串路由在 v2 對應為 **factory trait ＋ LiveNodeBuilder 直接持有**：`add_data_client(Box<dyn DataClientFactory>, config)` 註冊，`build()` 時 `factory.create()` → 包 adapter → `register_client` 進 engine。兩個陷阱：trait 的命令方法是 **default no-op**（漏實作只留 log 不會炸）；OMS 型別在 **factory** 決定而非 client 內。",
+ "steps": [
+  {
+   "file": "crates/common/src/clients/data.rs",
+   "line": 49,
+   "title": "契約一：trait DataClient（?Send）",
+   "description": "上方 :42-47 doc 明言「Client instances are not intended to be sent across threads. The `?Send` bound allows implementations to hold non-Send state for any Python interop」——**整條接線只能在單 thread 上組裝**，這決定了後面 runner 的 thread-local channel 設計。位置反直覺：在 `common` crate，不在 data crate。往下掃 `client_id`/`venue`/`connect`/`subscribe_*` 方法群。",
+   "pattern": "^[ \\t]*pub\\ trait\\ DataClient\\ \\{[ \\t]*$"
+  },
+  {
+   "file": "crates/common/src/clients/execution.rs",
+   "line": 55,
+   "title": "契約二：trait ExecutionClient（寬鬆契約陷阱）",
+   "description": "`is_connected`/`account_id`/`venue`/`oms_type` 等必要方法；:78 `handles_order_venue`（routing broker 可覆寫）、:91 `generate_account_state`。**陷阱**：`submit_order`（:166）等命令方法是 default——`log_not_implemented(&cmd)` 直接 return Ok。**adapter 漏實作不會編譯失敗也不會 runtime 炸，只留 log**——做 adapter 差異盤點不能只看 trait，要看各 adapter 的 impl。",
+   "pattern": "^[ \\t]*pub\\ trait\\ ExecutionClient\\ \\{[ \\t]*$"
+  },
+  {
+   "file": "crates/adapters/bybit/src/data.rs",
+   "line": 91,
+   "title": "履行者一：BybitDataClient——HTTP/WS 分工寫在欄位上",
+   "description": "欄位群（:94-99）：`http_client: BybitHttpClient`、`ws_clients: Vec<BybitWebSocketClient>`（**每個 product type 一條 WS**）、`data_sender: UnboundedSender<DataEvent>`。注意 `new()`（:120）的 `data_sender` 取自 `get_data_event_sender()` **全域 thread-local sender**（不是建構注入）——client 必須在 runner `bind_senders()` 之後、同一 thread 建立。",
+   "pattern": "^[ \\t]*pub\\ struct\\ BybitDataClient\\ \\{[ \\t]*$"
+  },
+  {
+   "file": "crates/adapters/bybit/src/data.rs",
+   "line": 613,
+   "title": "impl DataClient：connect 的典型分工",
+   "description": ":612 `#［async_trait::async_trait(?Send)］`；`connect()`（:662）先經 HTTP `request_instruments` 拉商品清單、再逐 product type 建 WS 連線——**HTTP 負責啟動時的 instrument 載入，WS 負責之後的串流**。`reset()`（:640）清訂閱狀態也值得一看。",
+   "pattern": "^[ \\t]*impl\\ DataClient\\ for\\ BybitDataClient\\ \\{[ \\t]*$"
+  },
+  {
+   "file": "crates/adapters/bybit/src/execution.rs",
+   "line": 98,
+   "title": "履行者二：BybitExecutionClient——三通道分工",
+   "description": "欄位（:99-111）：`core: ExecutionClientCore`（trader_id/cache/emitter 等共用設施，來自 `nautilus_live`——adapter 與 live crate 的分層接點）、`http_client`（查詢）、`ws_private`（帳戶/訂單回報）、`ws_trade`（下單通道）、`emitter: ExecutionEventEmitter`。**三通道各司其職**是讀 bybit 行為的地圖。",
+   "pattern": "^[ \\t]*pub\\ struct\\ BybitExecutionClient\\ \\{[ \\t]*$"
+  },
+  {
+   "file": "crates/adapters/bybit/src/execution.rs",
+   "line": 1140,
+   "title": "submit_order：先事件、後傳輸",
+   "description": "從 cache 取回 order（:1141）、參數驗證失敗就 `emit_order_denied`（:1155 等），全部通過後 :1199 `self.emitter.emit_order_submitted(&order);`——**`OrderSubmitted` 只表示「開始送單」，venue 還沒接受**（docs 的行為契約）。驗證前移、先事件後傳輸的模式是 adapter 通用形（［訂單流］[訂單流：一張訂單的旅程（submit → risk → execution → fill 回報）#1] 第 6 步的下游視角）。",
+   "pattern": "^[ \\t]*fn\\ submit_order\\(\\&self,\\ cmd:\\ SubmitOrder\\)\\ \\->\\ anyhow::Result<\\(\\)>\\ \\{[ \\t]*$"
+  },
+  {
+   "file": "crates/adapters/bybit/src/execution.rs",
+   "line": 1256,
+   "title": "spawn_task：非同步往返的實體",
+   "description": "`self.spawn_task(\"submit_order_http\", async move {`——http_client、order 參數、dispatch_state 全部 move 進 async block，await HTTP 結果後才處理 rejection（:1281）。**`submit_order` 同步返回，真正的 venue 往返在背景 task**；失敗路徑靠 rejection reason 收屍，不假設 venue 拒絕（unknown outcome 保持 in-flight）。"
+  },
+  {
+   "file": "crates/common/src/factories/client.rs",
+   "line": 47,
+   "title": "factory trait：v1 FactoryRouter 的 v2 對應物",
+   "description": "`pub trait DataClientFactory: Debug`（:75 還有 `ExecutionClientFactory`）——`create()` 回 `Box<dyn DataClient>`。**不是 v1 的 Python 字串路由**：泛型註冊（trait object）、具型別建構（下一站 downcast）。`create` 的參數含 read-only `CacheView`——adapter 建構時可查平台狀態但不能改 cache（［Cache］[Cache 與 persistence：狀態的中心與落地#1] 的第三張臉在此消費）。",
+   "pattern": "^[ \\t]*pub\\ trait\\ DataClientFactory:\\ Debug\\ \\{[ \\t]*$"
+  },
+  {
+   "file": "crates/adapters/bybit/src/factories.rs",
+   "line": 80,
+   "title": "縫點：factory impl——downcast 與 OMS 決策",
+   "description": "`create()` 內 :88-91 `config.as_any().downcast_ref::<BybitDataClientConfig>()` 失敗即 bail——「泛型註冊、具型別建構」的接合點。exec 側 factory（:138）**依 product_types 推導 domain 決策**：derivatives → `OmsType::Netting`、spot → `Hedging`（:176-180），連 AccountType 也一併推導——**OMS 在 factory 決定，讀 adapter 行為要 factory 與 client 一起看**。縫的對照：python/nautilus_trader/adapters/bybit/__init__.pyi:160 `BybitExecutionClientFactory` stub ↔ crates/adapters/bybit/src/python/factories.rs:40 的 `#［pymethods］` 綁定（:43 `py_new` 直接轉呼 `Self::new`）。",
+   "pattern": "^[ \\t]*impl\\ DataClientFactory\\ for\\ BybitDataClientFactory\\ \\{[ \\t]*$"
+  },
+  {
+   "file": "crates/live/src/node/builder.rs",
+   "line": 443,
+   "title": "接線入口：LiveNodeBuilder::add_data_client",
+   "description": "簽名收 `Box<dyn DataClientFactory>` + `Box<dyn ClientConfig>` + optional name，實際存進 `data_client_factories`/`data_client_configs`/`data_client_routing` 三個 map（:470-472）；`add_exec_client` 在 :484。**對應 v1 `TradingNodeBuilder` + `FactoryRouter`**——v2 改為 builder 直接持有 trait object，routing（default/venues）也在這裡掛。",
+   "pattern": "^[ \\t]*pub\\ fn\\ add_data_client\\([ \\t]*$"
+  },
+  {
+   "file": "crates/live/src/node/builder.rs",
+   "line": 615,
+   "title": "build 時刻：factory.create → adapter → register_client",
+   "description": "`let client = factory.create(&name, config, kernel.cache().into(), kernel.clock())?`——**factory 在 build 時才消費**；:624 包 `DataClientAdapter::new`（去重層）→ :634 `data_engine.register_client(adapter, venue)`。exec 側同構：:664 create、:670 `LiveExecutionClient::new`（生命週期 wrapper）、:678 `exec_engine.register_client(...)`，隨後掛 default/venue routing。docs 的「Factories construct the clients when a LiveNode is built」就是這一段。"
+  },
+  {
+   "file": "crates/live/src/runner.rs",
+   "line": 427,
+   "title": "資料回流終點：runner 統一轉發",
+   "description": "`handle_data_event` match 各 `DataEvent` 變體，分別經 `msgbus::send_data`/`send_any`/`send_data_response` 打到 DataEngine endpoint——**adapter 不直接呼叫 DataEngine**，而是把 `DataEvent` 丟進 thread-local 全域 channel，由 AsyncRunner 的 select loop（:398 `data_evt_rx.recv()`）統一轉發。**陷阱：repo 內有兩個 runner.rs**——`crates/common/src/live/runner.rs` 是 sender 側存取層（thread_local! 四組 channel），`crates/live/src/runner.rs` 是消費側，巡程時別搞混。\n\n系列導航：回流之後 → ［資料流］[資料流：一個 Bar 的旅程（subscribe_bars → DataEngine → on_bar）#1]；下單迴路 → ［訂單流］[訂單流：一張訂單的旅程（submit → risk → execution → fill 回報）#1]；sender 機制 → ［LiveNode 生命週期］[LiveNode 生命週期：從 Python 合約到 Rust 事件迴圈#1]；stub 生成 → ［PyO3 建置鏈］[PyO3 建置鏈：Rust 如何長出 Python API#1]。",
+   "pattern": "^[ \\t]*pub\\ fn\\ handle_data_event\\(event:\\ DataEvent\\)\\ \\{[ \\t]*$"
+  }
+ ]
+}

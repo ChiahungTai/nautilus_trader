@@ -1,0 +1,83 @@
+{
+ "title": "26 - Logging：MPSC 高效能日誌管線",
+ "description": "NT v2 cold-start 導覽第 26 條：日誌系統的縱切——從 `log` 巨集到 stdout/file。高效能的實際手法（非 lock-free 宣稱）：**MPSC channel 把 I/O 移出呼叫 thread** ＋ **producer 端過濾**（進 channel 前就丟）＋ thread-local 字串 intern ＋ 格式化惰性快取。`Logger` 實作 `log::Log` trait——整個 Rust 生態的 `log` 巨集（含 rustls 等外部依賴）自動進同一條管線。component 命名兩種來源：Rust 巨集用 `module_path!()`、Python 元件用 actor_id（`self.log` 是註冊時配發的 PyLogger）。**陷阱**：`NAUTILUS_LOG` 與 `RUST_LOG` 是兩套獨立系統；ERROR 只走 stderr。",
+ "steps": [
+  {
+   "file": "docs/concepts/logging.md",
+   "line": 6,
+   "title": "命題句：MPSC ＋專屬 thread（例外錨 docs）",
+   "description": "\"The core logger operates in a separate thread and uses a multi-producer single-consumer (MPSC) channel to receive log messages.\"——文檔對高效能的定義：**主 thread 只負責送事件，字串格式化與 file I/O 都在獨立 logging thread**。後續每個程式碼步驟都在驗證這句承諾怎麼落地（契約權威出處，本條例外錨 docs）。"
+  },
+  {
+   "file": "crates/common/src/logging/mod.rs",
+   "line": 33,
+   "title": "模組地圖：logging 真身全在此",
+   "description": "`pub mod config;` 起——`config`/`headers`/`logger`/`macros`/`writer` 五個子模組＋`tracing-bridge` feature 下的 `bridge`（:39-40）；process-global statics（`LOGGING_INITIALIZED`、`LOGGER_TX`）與 `init_logging`（:199）也在此。**v2 的 logging 真身全部在這個資料夾——Python shell 沒有任何實作**。"
+  },
+  {
+   "file": "crates/common/src/enums.rs",
+   "line": 241,
+   "title": "LogLevel：六級 enum 直出 Python",
+   "description": "`Off/Trace/Debug/Info/Warning/Error` 六級；帶 `pyo3::pyclass` 屬性（:226-236）直接暴露成 `nautilus_trader.common.LogLevel`——**Python 看到的 enum 與 Rust 是同一個（PyO3 直出，非複製）**。同檔 :303 `LogColor`（含 `as_ansi()`）。",
+   "pattern": "^[ \\t]*pub\\ enum\\ LogLevel\\ \\{[ \\t]*$"
+  },
+  {
+   "file": "crates/common/src/logging/config.rs",
+   "line": 82,
+   "title": "LoggerConfig：三種配置入口的單一驅動",
+   "description": "路由設定：`stdout_level`（預設 Info）、`fileout_level`（預設 Off）、`component_level`/`module_level`（元件/模組過濾）、`bypass_logging`、`buffered_stdout` 等；:205 `from_spec` 解析 **`NAUTILUS_LOG` 環境變數** spec 字串（如 `\"nautilus_okx::=Warn\"` 模組前綴過濾）。**一處 struct 同時驅動 Python `LoggerConfig(...)`、Rust binary 與 env var 三種入口**。",
+   "pattern": "^[ \\t]*pub\\ struct\\ LoggerConfig\\ \\{[ \\t]*$"
+  },
+  {
+   "file": "crates/common/src/logging/logger.rs",
+   "line": 316,
+   "title": "pub struct Logger：三欄位的輕量核心",
+   "description": ":310 doc「A high-performance logger utilizing a MPSC channel under the hood」——只有 `config`、`filter_policy`、`tx` 三個欄位，**送完就走**。**v2 沒有 `NautilusLogger` 這個名字**——文檔說的「Nautilus Logger」就是這個 struct，它的輕量性就是高效能的第一層答案（Python 端真身叫 `PyLogger` 但顯示名也是 \"Logger\"）。",
+   "pattern": "^[ \\t]*pub\\ struct\\ Logger\\ \\{[ \\t]*$"
+  },
+  {
+   "file": "crates/common/src/logging/logger.rs",
+   "line": 783,
+   "title": "impl Log for Logger：log facade 的單一入口",
+   "description": "`fn log(&self, record: &log::Record)`——producer 端先用 `FilterPolicy` 過濾，再從 KV 收集 `component`/`color`/結構化欄位；無顯式 component 時 fallback 到 `record.metadata().target()`（:844-846，即 module path）。**這裡解釋了為什麼 rustls 等外部 `log` 使用者自動進 Nautilus 管線**（全域 max level 開到 Trace、過濾在 producer 端做，:772/:1057），以及 Rust 元件日誌的 component 為何長得像 module path。",
+   "pattern": "^[ \\t]*fn\\ log\\(\\&self,\\ record:\\ \\&log::Record\\)\\ \\{[ \\t]*$"
+  },
+  {
+   "file": "crates/common/src/logging/logger.rs",
+   "line": 961,
+   "title": "MPSC 骨幹：channel＋專屬 thread",
+   "description": "`let (tx, rx) = std::sync::mpsc::channel::<LogEvent>();`——:965-979 用 `thread::Builder` spawn 名為 `logging` 的專屬 thread 跑 `handle_messages`；`LOGGER_TX`/`LOGGER_HANDLE` statics（:104-107）把它們變成 **process-global**。**呼叫端只做一次 `tx.send(LogEvent::Log(line))`，I/O 全在另一個 thread**。注意 :964 的 cfg——**madsim 模擬模式下不 spawn thread**（讀測試程式碼時別誤以為管線失效）。"
+  },
+  {
+   "file": "crates/common/src/logging/logger.rs",
+   "line": 414,
+   "title": "log 行的長相：trader_id.component 前綴",
+   "description": "`\"{} ［{}］ {}.{}: {}\"`——`{timestamp} ［{level}］ {trader_id}.{component}: {message}`；`get_colored()`（:435）加 ANSI、`get_json()`（:478）輸出 JSONL，**三者都是惰性快取**（只算被啟用的格式）。`trader_id.component` 前綴是全系統日誌的命名慣例——**grep 一條 log 時的定位鍵**。訊息流向常數（`RECV`/`SEND`/`CMD`/`EVT` 等）在 mod.rs:66-73，actor 綁定用於如 `{id} {RECV}{CMD} {command:?}`。"
+  },
+  {
+   "file": "crates/common/src/logging/logger.rs",
+   "line": 1074,
+   "title": "handle_messages：logging thread 的扇出",
+   "description": "消費端主迴圈：對每個 `LogEvent::Log` 依序問 `stderr_writer`/`stdout_writer`/`file_writer` 的 `enabled()` 再寫；`Flush`/`Sync`/`Close` 控制沖刷與 graceful shutdown（Close 後還 drain 殘留事件）。**stdout/stderr/file 的等級分流都在這裡發生**——注意 `StdoutWriter::enabled` 明確排除 Error（writer.rs:99-102），由無等級限制的 `StderrWriter` 接手。",
+   "pattern": "^[ \\t]*fn\\ handle_messages\\([ \\t]*$"
+  },
+  {
+   "file": "crates/common/src/logging/writer.rs",
+   "line": 383,
+   "title": "檔案層：命名與輪替",
+   "description": "預設檔名 `format!(\"{trader_id}_{utc_component}_{instance_id}\")` ＋ `.log`/`.jsonl`——**與 log 行前綴同源（trader_id/instance_id）**；自訂 `file_name` 配 size rotate 走 :369-375 分支。輪替優先序（`should_rotate_file`，:399-409）：**size-based ＞ 日期（僅預設命名）＞ 不輪替**（自訂名無 size limit 就不輪替）。"
+  },
+  {
+   "file": "crates/common/src/logging/macros.rs",
+   "line": 88,
+   "title": "log_info! 巨集：module_path! 的零樣板 component",
+   "description": "巨集不帶 `component =` 時自動以 `module_path!()` 當 component——**Rust 引擎端零樣板就能獲得可過濾的 component 身分**，這是 `NAUTILUS_LOG` 模組前綴過濾能生效的基礎。實例：`crates/execution/src/engine/mod.rs:2140` 的 `log_info!(\"Submit {order}\", color = LogColor::Blue);`。kernel 側 `initialize_logging`（system/kernel.rs:374-412）在啟動序前幾步。"
+  },
+  {
+   "file": "crates/common/src/python/actor.rs",
+   "line": 841,
+   "title": "Python 元件的 logger：註冊時配發＆縫點",
+   "description": "`let logger = PyLogger::new(core.actor_id().as_str());`——Python 元件（DataActor/Strategy）的 logger 以 **actor_id** 命名；:1310-1314 以 `#［pyo3(name = \"log\")］` getter 暴露成 `self.log`。**不是繼承來的 Python 物件，是註冊時配發的 PyO3 包裝**。**縫點**：python/nautilus_trader/common/__init__.pyi:1212 `class Logger:`（stub 宣告 `__init__(name=\"Python\")` 與 trace/debug/info/... 方法）↔ crates/common/src/python/logging.rs:438 `PyLogger`（真身只有 `name: Ustr` 一欄；`log_message` :449 轉呼 `logger::log(...)` 發 `log::info!(component = ...)` 進同一條 MPSC 管線）——**Python 的 `Logger(\"X\").info(msg)` 與 Rust 的 `log_info!(component = \"X\", ...)` 走完全相同的路徑**。注意 `module_level` 不暴露給 Python（python/logging.rs:272），模組過濾只能走 `NAUTILUS_LOG`；`RUST_LOG` 是 tracing bridge 的另一套（bridge.rs:98，直接寫 stdout 不進 Nautilus log 檔）。\n\n系列導航：actor 配發流程 → ［Actor 模式］[Actor 模式：DataActor、registry 與一個 bar 的 dispatch#1]；kernel 啟動序 → ［LiveNode 生命週期］[LiveNode 生命週期：從 Python 合約到 Rust 事件迴圈#1]；外部依賴 tracing → ［Networking］[Networking：HTTP/WS/TCP 共用 client 層#1]。"
+  }
+ ]
+}

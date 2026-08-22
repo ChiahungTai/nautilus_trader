@@ -1,0 +1,87 @@
+{
+ "title": "07 - Cache 與 persistence：狀態的中心與落地",
+ "description": "NT v2 cold-start 導覽第 7 條：整個系統的「當前狀態」住在哪、怎麼落地。`Cache` 一個 struct 就是全部交易狀態＋最近市場資料的單一真相；v2 把它分成**三張臉**（raw `Cache` 引擎寫權 / `CacheApi` 使用者讀取 / `CacheView` adapter 唯讀）。更新走 **snapshot-apply-swap**——事件先在複本上套用、成功才換回，invalid transition 不污染 canonical state。落地有兩種且職責分離：backing database（Redis/Postgres，**恢復機制**不是事件歸檔）與 Parquet catalog（市場資料的長期歸檔）。",
+ "steps": [
+  {
+   "file": "crates/common/src/cache/mod.rs",
+   "line": 2166,
+   "title": "pub struct Cache：系統狀態的單一真相",
+   "description": "欄位清單就是系統的狀態清單：`orders`/`positions`/`accounts`/`instruments`/`books`、`quotes/trades/bars`（`BoundedVecDeque` 有容量上限）……以及 :2169 的 `database: Option<Box<dyn CacheDatabaseAdapter>>`——**in-memory 與持久化的接點**。這一個 struct 同時回答「策略查持倉」與「重啟後恢復」兩個問題。",
+   "pattern": "^[ \\t]*pub\\ struct\\ Cache\\ \\{[ \\t]*$"
+  },
+  {
+   "file": "crates/common/src/cache/index.rs",
+   "line": 27,
+   "title": "CacheIndex：篩選查詢為什麼便宜",
+   "description": "約 30 個 ID 對照表：`venue_orders`、`order_position`、`strategy_orders`、`orders_open/closed/emulated/inflight` 等。`orders(venue=...)` 這類篩選靠索引直接拿集合、不掃全表；每個 order event 後由 `refresh_order` 維護（第 8 步會看到呼叫點）。"
+  },
+  {
+   "file": "crates/common/src/cache/mod.rs",
+   "line": 140,
+   "title": "Cache 的三張臉：CacheApi 與 CacheView",
+   "description": "`pub struct CacheApi<'a>`（:140，actor/strategy 的讀取面——point reads 回 owned snapshot）與 :106 的 `CacheView`（adapter 唯讀）。**raw `Cache` 由 data/execution 引擎持有寫權**（:101-104 comment 明言 cache writes stay owned by the engines）——這是理解資料流的鑰匙。native 側查詢另回借用（:6291 `orders()` 回 `Vec<OrderRef>`，doc 註明新代碼優先 `orders_refs`）。",
+   "pattern": "^[ \\t]*pub\\ struct\\ CacheApi<'a>\\ \\{[ \\t]*$"
+  },
+  {
+   "file": "crates/common/src/cache/database.rs",
+   "line": 77,
+   "title": "trait CacheDatabaseAdapter：記憶體/Redis/Postgres 的抽象邊界",
+   "description": "約 40 個方法：`load_orders`、`update_order(&self, order_event: &OrderEventAny)`（:529，**直接吃事件**）、`add_quote`、`snapshot_position_state` 等——介面以「事件與領域物件」為單位，不是 KV store。上方 :62 是 `CacheDatabaseFactory` trait（runtime 建連線）。",
+   "pattern": "^[ \\t]*pub\\ trait\\ CacheDatabaseAdapter\\ \\{[ \\t]*$"
+  },
+  {
+   "file": "crates/infrastructure/src/redis/cache.rs",
+   "line": 1300,
+   "title": "Redis 實作：buffered 寫入的真實性",
+   "description": "`impl CacheDatabaseAdapter for RedisCacheDatabaseAdapter`；同檔 :1286 `CacheDatabaseFactory for RedisCacheConfig`。**寫入走內部 channel**（:1211-1221 `self.database.tx.send(op)`，buffered writer）——`dispose()` 時才 flush。docs 的 warning「run() 直接 return 會丟寫入」在這裡有實作根源；Postgres 實作在 `sql/cache.rs:381`（不支援 actor/strategy state）。",
+   "pattern": "^[ \\t]*impl\\ CacheDatabaseAdapter\\ for\\ RedisCacheDatabaseAdapter\\ \\{[ \\t]*$"
+  },
+  {
+   "file": "crates/execution/src/engine/mod.rs",
+   "line": 204,
+   "title": "事件入口：exec_engine_process endpoint",
+   "description": "engine 建構時註冊 order-event endpoint，handler 收 `OrderEventAny` 後 `process(&event)`——「誰在何時寫 cache」的故事起點。發送端例如 `crates/system/src/trader.rs:3248` 的 `msgbus::send_order_event(...)`。**事件送達 ≠ cache 已更新**——中間還隔一道寫入縫（下一站）。"
+  },
+  {
+   "file": "crates/execution/src/engine/mod.rs",
+   "line": 3149,
+   "title": "寫入縫：update_cached_order",
+   "description": "`let result = { self.cache.borrow_mut().update_order(event) };`——ExecutionEngine 把 OrderEvent **同步**寫進 Cache 的確切縫點；`InvalidStateTransition`（已關閉訂單上的 venue race）降級為 debug log。**策略收到 `on_order_filled` 時，cache 已是新狀態**——這是 ordering 保證的來源。"
+  },
+  {
+   "file": "crates/common/src/cache/mod.rs",
+   "line": 4991,
+   "title": "Cache::update_order：snapshot-apply-swap ＋落地三合一",
+   "description": "一個函式看見三件事：① :5014-5024 先 clone snapshot、`snapshot.apply(event)?`、**成功才 swap 回 `SharedCell`**（失敗不污染 canonical state）；② `refresh_order` 維護全部索引（第 2 步那張表）；③ :5103-5104 `if let Some(database) = &mut self.database { database.update_order(...)?; }` 同步落地。",
+   "pattern": "^[ \\t]*pub\\ fn\\ update_order\\(\\&mut\\ self,\\ event:\\ \\&OrderEventAny\\)\\ \\->\\ anyhow::Result<OrderAny>\\ \\{[ \\t]*$"
+  },
+  {
+   "file": "crates/data/src/engine/mod.rs",
+   "line": 2827,
+   "title": "DataEngine 的先寫後發（market data 版寫入縫）",
+   "description": "`handle_quote_pipeline`：通過 `pipeline_cache_writes_allowed()` 才 `cache.add_quote(quote)`，**然後才** `msgbus::publish_quote(topic, &quote)`——隔壁 `handle_trade_pipeline`（:2838）與 `handle_bar_pipeline`（:2849）同構。「先寫 cache 再 publish」保證策略 handler 執行時 `self.cache.quote(...)` 拿得到最新值。",
+   "pattern": "^[ \\t]*fn\\ handle_quote_pipeline\\(\\&self,\\ quote:\\ QuoteTick\\)\\ \\{[ \\t]*$"
+  },
+  {
+   "file": "crates/common/src/cache/mod.rs",
+   "line": 4123,
+   "title": "add_quote：save_market_data 門與 bounded 容器",
+   "description": "兩個容量語義一次看完：① 市場資料要不要進 backing 由 `CacheConfig.save_market_data` 把關（**預設 false**，:4126）；② in-memory 序列有上限——`BoundedVecDeque` 滿了 `pop_back()`，index 0 = 最新（reverse indexing）。bounded 市場資料歷史 restart 不還原。",
+   "pattern": "^[ \\t]*pub\\ fn\\ add_quote\\(\\&mut\\ self,\\ quote:\\ QuoteTick\\)\\ \\->\\ anyhow::Result<\\(\\)>\\ \\{[ \\t]*$"
+  },
+  {
+   "file": "crates/persistence/src/backend/catalog.rs",
+   "line": 157,
+   "title": "ParquetDataCatalog：市場資料的長期落地",
+   "description": "欄位 `object_store: Arc<dyn ObjectStore>`（雲端後端抽象）+ `session: DataBackendSession`（DataFusion 查詢）。路徑階層 `data/{data_type}/{instrument_id}/{start_ts}-{end_ts}.parquet`、interval disjoint 檢查；`write_data_enum`（:386）按型別分批寫。**cache 管最近狀態、catalog 管歷史歸檔**——兩種「落地」職責分離，backtest 的資料來源（見 ［Backtest 回測鏈］[Backtest 回測鏈：同一顆 kernel 的歷史資料驅動#1] 第 11 步）。",
+   "pattern": "^[ \\t]*pub\\ struct\\ ParquetDataCatalog\\ \\{[ \\t]*$"
+  },
+  {
+   "file": "python/nautilus_trader/persistence/__init__.pyi",
+   "line": 80,
+   "title": "縫點收尾：誰在 Python、誰在 Rust",
+   "description": "`class ParquetDataCatalog:`——生成的 stub；真身三層一線：.pyi → `PyParquetDataCatalog`（crates/persistence/src/python/catalog.rs:36，body 只有 `inner: ParquetDataCatalog`）→ 第 11 步的本體。對照另一條縫：`loaders.py:23` 的 `CSVTickDataLoader` 是少數純 Python 區（只做「檔案 → DataFrame」untyped 工作），而 **typed 轉換已進 Rust**（crates/persistence/src/python/wranglers/quote.rs:26 `QuoteTickDataWrangler`，用 Arrow decode 把 IPC bytes 轉成 `Vec<QuoteTick>`）。\n\n系列導航：寫入縫的上游 → ［訂單流］[訂單流：一張訂單的旅程（submit → risk → execution → fill 回報）#1]；先寫後發的 publish → ［資料流］[資料流：一個 Bar 的旅程（subscribe_bars → DataEngine → on_bar）#1]；self.cache 的型別 → ［Strategy 生命週期］[Strategy 生命週期：一個 Python subclass 背後的 Rust 引擎#1]。",
+   "pattern": "^[ \\t]*class\\ ParquetDataCatalog:[ \\t]*$"
+  }
+ ]
+}

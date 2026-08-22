@@ -1,0 +1,85 @@
+{
+ "title": "10 - Event-store 與 replay：v2 的事件日誌與無連線回放",
+ "description": "NT v2 cold-start 導覽第 10 條：v2 全新子系統（v1 無對應物）——append-only 事件權威日誌與崩潰恢復。故事線＝資料流向：**capture → store → recover → replay → verify**。關鍵語義：① replay 按 `seq` 不按時間戳；② writer fail-stop 是「停止記錄」不是「停止交易」——該 session 剩餘部分 uncaptured，下個 boot 的 recovery sweep 才封存；③ replay 是 **state-only restore**（還原 cache 狀態、不 publish、不跑 strategy）——與 backtest 的行情回放是不同層的東西；④ 本 crate 是**純 Rust、無 Python 綁定**——縫本身就是「缺席」（最終步對照）。",
+ "steps": [
+  {
+   "file": "crates/event_store/src/entry.rs",
+   "line": 58,
+   "title": "EventStoreEntry：log 的原子單位",
+   "description": "log 一列的完整長相：`entry_hash`（每次讀取重算，不符即隔離 run）、`seq`（欄位 doc 明言 \"the replay-order authority\"——**replay 按 seq 不按時間戳**）、`headers`、`topic`、`payload_type`、`payload`。整個 event store 的合約濃縮在一個 struct，後續每一步都在生產或消費它。",
+   "pattern": "^[ \\t]*pub\\ struct\\ EventStoreEntry\\ \\{[ \\t]*$"
+  },
+  {
+   "file": "crates/event_store/src/capture/adapter.rs",
+   "line": 237,
+   "title": "capture 邊界：encoder allow-list 的決定點",
+   "description": "`let Some((payload_type, encoded)) = self.registry.encode_any(message)? else { return Ok(false) }`——bus dispatch 處的 tap 拿到 `&dyn Any` 查 registry，**有 encoder 才入 log；沒有註冊的訊息靜默不 capture（不是錯誤）**。理解 allow-list 才能判斷一份 run 檔的證據範圍。tap 經 `msgbus::set_bus_tap`（event_store/kernel.rs:1319 `install_bus_tap`）掛進 bus——在 downstream handlers 之前看到每則 state-affecting 訊息（［MessageBus 路由］[MessageBus 路由：typed router、endpoint 與 topic 命名真相源#1] 的接點）。"
+  },
+  {
+   "file": "crates/event_store/src/capture/builtins.rs",
+   "line": 301,
+   "title": "register_default：預設 allow-list 與 envelope 陷阱",
+   "description": "註冊現場：`TradingCommand`、`OrderEventAny`、`ExecutionReport`、`PositionEvent`、`AccountState`、`TimeEvent`、`DataCommand`、`DataResponse` 等 **envelope 型別**。doc 點出關鍵陷阱：bus 實際送達 tap 的是 envelope wrapper——只註冊 bare type 會 \"silently drops the capture\"。**market data 本體不入 log**（留在 catalog），只有命令、報告、事件、data response 入 log。",
+   "pattern": "^[ \\t]*pub\\ fn\\ register_default\\(registry:\\ \\&mut\\ EncoderRegistry\\)\\ \\{[ \\t]*$"
+  },
+  {
+   "file": "crates/event_store/src/headers.rs",
+   "line": 35,
+   "title": "Headers：correlation_id 與 causation_id",
+   "description": "兩個欄位：`correlation_id`（整條 workflow 的鏈 id）與 `causation_id`（直接父訊息 id）——「show everything in this workflow」掃前者、「why did this event happen」沿後者回溯。**現實陷阱**：docs 與 builtins.rs:347-353 都承認 propagation 未完成——in-tree 生產者多未設 headers，order/position/account events 連 extractor 都沒有；**看 captured run 別期待 correlation 欄位有值**。",
+   "pattern": "^[ \\t]*pub\\ struct\\ Headers\\ \\{[ \\t]*$"
+  },
+  {
+   "file": "crates/event_store/src/writer/mod.rs",
+   "line": 166,
+   "title": "EventStoreWriter：唯一能分配 seq 的地方",
+   "description": "專屬 writer thread：`submit()` 經 bounded sync_channel 進 batcher，`append_batch` 原子提交後才推進 `high_watermark`；stall 超過 `halt_threshold`（預設 250ms）觸發 halt。**fail-stop 不對稱**：halt 後 tap 停止記錄但訊息照樣送達 handlers——「停止記錄」不是「停止交易」，沒有 runtime 元件會因此停 trader；下一個 boot 的 recovery sweep（下兩步）才收屍。"
+  },
+  {
+   "file": "crates/event_store/src/kernel.rs",
+   "line": 789,
+   "title": "recover_predecessors：boot 時的崩潰收屍",
+   "description": "recovery sweep：列出同 instance 下 manifest 仍是 `Running` 的舊 run 檔，掃 durable tail——空/乾淨 tail 封 `CrashedRecovered`、tail 已有 `RunEnded` 封 `Ended`、**hash/gap/結構損壞封 `Quarantined`**。只有 `CrashedRecovered` 會成為新 run 的 `parent_run_id`（`RecoveryOutcome` :89）——replay 鏈的接點；sweep 保證一個壞檔不會讓 trader 無法開機。",
+   "pattern": "^[ \\t]*pub\\ fn\\ recover_predecessors\\([ \\t]*$"
+  },
+  {
+   "file": "crates/event_store/src/snapshot.rs",
+   "line": 33,
+   "title": "SnapshotAnchor：恢復只需重放 tail",
+   "description": "三欄位：`high_watermark`（快照涵蓋到的最大 seq）、`blob_ref`、`content_hash`——**event store 只存指針，快照實體（blob）在 cache**。恢復＝載入 anchor 指名的 blob＋只重放 `seq > high_watermark` 的 tail。寫入點在 execution engine（engine/mod.rs:3896 `snapshot_position` 經 `SnapshotAnchorer` callback，型別在 engine/position.rs:40）——與 ［Cache 與 persistence］[Cache 與 persistence：狀態的中心與落地#1] 的 position snapshot 是同一條路。",
+   "pattern": "^[ \\t]*pub\\ struct\\ SnapshotAnchor\\ \\{[ \\t]*$"
+  },
+  {
+   "file": "crates/system/src/event_store.rs",
+   "line": 261,
+   "title": "replay_from_run_id：單一開關（config 的家不在自家 crate）",
+   "description": "`pub replay_from_run_id: Option<RunId>`——指定 sealed run 作為還原來源，記為新 child run 的 parent link；`Quarantined` 來源會被拒。**陷阱**：`EventStoreConfig`（:249）定義在 **crates/system**（序列化政策），`crates/event_store` 的 lib.rs 反向 re-export——純 Rust 存放引擎與 config 分家。"
+  },
+  {
+   "file": "crates/system/src/kernel.rs",
+   "line": 664,
+   "title": "load_state gate：replay 疊加在既有機制之上",
+   "description": "`if event_store_replay_configured && !self.config.load_state() { log::error!(\"Event-store replay requires load_state=true\"); return; }`——**v2 新語義陷阱：replay 不取代 load_state，以它為必要條件**。通過 gate 後先 `restore_parent_cache`（:669-674）再開新 run；之後（:689 起）replay 分支跳過 engines、clients、trader startup 與 live reconciliation。"
+  },
+  {
+   "file": "crates/live/src/node/mod.rs",
+   "line": 944,
+   "title": "LiveNode::run 的 replay 分支：跳過連線與對帳",
+   "description": "`if self.kernel.is_event_store_replay() {`——log 印出 \"skipping live client connection and reconciliation\"，`finish_startup_replay`（:1978）直接進 Running 後 return，**完全不走 connect_data_phase/connect_exec_clients**。這是 ［LiveNode 生命週期］[LiveNode 生命週期：從 Python 合約到 Rust 事件迴圈#1] 第 6 步埋的伏筆。**陷阱：同型分支在 `start()` :362（poll 模式）也有一份**——讀任一份都要知道另一份存在。"
+  },
+  {
+   "file": "crates/event_store/src/replay.rs",
+   "line": 921,
+   "title": "restore_cache_from_sealed_run：state-only restore",
+   "description": "replay 落地函式：開 `<base_dir>/<instance_id>/<run_id>.redb`、拒絕 quarantined、還原 anchor 指名的 snapshot blob、按 `seq` 把 tail 的 cache-affecting payload 直接 apply 進 `Cache`。doc 明列**不做的事**：不 publish 到 live bus、不跑 strategy/actor、不查 venue、不重跑 reconciliation——**與 backtest 行情回放（［Backtest 回測鏈］[Backtest 回測鏈：同一顆 kernel 的歷史資料驅動#1]）是不同層的 replay**。",
+   "pattern": "^[ \\t]*pub\\ fn\\ restore_cache_from_sealed_run\\([ \\t]*$"
+  },
+  {
+   "file": "crates/event_store/src/verifier/mod.rs",
+   "line": 130,
+   "title": "Verifier::verify＆縫點：缺席的 Python 綁定",
+   "description": "唯讀完整性掃描：走 `［1, high_watermark］` 重算 entry hash、cross-check order id 二級索引、驗 anchor 與 manifest 不變量——**verdict 是結構完整性而非可還原性**。CLI：`cargo run -p nautilus-event-store --bin verify -- <run>.redb`（worker subprocess 執行，損壞的 redb 可能 panic 不能炸到呼叫者）。**本 tour 的縫是綁定的缺席**：python/nautilus_trader/live/__init__.pyi:251 的 `def run(self)` 就是 :944 分支的 Python 入口，但整份 pyi **沒有任何 event_store 字樣**——`LiveNodeConfig`（Rust 版 config.rs:803 有 `event_store` 欄位）與 builder 的 `with_event_store`（builder.rs:392）在 pyi 皆無對應；Python 唯一能碰的旋鈕是 :274 `with_load_state`。要走 replay 必須從 Rust 端進來——API surface 仍在演化的現況證據。\n\n系列導航：run() 全貌 → ［LiveNode 生命週期］[LiveNode 生命週期：從 Python 合約到 Rust 事件迴圈#1]；snapshot blob 的家 → ［Cache 與 persistence］[Cache 與 persistence：狀態的中心與落地#1]；bus tap → ［MessageBus 路由］[MessageBus 路由：typed router、endpoint 與 topic 命名真相源#1]。",
+   "pattern": "^[ \\t]*pub\\ fn\\ verify\\(\\&self\\)\\ \\->\\ Result<VerifyReport,\\ VerifyError>\\ \\{[ \\t]*$"
+  }
+ ]
+}

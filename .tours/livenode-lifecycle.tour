@@ -1,0 +1,76 @@
+{
+ "isPrimary": true,
+ "title": "01 - LiveNode 生命週期：從 Python 合約到 Rust 事件迴圈",
+ "description": "NT v2 cold-start 導覽（code-reality 工具鏈 NARRATE 步驟產物）。v2 把 v1 的 TradingNode 改名 LiveNode，Python 側只剩 pyo3_stub_gen 自動生成的 .pyi 合約，實作全在 crates/live。這條 tour 走一遍「你在 Python 呼叫的每個方法，真身在哪個 Rust 檔案哪一行」。跨語言理解的最短縱切。\n\n入口提示：本 tour 為 primary tour（首次開 workspace 會主動詢問）；也可用命令面板 `CodeTour: Start Tour` 直接開始。",
+ "steps": [
+  {
+   "file": "python/nautilus_trader/live/__init__.pyi",
+   "line": 230,
+   "title": "你在 Python 看到的全部：LiveNode 合約",
+   "description": "這個檔案**沒有任何實作**——它是 `pyo3_stub_gen` 自動生成的型別鏡像（檔頭註明）。`@typing.final`、`build()`/`start()`/`run()`/`stop()`/`dispose()` 的簽名都在，但每個方法體都是 `...`。把它想成 **L1 TYPE 層**：合約在此，真身在 Rust（下一站）。",
+   "pattern": "^[ \\t]*class\\ LiveNode:[ \\t]*$"
+  },
+  {
+   "file": "crates/live/src/node/mod.rs",
+   "line": 161,
+   "title": "PyO3 邊界聲明（縫的錨點）",
+   "description": "`pyo3::pyclass(module = \"nautilus_trader.live\", unsendable)` —— 這一行就是 Python↔Rust 的交界。`unsendable` 表示這個 Rust 物件不能跨線程搬移（所有权模型 vs Python GC 的妥協）。旁邊的 `gen_stub_pyclass` 就是第一站那個 .pyi 的產生源。mod.rs 全檔 7,456 行——v2 的 node 本體。"
+  },
+  {
+   "file": "crates/live/src/node/mod.rs",
+   "line": 167,
+   "title": "struct LiveNode：node 的組成",
+   "description": "欄位群透露架構：`kernel`（引擎骨架）、`runner`（async 事件跑器）、`exec_manager`（執行管理）、`handle`（狀態把手）、`plugins`。LiveNode 不是上帝物件——它是 kernel + runner + manager 的**組合**。",
+   "pattern": "^[ \\t]*pub\\ struct\\ LiveNode\\ \\{[ \\t]*$"
+  },
+  {
+   "file": "crates/live/src/node/mod.rs",
+   "line": 231,
+   "title": "build()：組裝三件事＋反向 feature gate",
+   "description": "`LiveNode::build()` 做：① `AsyncRunner::new()` + `bind_senders()`（事件通道）② **`NautilusKernel::new(name, config)`**（真正的引擎骨架，下一站）③ `ExecutionManager::new(clock, cache, config)`。\n\n注意 :248 的 `#［cfg(feature = \"python\")］`——**Rust 反向依賴 python feature**（controller 匯入只在 python feature 下編譯）。跨語言是雙向的，不是 Python 單向呼叫 Rust。",
+   "pattern": "^[ \\t]*pub\\ fn\\ build\\(name:\\ String,\\ config:\\ Option<LiveNodeConfig>\\)\\ \\->\\ anyhow::Result<Self>\\ \\{[ \\t]*$"
+  },
+  {
+   "file": "crates/system/src/kernel.rs",
+   "line": 84,
+   "title": "NautilusKernel：引擎真身",
+   "description": "v1 的 NautilusKernel（Python）在 v2 完全 Rust 化，住在 system crate。msgbus / cache / clock / trader 的組裝點。mosaic v1 的 `TradingNodeConfig` 世界觀在這裡找到對應物。",
+   "pattern": "^[ \\t]*pub\\ struct\\ NautilusKernel\\ \\{[ \\t]*$"
+  },
+  {
+   "file": "crates/live/src/node/mod.rs",
+   "line": 912,
+   "title": "run()：8-channel async 事件迴圈",
+   "description": "核心 runtime loop：從 `AsyncRunner` take 出 **8 個 channel**（time / system / exec / data × evt/cmd），`kernel.start_async()` 啟動。\n\n看 :944 的 event-store replay 分支——replay 模式**跳過 live client 連線與對帳**，這是 v2 的新語義（事件儲存回放）。`run()` 消費 runner（:917-925 bail twice = 單次消費保證）。",
+   "pattern": "^[ \\t]*pub\\ async\\ fn\\ run\\(\\&mut\\ self\\)\\ \\->\\ anyhow::Result<\\(\\)>\\ \\{[ \\t]*$"
+  },
+  {
+   "file": "crates/live/src/node/mod.rs",
+   "line": 340,
+   "title": "start() / stop() / dispose()：連線與關閉",
+   "description": "`start()` :340（連線/對帳啟動）、`stop()` :497、`dispose()` :536。對照 v1 的 node.run/stop/dispose 生命週期——語義延續，實作換軌。",
+   "pattern": "^[ \\t]*pub\\ async\\ fn\\ start\\(\\&mut\\ self\\)\\ \\->\\ anyhow::Result<\\(\\)>\\ \\{[ \\t]*$"
+  },
+  {
+   "file": "crates/live/src/node/state.rs",
+   "line": 29,
+   "title": "NodeState：生命週期狀態機",
+   "description": "`enum NodeState` —— run() 開頭 `if self.state().is_running() { bail!(\"Already running\") }` 的判定來源。同檔還有 `RunningTransition` / `EngineConnectionStatus`（內部狀態）。",
+   "pattern": "^[ \\t]*pub\\ enum\\ NodeState\\ \\{[ \\t]*$"
+  },
+  {
+   "file": "crates/live/src/node/builder.rs",
+   "line": 556,
+   "title": "LiveNodeBuilder::build()：Python 端鏈式 API 真身",
+   "description": "Python 的 `LiveNode.builder(name, trader_id, env).with_*(...).build()` 鏈，真身在這 799 行裡。with_timeout_* / with_reconciliation_* 等每個 with_* 都對應 .pyi :272 的 LiveNodeBuilder 合約方法。",
+   "pattern": "^[ \\t]*pub\\ fn\\ build\\(mut\\ self\\)\\ \\->\\ anyhow::Result<LiveNode>\\ \\{[ \\t]*$"
+  },
+  {
+   "file": "python/nautilus_trader/live/__init__.pyi",
+   "line": 272,
+   "title": "回看合約層：現在你能讀懂它了",
+   "description": "回到出發點重讀 LiveNodeBuilder 合約——每個 with_* 現在都有 Rust 真身對應。**cold-start 的驗收**：你現在能從 Python 呼叫面一路指到 Rust 實作行的任意方法。\n\n生成知識：本 tour 由 code-reality 工具鏈（graph + 定點讀碼）生成，行號為錨快照——漂移時用符號名重錨。\n\n系列導航（本條為 30 條系列的第 1 條，完整索引見 `.tours/README.md`）：回測對照 → ［Backtest 回測鏈］[Backtest 回測鏈：同一顆 kernel 的歷史資料驅動#1]；資料如何進來 → ［資料流］[資料流：一個 Bar 的旅程（subscribe_bars → DataEngine → on_bar）#1]；訂單生命週期 → ［訂單流］[訂單流：一張訂單的旅程（submit → risk → execution → fill 回報）#1]。",
+   "pattern": "^[ \\t]*class\\ LiveNodeBuilder:[ \\t]*$"
+  }
+ ]
+}

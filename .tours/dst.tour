@@ -1,0 +1,79 @@
+{
+ "title": "24 - DST：確定性模擬測試——seed、seam 與閘門",
+ "description": "NT v2 cold-start 導覽第 24 條（系列收尾）：**一個 seed 決定一切**——task scheduling、timer firings、random values；同 seed＋binary＋config＋platform → identical observable behavior。機制是三層：Layer 1 runtime swap（`nautilus_common::live::dst` facade 讓 production import 在 `cfg(madsim)` 下靜態換成 madsim）、Layer 2 非確定性替換 seam（wall-clock/UUID/FillModel RNG）、記錄面（seed 寫進 `RunManifest` 持久化為重播憑證）。**陷阱**：`simulation` feature 與 `RUSTFLAGS=--cfg madsim` 必須同時設定——只設一個**靜默落回真 tokio**。Python/FFI 明確 out of scope；repo 誠實揭露不做 end-to-end same-seed diff（seam 設計＋靜態檢查支撐契約，無 bitwise regression gate）。",
+ "steps": [
+  {
+   "file": "docs/concepts/dst.md",
+   "line": 25,
+   "title": "契約宣言（本 tour 唯一的 docs 錨點）",
+   "description": "\"below, one seed determines task scheduling, timer firings, and random values. Two runs with the same...\"——同 seed＋binary＋config＋platform → identical observable behavior；「**Record a failing seed to replay**」是本 tour 的主題詞。後面每個 seam 都是這句話列舉的某個 nondeterminism source 的對應替換。此為行為契約的權威定義（本條例外錨 docs，與 tour 12 錨治理規則同理）。"
+  },
+  {
+   "file": "crates/common/src/live/dst.rs",
+   "line": 62,
+   "title": "Layer 1：dst facade 的雙真相 import",
+   "description": "`pub mod time {`——:65-69 `#［cfg(all(feature = \"simulation\", madsim))］` 下 `pub use madsim::time::{...}`，否則（:70-74）`pub use tokio::time::{...}`——**同一批 import 兩種真相**。DST-path 呼叫點不直接 `use tokio::time`，全部從這裡拿。同檔還有 `task`（:78）/`runtime`（:90）/`signal`（:152）三個兄弟 facade。**madsim 只換這 4 個 tokio 子模組**——`sync`/`io`/`fs`/`net` + `select!` 留真 tokio（channel delivery order 仍 deterministic，因為 madsim 排程兩端 tasks）。"
+  },
+  {
+   "file": "crates/common/src/live/dst.rs",
+   "line": 134,
+   "title": "Layer 1（續）：Builder shim——零修改換引擎",
+   "description": "`Ok(madsim::runtime::Runtime::new())`——:87-89 doc：模擬下 `Builder::new_multi_thread()` 回**單線程 deterministic runtime**、`worker_threads()`/`enable_all()` 是 no-op。**production 建多線程 runtime 的代碼零修改地落到 madsim**——這是「source-level seam」的精髓：呼叫端不知道自己被換了引擎。"
+  },
+  {
+   "file": "crates/core/src/time.rs",
+   "line": 120,
+   "title": "Layer 2（一）：wall-clock seam",
+   "description": "`match madsim::time::TimeHandle::try_current()`——:113-124 雙分支：runtime 內取 `handle.now_time()`（**virtual wall-clock**），runtime 外（如 plain `#［rstest］`）fallback `SystemTime::now()`。**保留 Unix-epoch 語意**給 order/fill timestamp——不能跟 monotonic `Instant` 合併（會丟 epoch 資訊）；`try_current()` 的 None-fallback 是「同一測試在 runtime 內外行為不同」的刻意設計。"
+  },
+  {
+   "file": "crates/common/src/live/clock.rs",
+   "line": 95,
+   "title": "seam 的生產消費鏈：LiveClock::timestamp_ns",
+   "description": "`LiveClock` Deref 到 `AtomicTime`（:86-92），realtime 模式 `get_time_ns()` 走 `time_since_epoch()` → `nanos_since_unix_epoch()` → 上一步的 seam。**引擎內所有事件的 `ts_init` 都從這裡出**——seed 控制的 virtual time 最終變成 Python 端看得到的 event timestamp。**DST 不是測試專用碼，production path 同一條**。",
+   "pattern": "^[ \\t]*fn\\ timestamp_ns\\(\\&self\\)\\ \\->\\ UnixNanos\\ \\{[ \\t]*$"
+  },
+  {
+   "file": "crates/live/src/node/mod.rs",
+   "line": 1356,
+   "title": "signal seam 與 rule 3：biased select",
+   "description": "`let ctrl_c = dst::signal::ctrl_c();`——:1376-1377 `tokio::select! { biased;` signal 分支排最前；模擬下測試可用 `madsim::runtime::Handle::send_ctrl_c` **注入關機**。兩個契約條件一次看見：rule 3（`biased;` 必須在前三行，否則 unintercepted RNG 決定 polling order）與 signal facade 的主要消費者——LiveNode run loop（［LiveNode 生命週期］[LiveNode 生命週期：從 Python 合約到 Rust 事件迴圈#1] 的關機路徑）。"
+  },
+  {
+   "file": "crates/core/src/uuid.rs",
+   "line": 76,
+   "title": "Layer 2（二）：UUID4 randomness seam",
+   "description": "`MadsimRngCore::fill_bytes(&mut madsim::rand::thread_rng(), &mut bytes);`——:75-79 runtime split：`Handle::try_current().is_ok()` 才用 `madsim::rand`，否則 `rand::rng()`（帶 `// dst-ok` marker）。**randomness seam 的第一站**——order/event factory 都經過 `UUID4::new()`；`rand::thread_rng`/`fastrand`/`OsRnd` 不被 madsim 攔截（dst.md:147），所以必須顯式路由。這是**自製 `UUID4`**（`uuid::Uuid::new_v4()` 被 hook rule 2 直接禁用——v2 陷阱）。"
+  },
+  {
+   "file": "crates/execution/src/models/fill.rs",
+   "line": 235,
+   "title": "Layer 2（三）：FillModel 的抽籤序列",
+   "description": "`if madsim::runtime::Handle::try_current().is_ok()`——:235-242 runtime 內用 `madsim::rand::thread_rng` fill 32-byte seed 建 `StdRng`；呼叫端自帶 seed 時 `StdRng::seed_from_u64` 不需 seam。**機率式成交模型的抽籤被 seed 控制**——dst.md「iteration order 穩定是為了 seeded FillModel draws 的順序可觀察」的 RNG 面向；與 uuid.rs 同一 runtime-split 模式——**證明這是慣例而非特例**。"
+  },
+  {
+   "file": "crates/event_store/src/writer/mod.rs",
+   "line": 472,
+   "title": "激進解法：madsim 版同步 writer（消滅 thread）",
+   "description": ":454 `#［cfg(madsim)］ mod imp` **整個 writer 換掉實作**——丟棄 dedicated thread 與 bounded channel，每次 `submit` 在呼叫線程同步 commit 單條 batch。「thread scheduling 是 nondeterminism 來源」的激進解法：直接消滅 thread——測試可對 in-process 權威 log 做斷言而不吃排程抖動。**注意這裡 cfg 只看 `madsim`（RUSTFLAGS）**，與 facade 的雙條件（feature＋cfg）不同粒度——同 repo 兩種 cfg 慣例並存（［Event-store replay］[Event#1] 第 5 步的 writer 在 production 的樣子）。"
+  },
+  {
+   "file": "crates/event_store/src/manifest.rs",
+   "line": 65,
+   "title": "記錄面：RunManifest.seed——重播憑證",
+   "description": "`pub seed: Option<u64>`——doc「The deterministic seed, populated when the run executes under a seeded mode」；下游 event_store/kernel.rs:1125 從 `RunIdentity`（crates/system/src/event_store.rs:167）填入。**seed-replayable 的物質基礎**：`(seed, binary_hash, config_hash)` 三元組與 run 一起持久化——「錄下失敗 seed」不是口號，是 event_store 的 schema 欄位。**seed 有兩個層次**：madsim runtime seed（env 控制，下兩步）與這個 config seed——兩者獨立。"
+  },
+  {
+   "file": ".github/workflows/dst.yml",
+   "line": 72,
+   "title": "seed 注入點：CI 的跨 seed 探索",
+   "description": "`export MADSIM_TEST_SEED=$((GITHUB_RUN_NUMBER * MADSIM_TEST_NUM))`——:39-45 註解：每個 `#［madsim::test］` 跑 `MADSIM_TEST_NUM`（5）次連續 seed；**失敗可本地重放**：`MADSIM_TEST_SEED=<n> MADSIM_TEST_NUM=5 make cargo-test-sim`。跨 seed 探索在 nightly CI 發生（base seed = run_number×5 保證每晚窗口不重疊）——**此 workflow 只在 nightly＋manual dispatch 觸發，PR 不 gate**（:10-21）。"
+  },
+  {
+   "file": "Makefile",
+   "line": 1002,
+   "title": "機械 gate 本體＆縫點：測試↔生產 seam",
+   "description": "`cargo nextest run $(SIM_PACKAGES) --features simulation ...`——:998 `export RUSTFLAGS=$(SIM_RUSTFLAGS)`（`--cfg madsim`，:210）——**雙開關（feature＋RUSTFLAGS）在此同時到位**；`SIM_FILTERSET`（:205-208）圈選 common/network/execution 全量＋live 的 startup reconciliation 回歸＋core 的 virtual_time 測試。三層閘門：`check-code-sim`（:436 同 RUSTFLAGS 下 clippy）＋pre-commit hook（`check_dst_conventions.sh`，7 條規則＋`// dst-ok` marker）＋本 target。**縫點（測試↔生產）**：① crates/network/src/net.rs:39 turmoil TCP swap（`turmoil` feature——**與 madsim 分工**：madsim 管 scheduling/time/RNG、turmoil 管 TCP link，兩套模擬器兩個 feature）；② network/src/retry.rs:591 `advance_clock`（一份測試 body、兩種 runtime）；③ crates/live/tests/node.rs:2473 雙 `cfg_attr`（reconciliation timeout 在 virtual time 內觸發——DST 抓 startup sequencing 的實例）。\n\n系列導航：writer 的 production 面 → ［Event-store replay］[Event#1]；run loop 的生產消費者 → ［LiveNode 生命週期］[LiveNode 生命週期：從 Python 合約到 Rust 事件迴圈#1]；FillModel 所在 → ［Backtest 回測鏈］[Backtest 回測鏈：同一顆 kernel 的歷史資料驅動#1]。系列完整索引見 `.tours/README.md`。"
+  }
+ ]
+}

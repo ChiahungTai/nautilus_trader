@@ -1,0 +1,88 @@
+{
+ "title": "18 - Bar 聚合器：從 tick 到 bar 的內部生成線",
+ "description": "NT v2 cold-start 導覽第 18 條：INTERNAL aggregation 的完整生成線（一顆 tick 的旅程）。分岔起點是 `AggregationSource`：INTERNAL 走本地聚合器、EXTERNAL 由 venue 直接供應。機械層：`BarBuilder` 的 OHLCV 狀態機（亂序 tick 靜默丟棄、空窗以 last_close 造平盤 bar）＋ handler 反轉（完成的 bar 回呼注入閉包——live 與 historical 共用同一聚合核心）。接線層：DataEngine 把 INTERNAL bar type 翻譯成對 underlying ticks 的 msgbus 訂閱（聚合器 priority 5，在使用者 handler 之前消化）。出口：不論誰生的 bar 一律以 **standard type** 經 `process_engine_bar` 進 cache 上 msgbus——策略端所見無差異。v2 大改：`BarType` 從 struct 變 **enum**（Composite `@` 語法成為一等變體）。",
+ "steps": [
+  {
+   "file": "crates/model/src/enums.rs",
+   "line": 124,
+   "title": "分岔起點：AggregationSource",
+   "description": "`External = 1` / `Internal = 2`——doc 明說 External 是「outside the Nautilus system boundary」聚合、Internal 是系統邊界內聚合。旁邊 :294 是 `BarAggregation` enum（Tick/Volume/Value/…/Minute/Hour/…/Renko **共 18 種聚合法**）。**整條 tour 的分岔語意**：INTERNAL 走本地聚合器（本條），EXTERNAL 由 venue 供應（直接進 `process_data`）。",
+   "pattern": "^[ \\t]*pub\\ enum\\ AggregationSource\\ \\{[ \\t]*$"
+  },
+  {
+   "file": "crates/model/src/data/bar.rs",
+   "line": 596,
+   "title": "BarType：v1 struct → v2 enum",
+   "description": "`Standard { instrument_id, spec, aggregation_source }` 與 `Composite { ..., composite_step, composite_aggregation, composite_aggregation_source }` 兩變體；:695 `is_standard()`、:725 `standard()`（composite 折降）。**Composite 就是 `@` 語法的模型化**（如 `5-MINUTE-LAST-INTERNAL@1-MINUTE-EXTERNAL`）——bar-to-bar 聚合的鑰匙；`standard()` 是聚合器產出以 standard type 發布的轉換點。",
+   "pattern": "^[ \\t]*pub\\ enum\\ BarType\\ \\{[ \\t]*$"
+  },
+  {
+   "file": "crates/data/src/aggregation.rs",
+   "line": 69,
+   "title": "trait BarAggregator：tick 餵入的統一入口",
+   "description": "default 方法群：:79 `handle_quote`（用 `quote.extract_price(spec.price_type)` 取 Bid/Ask/Mid 價）、:98 `handle_trade`（原樣 price/size/ts_init）、:102 `handle_bar`（composite 來源用）。**所有聚合法的共同介面**——18 種聚合都從這三個入口進、在 `BarBuilder` 收斂。",
+   "pattern": "^[ \\t]*pub\\ trait\\ BarAggregator:\\ Any\\ \\+\\ Debug\\ \\{[ \\t]*$"
+  },
+  {
+   "file": "crates/data/src/aggregation.rs",
+   "line": 266,
+   "title": "BarBuilder::update：OHLCV 狀態機",
+   "description": "首筆設 open/high/low/initialized，之後逐筆比較 high/low、`close = Some(price)`、volume 累加；:267 `if ts_init < self.ts_last { return; }` **靜默丟棄亂序 tick**；:271 `apply_adjustment_to_price`（continuous futures 的 ingress 調整——［Instruments］[Instruments 與 synthetics：可交易標的的定義層#1] 第 12 步）。**「tick 變成 bar」的最底層**：所有聚合法最終都落到這個增量更新。",
+   "pattern": "^[ \\t]*pub\\ fn\\ update\\(\\&mut\\ self,\\ price:\\ Price,\\ size:\\ Quantity,\\ ts_init:\\ UnixNanos\\)\\ \\{[ \\t]*$"
+  },
+  {
+   "file": "crates/data/src/aggregation.rs",
+   "line": 357,
+   "title": "BarBuilder::build：組裝與重置",
+   "description": "open 為 None 時**全部回落 `last_close`**（空窗期平盤 bar）、close 夾回 high/low 邊界後組 `Bar::new(...)`，存 `last_close` 供下根 bar 回落，最後 `reset()`——**一次 build 即一根 bar 的生命終點**。`BarBuilder::new`（:175-182）用 `check_equal` 硬性要求 `aggregation_source == Internal`——聚合器只能產 INTERNAL bar 是不變量而非慣例。",
+   "pattern": "^[ \\t]*pub\\ fn\\ build\\(\\&mut\\ self,\\ ts_event:\\ UnixNanos,\\ ts_init:\\ UnixNanos\\)\\ \\->\\ Bar\\ \\{[ \\t]*$"
+  },
+  {
+   "file": "crates/data/src/aggregation.rs",
+   "line": 460,
+   "title": "build_and_send：handler 反轉（不是直接 publish）",
+   "description": "兩行主體：`let bar = self.builder.build(ts_event, ts_init); (self.handler)(bar);`——handler 是 `Box<dyn FnMut(Bar)>`（:64），由 DataEngine 建聚合器時注入。**這個反轉讓 live（publish 到 msgbus）與 historical（只寫 cache＋下游 composite 鏈）共用同一聚合核心**——完成 bar 的去向是閉包決定的。"
+  },
+  {
+   "file": "crates/data/src/aggregation.rs",
+   "line": 1977,
+   "title": "TimeBarAggregator：時鐘驅動的收尾",
+   "description": "`fn build_bar(&mut self, event: &TimeEvent)`——由 clock timer 的 TimeEvent 觸發：檢查 initialized 與 `build_with_no_updates`、left-open/right-open 決定 ts_event 取開盤或收盤時刻，收尾後排下一個 timer。**時間 bar 靠 TimeEvent 收尾、tick/volume/value bar 在 update 路徑內自駕收尾**；historical 模式每個聚合器配一顆獨立 `TestClock`（engine :4546），由 `preprocess_historical_events`（:2032）隨 tick 的 ts_init 推進——**backtest/catalog 的 bar 也不經 live aggregator**。"
+  },
+  {
+   "file": "crates/data/src/engine/mod.rs",
+   "line": 3108,
+   "title": "subscribe_bars：Internal/External 二分派",
+   "description": "`match cmd.bar_type.aggregation_source()`——`Internal => self.start_live_bar_aggregator(cmd)?`，`External` 只擋 synthetic 例外後直通（data client 轉發 venue）。**同一個 `SubscribeBars` 命令因 `aggregation_source` 欄位走上完全不同的路**——internal vs external aggregation 語意的程式碼化身（［資料流］[資料流：一個 Bar 的旅程（subscribe_bars → DataEngine → on_bar）#1] 第 5 步的下游分支）。",
+   "pattern": "^[ \\t]*fn\\ subscribe_bars\\(\\&mut\\ self,\\ cmd:\\ \\&SubscribeBars\\)\\ \\->\\ anyhow::Result<\\(\\)>\\ \\{[ \\t]*$"
+  },
+  {
+   "file": "crates/data/src/engine/mod.rs",
+   "line": 4386,
+   "title": "start_bar_aggregator：underlying 訂閱接線",
+   "description": "underlying 三分支：composite → 訂 bars topic（`BarBarHandler`）；`price_type == Last` → 訂 trades topic（:4414-4422）；否則 → 訂 quotes topic；:4424 起 warn **imbalance/runs 聚合接 quotes 不會發 bar**（需要 trade 的 aggressor_side）。**聚合器的輸入接線**：INTERNAL bar type 被翻譯成對 underlying ticks 的 msgbus 訂閱；`BAR_AGGREGATOR_PRIORITY = 5`（handlers.rs:29）排在 built-in（10）與使用者 handler（0）之間——**策略看到 tick 前聚合器已先消化**。",
+   "pattern": "^[ \\t]*fn\\ start_bar_aggregator\\([ \\t]*$"
+  },
+  {
+   "file": "crates/data/src/engine/handlers.rs",
+   "line": 88,
+   "title": "BarTradeHandler：msgbus → 聚合器的最後一哩",
+   "description": "`if let Some(agg) = self.aggregator.upgrade() { agg.borrow_mut().handle_trade(*trade); }`——`WeakCell<Box<dyn BarAggregator>>` 弱引用升級後轉發；隔壁 :56 `BarQuoteHandler`、:121 `BarBarHandler` 同型。**一顆 tick 進入聚合鏈的實體通道**：engine `handle_trade` 寫 cache 後 publish 到 trades topic → 本 handler → `BarAggregator::handle_trade`。",
+   "pattern": "^[ \\t]*fn\\ handle\\(\\&self,\\ trade:\\ \\&TradeTick\\)\\ \\{[ \\t]*$"
+  },
+  {
+   "file": "crates/data/src/engine/mod.rs",
+   "line": 4217,
+   "title": "create_bar_aggregator：出生地與回程票",
+   "description": ":4226-4228 注入完成 bar 的 handler 閉包：`let handler = move |bar: Bar| { process_engine_bar(&cache, validate_sequence, true, bar); };`（**publish=true 的 live 閉包**；historical 版 :1676-1682 為 publish=false 且掛下游 composite 鏈）；:4236 起是 factory——time 聚合建 `TimeBarAggregator`，否則 match `BarAggregation` 建 Tick/Volume/Value/Renko 等 11 種。**所有聚合法的實例化點與輸出去向的合流點**。",
+   "pattern": "^[ \\t]*fn\\ create_bar_aggregator\\([ \\t]*$"
+  },
+  {
+   "file": "crates/data/src/engine/mod.rs",
+   "line": 5405,
+   "title": "process_engine_bar：唯一出口＆縫點：誰生的大 bar 都一樣",
+   "description": ":5411 `debug_assert!(bar.bar_type.is_standard(), \"bars must be published and cached under the standard bar type\")`；依序 `validate_bar_sequence` → `cache.add_bar` → :5426 `msgbus::publish_bar(topic, &bar)`。**external venue bar 與 internal 聚合產出在此合流**——不管誰生的 bar 都以 standard type 進 cache 上 msgbus，策略端所見無差異。**縫點**：python/nautilus_trader/model/__init__.pyi:7532 `class BarType(Enum)` 顯示 Standard/Composite 兩成員（`__init__` 預設 `AggregationSource.EXTERNAL`）↔ crates/model/src/data/bar.rs:596 的 Rust enum——**v1 的 struct 在 Python stub 上變成帶資料成員的 Enum 形狀**，同一檔 :7439 `AggregationSource`、:163 `BarSpecification` 同理。\n\n系列導航：tick 的上游 → ［資料流］[資料流：一個 Bar 的旅程（subscribe_bars → DataEngine → on_bar）#1]；continuous futures 調整 → ［Instruments 與 synthetics］[Instruments 與 synthetics：可交易標的的定義層#1]；historical 聚合與 pipeline 族 → ［Backtest 回測鏈］[Backtest 回測鏈：同一顆 kernel 的歷史資料驅動#1]。",
+   "pattern": "^[ \\t]*fn\\ process_engine_bar\\([ \\t]*$"
+  }
+ ]
+}

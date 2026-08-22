@@ -1,0 +1,83 @@
+{
+ "title": "23 - Configuration 系統：T vs Option<T>、bon Builder 與跨語言 config",
+ "description": "NT v2 cold-start 導覽第 23 條：貫穿全系統的 config 機制——**型別即語義**。設計憲法：`T` 攜帶已解析值（永遠有值）、`Option<T>` 的 None 是欄位特定語義（停用/無界/回退，由欄位文檔定義）。標準範本是一個 struct 疊四層：bon `Builder`（編譯期必填保證）＋ serde defaults（const fn 家族）＋ `deny_unknown_fields`＋ `pyclass(subclass)`（Python 可繼承）。**陷阱群**：三條構造路徑驗證保證不同（builder/py_new 有 validate、struct literal 完全不驗）；Default 與 `builder().build()` 系統性分歧；`NautilusKernelConfig` 是 **trait 不是 struct**（v1 記憶會落空）；跨語言縫有命名＋型別雙斷層。",
+ "steps": [
+  {
+   "file": "docs/concepts/configuration.md",
+   "line": 20,
+   "title": "設計憲法：Option 語義是欄位特定（例外錨 docs）",
+   "description": "\"In a stored Rust config, `Option<T>` contains either `Some(value)` or `None`. The stored value does...\"——stored value **不記錄「caller 是否省略輸入」**；None 可能是停用功能、無界 lookback、回退環境或內部 default。整個 config 系統的設計憲法：**型別簽名即文檔**——`u64` 永遠有值、`Option<u64>` 消費端必須處理缺席；後面每一步都是這句話的實作（本條例外錨 docs，契約權威出處）。"
+  },
+  {
+   "file": "crates/live/src/node/config.rs",
+   "line": 392,
+   "title": "活教材：LiveExecEngineConfig 的欄位對照",
+   "description": "同一 struct 內並排：`reconciliation: bool` 帶 `#［builder(default = true)］`（:422-423）、`inflight_check_interval_ms: u32` 帶 `default = 2_000`（:443-444）是「**永遠有值的已解析設定**」；`open_check_interval_secs: Option<f64>`（:452）、`position_check_interval_secs: Option<f64>`（:472）是「**None = 停用週期檢查**」的開關語義——欄位語義差異在型別上一目了然（［Reconciliation］[Reconciliation：live 啟動對帳與差異處理#1] 的設定面）。",
+   "pattern": "^[ \\t]*pub\\ struct\\ LiveExecEngineConfig\\ \\{[ \\t]*$"
+  },
+  {
+   "file": "crates/trading/src/strategy/config.rs",
+   "line": 34,
+   "title": "標準範本：StrategyConfig 的四層堆疊",
+   "description": "`#［derive(Clone, Debug, Deserialize, Serialize, bon::Builder)］`＋:35 `#［builder(finish_fn(name = build_inner, vis = \"\"))］`＋:36 `#［serde(deny_unknown_fields)］`＋:39 `#［pyclass(module = ..., subclass, from_py_object)］`。**Rust 真身同時是 serde 物件、bon builder 產品與 Python 可繼承的 pyclass**；`Option<StrategyId>` 等欄位無 builder default = bon 編譯期自動可選。"
+  },
+  {
+   "file": "crates/trading/src/strategy/config.rs",
+   "line": 117,
+   "title": "serde defaults：值從 const fn 來",
+   "description": "具名 const fn 家族（:117/:121/:125）供 `#［serde(default = \"default_market_exit_interval_ms\")］`（:85）引用；布林用 `nautilus_core::serialization` 的 `default_true`/`default_false`（定義在 crates/core/src/serialization.rs:439/:447，**全 workspace 共用**）。**serde default 不是魔術字串而是可追蹤的 const fn**——docs「Defaults are type-specific」的機制層。注意：StrategyConfig 無 container 級 `#［serde(default)］`——JSON 反串列化時無 default 的欄位必須顯式出現（strictness 依構造路徑獨立）。"
+  },
+  {
+   "file": "crates/trading/src/strategy/config.rs",
+   "line": 129,
+   "title": "validated build：bon 的 IsComplete 狀態",
+   "description": "bon 的 `finish_fn` 改名 `build_inner` 且私有化，手工 `build()`（:136）包一層 `config.validate()?`——**只在 builder 型別狀態 `IsComplete`（必填欄位齊全）時才存在**。「validated build」慣例：編譯期 bon 保證必填、執行期 `validate()` 用 `ConfigErrorCollector`（:151）收集所有欄位違規；`RiskEngineConfig` 同款。**繞過 builder 的 struct literal 無此保證**（strategy/core.rs:270 註解明言）。"
+  },
+  {
+   "file": "crates/trading/src/python/strategy.rs",
+   "line": 129,
+   "title": "Python subclassing 協議：**_kwargs 吸收自訂欄位",
+   "description": "`#［pyo3(signature = (...))］`（:105-123）**末尾的 `**_kwargs`（:122）吸收 Python subclass 傳入的額外關鍵字**——`DataActorConfig`/`StrategyConfig`/`ExecutionAlgorithmConfig` 三個「可擴充」config 的共同協議（docs 明言僅此三名單）；建完仍跑 `validate()`（:166）。subclass 自訂欄位存在 Python instance `__dict__`、Rust 側只看宣告欄位；搭配 `from_py_object`，`PyStrategy::py_new` 能 `extract::<StrategyConfig>()`（:1538）把 subclass 實例拆回 Rust struct。**固定參數的 config（如 bybit）沒有 `**_kwargs`，多傳即 TypeError**。",
+   "pattern": "^[ \\t]*fn\\ py_new\\([ \\t]*$"
+  },
+  {
+   "file": "crates/adapters/bybit/src/config.rs",
+   "line": 89,
+   "title": "adapter 標配：impl_pyo3_config_getters! 巨集",
+   "description": "`nautilus_core::impl_pyo3_config_getters!(BybitDataClientConfig {`——巨集展開成 `#［pymethods］`＋每欄位一個 `#［getter］`（清單到 :103）；**~20 個 adapter/config 檔共用此巨集**，逐一列舉要暴露的欄位與型別——「哪些欄位出門」的單一聲明點。注意清單刻意**排除** `instrument_poll_interval_secs`（改名 getter 手寫，縫點 S2）。"
+  },
+  {
+   "file": "crates/core/src/python/mod.rs",
+   "line": 36,
+   "title": "巨集真身：一個巨集照顧 Copy 與 owned",
+   "description": "`macro_rules! impl_pyo3_config_getters`（:36-53）：對每個 `$field` 生成 `#［getter］ fn $field(&self) -> $field_type { self.$field.clone() }`，`#［allow(clippy::clone_on_copy)］` 讓 `u64` 也 clone。**追 getter 行為到此為止**；:38 `#［pyo3_stub_gen::derive::gen_stub_pymethods］` 同時餵 stub 生成器——保證 .pyi 與真身同步（［PyO3 建置鏈］[PyO3 建置鏈：Rust 如何長出 Python API#1] 的下游）。"
+  },
+  {
+   "file": "crates/adapters/bybit/src/config.rs",
+   "line": 105,
+   "title": "陷阱實例：Default 與 builder().build() 分歧",
+   "description": "`impl Default for BybitDataClientConfig` 在 `builder().build()` 之上**額外覆寫** `update_instruments_interval_mins: Some(60)` 與 `instrument_poll_interval_secs: Some(60)`（:108-109）——builder 路徑這兩欄是 `None`。**`BybitDataClientConfig::builder().build()` 會停用 instrument polling；`::default()` 是每 60 秒**——兩條構造路徑不可互換的鐵證（`LiveExecEngineConfig::default()` 同款覆寫，:511-518）；對照 `StrategyConfig::default()` 委派 builder（無分歧）——三種實例並存。",
+   "pattern": "^[ \\t]*impl\\ Default\\ for\\ BybitDataClientConfig\\ \\{[ \\t]*$"
+  },
+  {
+   "file": "crates/system/src/config.rs",
+   "line": 34,
+   "title": "組裝層介面：NautilusKernelConfig 是 trait",
+   "description": "`pub trait NautilusKernelConfig: Debug`——16 個方法回傳各子 config（`cache()`/`msgbus()`/`data_engine()`/`exec_engine()`…全回 `Option<子Config>`）。**v2 的 kernel config 是 trait 不是 struct**：kernel 持 `Box<dyn NautilusKernelConfig>`（kernel.rs:92），三個實作者——`KernelConfig`（:81，bon::Builder 基礎實作）、`LiveNodeConfig`、`BacktestEngineConfig`。**config 組合走 trait 多型而非 struct 嵌入**——用 v1 記憶找「kernel config struct」會落空。",
+   "pattern": "^[ \\t]*pub\\ trait\\ NautilusKernelConfig:\\ Debug\\ \\{[ \\t]*$"
+  },
+  {
+   "file": "crates/live/src/node/config.rs",
+   "line": 745,
+   "title": "巢狀組裝真身：LiveNodeConfig",
+   "description": "T 欄位直接嵌子 config（`data_engine: LiveDataEngineConfig`、`risk_engine: LiveRiskEngineConfig`、`exec_engine: LiveExecEngineConfig`，:807-815），Option 欄位選配（`cache`/`msgbus`/`portfolio`/`emulator`/`streaming`/`queue_monitor`/**`event_store: Option<EventStoreConfig>`** :803——［Event-store replay］[Event#1] 的掛載點），client 以 `HashMap<String, LiveDataClientConfig>` 註冊（:818-821）。子 config 是分層 crate 的真身型別；`LiveRiskEngineConfig`→`RiskEngineConfig` 走 `From` 轉換（:217-247，**全部 `.expect()` 依賴 validate_runtime_support 先跑**——誤用即 panic）。",
+   "pattern": "^[ \\t]*pub\\ struct\\ LiveNodeConfig\\ \\{[ \\t]*$"
+  },
+  {
+   "file": "python/nautilus_trader/config/__init__.py",
+   "line": 22,
+   "title": "Python 端：純 re-export 聚合＋三組縫點",
+   "description": ":22-52 全是 `from nautilus_trader.<domain> import <Config>` 的 re-export（`__all__` 列 31 個名字）——**python `config/` 無對應 crate，只是導航便利層**；真身在 crates/ 各域。三組縫點：**S1** RiskEngineConfig **命名＋型別雙斷層**——pyi:53 `max_order_submit_rate: str` ↔ config.rs:51 `max_order_submit: RateLimit`，round-trip 必經 `parse_rate_limit`/`format_rate_limit` 兩個手工轉換（python/config.rs:116/:146）；**S2** bybit 欄位改名＋`.or()` fallback——pyi:84 `instrument_status_poll_secs` ↔ config.rs:82 `instrument_poll_interval_secs`，Python 傳 `None` 永遠解析成 default 的 `Some(60)`、**只有 Rust builder 能真正停用**；**S3** pyi:119 `LiveExecEngineConfig` 的 `__new__` 簽名**所有參數都是 `X | None = None`**——Python 側「省略」一律走 `None`，由 wrapper 決定映射到 default 或保留 absent。\n\n系列導航：RateLimit 的消費端 → ［Risk engine］[Risk engine：下單前檢查全鏈與交易狀態#1]；kernel 組裝 → ［LiveNode 生命週期］[LiveNode 生命週期：從 Python 合約到 Rust 事件迴圈#1]；stub 生成 → ［PyO3 建置鏈］[PyO3 建置鏈：Rust 如何長出 Python API#1]。"
+  }
+ ]
+}

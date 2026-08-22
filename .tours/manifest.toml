@@ -1,0 +1,152 @@
+version = 1
+audience = "newcomer"
+
+[tour."actor-model.tour"]
+generator = "manual"
+sources = []
+anchored_commit = "61590e4867c0278abd08a1046525f32f5b6f5ec0"
+
+[tour."adapter-integration.tour"]
+generator = "manual"
+sources = []
+anchored_commit = "61590e4867c0278abd08a1046525f32f5b6f5ec0"
+
+[tour."backtest-engine.tour"]
+generator = "manual"
+sources = []
+anchored_commit = "61590e4867c0278abd08a1046525f32f5b6f5ec0"
+
+[tour."bar-aggregation.tour"]
+generator = "manual"
+sources = []
+anchored_commit = "61590e4867c0278abd08a1046525f32f5b6f5ec0"
+
+[tour."cache-persistence.tour"]
+generator = "manual"
+sources = []
+anchored_commit = "61590e4867c0278abd08a1046525f32f5b6f5ec0"
+
+[tour."clock-time.tour"]
+generator = "manual"
+sources = []
+anchored_commit = "61590e4867c0278abd08a1046525f32f5b6f5ec0"
+
+[tour."configuration.tour"]
+generator = "manual"
+sources = []
+anchored_commit = "61590e4867c0278abd08a1046525f32f5b6f5ec0"
+
+[tour."custom-data.tour"]
+generator = "manual"
+sources = []
+anchored_commit = "61590e4867c0278abd08a1046525f32f5b6f5ec0"
+
+[tour."data-flow.tour"]
+generator = "manual"
+sources = []
+anchored_commit = "61590e4867c0278abd08a1046525f32f5b6f5ec0"
+
+[tour."dst.tour"]
+generator = "manual"
+sources = []
+anchored_commit = "61590e4867c0278abd08a1046525f32f5b6f5ec0"
+
+[tour."event-store-replay.tour"]
+generator = "manual"
+sources = []
+anchored_commit = "61590e4867c0278abd08a1046525f32f5b6f5ec0"
+
+[tour."events-causal-chain.tour"]
+generator = "manual"
+sources = []
+anchored_commit = "61590e4867c0278abd08a1046525f32f5b6f5ec0"
+
+[tour."instruments-synthetics.tour"]
+generator = "manual"
+sources = []
+anchored_commit = "61590e4867c0278abd08a1046525f32f5b6f5ec0"
+
+[tour."livenode-lifecycle.tour"]
+generator = "manual"
+sources = []
+anchored_commit = "61590e4867c0278abd08a1046525f32f5b6f5ec0"
+
+[tour."logging.tour"]
+generator = "manual"
+sources = []
+anchored_commit = "61590e4867c0278abd08a1046525f32f5b6f5ec0"
+
+[tour."msgbus-routing.tour"]
+generator = "manual"
+sources = []
+anchored_commit = "61590e4867c0278abd08a1046525f32f5b6f5ec0"
+
+[tour."networking.tour"]
+generator = "manual"
+sources = []
+anchored_commit = "61590e4867c0278abd08a1046525f32f5b6f5ec0"
+
+[tour."options-greeks.tour"]
+generator = "manual"
+sources = []
+anchored_commit = "61590e4867c0278abd08a1046525f32f5b6f5ec0"
+
+[tour."order-book.tour"]
+generator = "manual"
+sources = []
+anchored_commit = "61590e4867c0278abd08a1046525f32f5b6f5ec0"
+
+[tour."order-emulator.tour"]
+generator = "manual"
+sources = []
+anchored_commit = "61590e4867c0278abd08a1046525f32f5b6f5ec0"
+
+[tour."order-flow.tour"]
+generator = "manual"
+sources = []
+anchored_commit = "61590e4867c0278abd08a1046525f32f5b6f5ec0"
+
+[tour."portfolio-accounting.tour"]
+generator = "manual"
+sources = []
+anchored_commit = "61590e4867c0278abd08a1046525f32f5b6f5ec0"
+
+[tour."pure-rust-path.tour"]
+generator = "manual"
+sources = []
+anchored_commit = "61590e4867c0278abd08a1046525f32f5b6f5ec0"
+
+[tour."pyo3-build-chain.tour"]
+generator = "manual"
+sources = []
+anchored_commit = "61590e4867c0278abd08a1046525f32f5b6f5ec0"
+
+[tour."reconciliation.tour"]
+generator = "manual"
+sources = []
+anchored_commit = "61590e4867c0278abd08a1046525f32f5b6f5ec0"
+
+[tour."reports-tearsheet.tour"]
+generator = "manual"
+sources = []
+anchored_commit = "61590e4867c0278abd08a1046525f32f5b6f5ec0"
+
+[tour."risk-engine.tour"]
+generator = "manual"
+sources = []
+anchored_commit = "61590e4867c0278abd08a1046525f32f5b6f5ec0"
+
+[tour."serialization.tour"]
+generator = "manual"
+sources = []
+anchored_commit = "61590e4867c0278abd08a1046525f32f5b6f5ec0"
+
+[tour."strategy-lifecycle.tour"]
+generator = "manual"
+sources = []
+anchored_commit = "61590e4867c0278abd08a1046525f32f5b6f5ec0"
+
+[tour."value-types.tour"]
+generator = "manual"
+sources = []
+anchored_commit = "61590e4867c0278abd08a1046525f32f5b6f5ec0"

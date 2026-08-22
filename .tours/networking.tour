@@ -1,0 +1,87 @@
+{
+ "title": "20 - Networking：HTTP/WS/TCP 共用 client 層",
+ "description": "NT v2 cold-start 導覽第 20 條：所有對外連線的共用底座（單一 `nautilus-network` crate）。三種 client（HTTP=reqwest、WS=tungstenite/sockudo 雙 backend、raw TCP=suffix framing）＋三個**獨立於傳輸的可組合 policy 積木**：GCRA 限流（等待式）、RetryManager（stateless——HTTP client 本身不自動重試）、ExponentialBackoff（連線活過 10 秒才重置重試週期）。關鍵語義：**WS send 成功≠送達**（入隊即返回、reconnect 後 FIFO replay；epoch 綁定變體失敗不 replay——下單路徑嚴禁盲目重試）。v1 的 Python HttpClient/WebSocketClient 在 v2 全滅——Python 面只剩 `TransportBackend` 一個 enum stub。",
+ "steps": [
+  {
+   "file": "crates/network/src/lib.rs",
+   "line": 91,
+   "title": "crate 地圖：模組清單",
+   "description": ":89-107 模組宣告：`backoff`/`dst`/`http`/`mode`/`net`/`retry`/`socket`/`transport`/`websocket`＋私有的 `tls`/`sink`；:113 `RECONNECTED` sentinel 常數（bybit handler 用它匹配後觸發 resubscribe）。**一眼看清 network crate 的全部分層**——`net.rs` 是 turmoil 確定性網路模擬的測試 seam、`sink.rs` 是 WS/TCP 共用的狀態回報。"
+  },
+  {
+   "file": "crates/network/src/http/client.rs",
+   "line": 52,
+   "title": "HttpClient：雙層設計",
+   "description": "兩個欄位：`client: InnerHttpClient`（底層 reqwest 連線池，:390——response header 白名單、100 MiB body 上限）與 `rate_limiters: Arc<［Arc<RateLimiter>］>`。**外層管 quota policy、內層管連線與回應 policy**；`new_with_rate_limiters`（:120）讓多個 client 共用 Arc limiter 形成 process-wide 預算。",
+   "pattern": "^[ \\t]*pub\\ struct\\ HttpClient\\ \\{[ \\t]*$"
+  },
+  {
+   "file": "crates/network/src/http/client.rs",
+   "line": 292,
+   "title": "await_rate_limits：等待式限流",
+   "description": ":293-295 loop——每個請求先對**所有**適用 limiter 逐一 `await_keys_ready(keys)` 才放行到 inner client（入口 `request()` :199）。**限流是等待式（await until ready），不是拒絕式**；一個請求可帶多個 key（endpoint ＋ order scope）同時消耗多個預算——docs「A request waits for every applicable quota」的實體。"
+  },
+  {
+   "file": "crates/network/src/ratelimiter/mod.rs",
+   "line": 142,
+   "title": "RateLimiter：GCRA 真身（與 Throttler 勿混）",
+   "description": "`default_gcra: Option<Gcra>`＋`state: DashMapStateStore<K>`＋`gcra: DashMap<K, Gcra>`——**GCRA 演算法＋DashMap keyed state**（governor 啟發、因不支援 per-key quota 而自研）；:262 `await_keys_ready` 有 0/1/2 key fast path。**兩套限流勿混淆**：network RateLimiter 是 client 出站主動節流（等待式）；common Throttler（［Risk engine］[Risk engine：下單前檢查全鏈與交易狀態#1] 第 9 步）是 msgbus 內部閘門（drop 式）。",
+   "pattern": "^[ \\t]*pub\\ struct\\ RateLimiter<K,\\ C>[ \\t]*$"
+  },
+  {
+   "file": "crates/network/src/retry.rs",
+   "line": 126,
+   "title": "RetryManager：stateless 重試積木",
+   "description": "欄位只有 `config: RetryConfig`（:28 起：max_retries、initial/max delay、backoff_factor、jitter、operation_timeout、immediate_first、max_elapsed）——**stateless、每次執行獨立 backoff 狀態**。**HTTP client 本身不自動重試**（docs 明言）——重試是獨立積木、由 adapter 決定哪些 venue 錯誤可安全重試（bybit 在 venue 層組裝，最終步）。",
+   "pattern": "^[ \\t]*pub\\ struct\\ RetryManager<E>\\ \\{[ \\t]*$"
+  },
+  {
+   "file": "crates/network/src/backoff.rs",
+   "line": 59,
+   "title": "ExponentialBackoff：共用退避",
+   "description": "參數 `(delay_initial, delay_max, factor, jitter_ms, immediate_first)`，factor 限制在 ［1.0, 100.0］；:97 `next_duration` 在 cap 附近把 jitter base 壓到 `delay_max - jitter` 保持散布。**WS reconnect、socket 初連/重連、RetryManager 共用同一套退避**；:30 `RECONNECT_STABILITY_THRESHOLD = 10s`——**連線活過 10 秒才重置重試週期**（全域不變量）。",
+   "pattern": "^[ \\t]*pub\\ fn\\ new\\([ \\t]*$"
+  },
+  {
+   "file": "crates/network/src/websocket/client.rs",
+   "line": 1991,
+   "title": "WebSocketClient：controller/epoch/writer 三件套",
+   "description": "欄位：`controller_task`（擁有 reconnect/shutdown 轉移）、`connection_mode: Arc<AtomicU8>`、`connection_epoch: Arc<AtomicU64>`（**讓 adapter 把工作綁定在產生它的 transport 上**——ownership 變了就 fail）、`writer_tx`（單一 writer 序列化所有 sink 存取）、`auth_tracker`、`state_sink`；:2011 可 clone 的 `WebSocketReconnectHandle`（:2042 `request_reconnect`）。真正的任務清單本體在 :217 `WebSocketClientInner`（read/write/heartbeat/backoff/auth 五任務）。",
+   "pattern": "^[ \\t]*pub\\ struct\\ WebSocketClient\\ \\{[ \\t]*$"
+  },
+  {
+   "file": "crates/network/src/websocket/config.rs",
+   "line": 68,
+   "title": "TransportBackend：runtime 選擇的雙後端",
+   "description": "`Tungstenite` / `Sockudo` 兩 variant（**runtime 選擇而非編譯期互斥**）；:106 `WebSocketConfig` 用 bon::Builder，url/headers/heartbeat/reconnect_* 全是 Option policy 欄位。**sockudo-ws 是預設 feature**（bench 顯示 round-trip p99 快 73-82%）——且這個 enum 是 network crate **唯一暴露給 Python 的東西**（最終步縫點）。",
+   "pattern": "^[ \\t]*pub\\ enum\\ TransportBackend\\ \\{[ \\t]*$"
+  },
+  {
+   "file": "crates/network/src/websocket/client.rs",
+   "line": 2991,
+   "title": "send_text：成功 ≠ 送達（下單路徑關鍵語義）",
+   "description": "三步：:2992 `check_not_terminal` → :2994 `await_rate_limit_or_closed` → :2995 `wait_for_active` → :3000 `writer_tx.send(WriterCommand::Send(msg))`——**入隊即返回**；writer 保證 FIFO、reconnect 後 replay application frames（in-memory，非 durable 非 exactly-once）。:3020 `send_text_on_connection` 是 **epoch 綁定版**——ownership 變了就 fail、timeout 後 delivery 未定**不可盲目重試**（［訂單流］[訂單流：一張訂單的旅程（submit → risk → execution → fill 回報）#1] 第 6 步 bybit submit 的底層語義）。",
+   "pattern": "^[ \\t]*pub\\ async\\ fn\\ send_text\\(\\&self,\\ data:\\ String,\\ keys:\\ Option<\\&\\[Ustr\\]>\\)\\ \\->\\ Result<\\(\\),\\ SendError>\\ \\{[ \\t]*$"
+  },
+  {
+   "file": "crates/network/src/socket/client.rs",
+   "line": 938,
+   "title": "SocketClient：raw TCP 的第三種 client",
+   "description": "controller_task＋writer_tx 結構與 WS client **同構**；:951 `SocketReconnectHandle`。config 在 socket/config.rs:41——`suffix: Vec<u8>` **雙向 framing**（reader 保留 partial frame 跨 reads、剝 suffix 才回呼）、`heartbeat: Option<(u64, Vec<u8>)>`、`certs_dir`；未終結 frame 超過 **10 MiB 觸發重連**防爆記憶體；reconnect 前可先發 adapter 提供的 protocol replay（logon 序列）再 drain buffer。",
+   "pattern": "^[ \\t]*pub\\ struct\\ SocketClient\\ \\{[ \\t]*$"
+  },
+  {
+   "file": "crates/network/src/tls.rs",
+   "line": 87,
+   "title": "TLS/mTLS：證書目錄組 identity",
+   "description": "`create_tls_config_from_certs_dir`——webpki_roots 為底、目錄加信任根、找到 private key 時用 **trial validation** 配對 client cert 組成 mTLS identity（:128-152）。TLS 策略集中處：WS 的 wss:// 走 `tcp_tls`（:33）→ cryptography crate 的 `create_tls_config`（webpki_roots＋no client auth）；socket client 可經 certs_dir 升級成 mutual TLS。SOCKS proxy 未實作——識別出的 SOCKS URL 記 warning 後直連。"
+  },
+  {
+   "file": "crates/adapters/bybit/src/http/client.rs",
+   "line": 158,
+   "title": "adapter 組裝範本＆縫點：Python 面只剩一個 enum",
+   "description": "`BybitRawHttpClient`——`client: HttpClient`（network 來的）＋`retry_manager: RetryManager<BybitHttpError>`＋cancellation token；:244 建構時帶 venue quota 表（`Self::rate_limiter_quotas()`）、:239 `RetryManager::new(retry_config)`。**venue client ＝ network HttpClient ＋ venue quota 表 ＋ RetryManager ＋ 簽名邏輯**；:1539 `BybitHttpClient` 再包一層 instrument cache 產出 domain types。WS 側對應 websocket/client.rs:373 的 `WebSocketConfig`（venue 專屬 JSON ping 而非 RFC 6455、reconnect 500ms→5s factor 1.5）。**縫點**：python/nautilus_trader/network/__init__.pyi:11 整個 network 模組的 Python 面**只剩 `class TransportBackend(enum.Enum)` 一個符號**（全文 14 行）↔ crates/network/src/websocket/config.rs:68；使用者從 bybit config 的 `transport_backend` 欄位（crates/adapters/bybit/src/config.rs:85，經 `impl_pyo3_config_getters!` 巨集）間接選擇——**v1 的 Python HttpClient 與 v2 根本斷裂**。\n\n系列導航：quota 之上的命令閘門 → ［Risk engine］[Risk engine：下單前檢查全鏈與交易狀態#1]；adapter 全貌 → ［Adapter 整合］[Adapter 整合：venue client trait、factory 生產線與 LiveNode 接線#1]；send 語義的下單應用 → ［訂單流］[訂單流：一張訂單的旅程（submit → risk → execution → fill 回報）#1]。",
+   "pattern": "^[ \\t]*pub\\ struct\\ BybitRawHttpClient\\ \\{[ \\t]*$"
+  }
+ ]
+}

@@ -1,0 +1,82 @@
+{
+ "title": "21 - Serialization：Arrow 列存與 Cap'n Proto/SBE 線格式",
+ "description": "NT v2 cold-start 導覽第 21 條：同一份資料的兩種命運——**落盤 vs 上線**。三格式分工明確：**Arrow** 是持久化軸（列存/Parquet/catalog；raw fixed-point 存 LE bytes、precision 走 per-batch metadata——「讀的人必須帶對 precision」，沒有 per-row 自描述）；**capnp 與 SBE** 是 msgbus external egress 的線格式軸（capnp 覆蓋 market data 九種、SBE 是**手寫零拷貝 codec** 服務低延遲熱路徑）。`SerializationEncoding` enum（Json/MsgPack/Capnp/Sbe）是唯一選格式開關，且 **encoding 隨訊息旅行**——Redis stream 每筆 XADD 帶 encoding 欄位，消費端用 producer 的選擇 decode。",
+ "steps": [
+  {
+   "file": "crates/serialization/src/lib.rs",
+   "line": 150,
+   "title": "crate 地圖：三模組＋生成碼接線",
+   "description": ":100 `pub mod arrow`、:106 `pub mod capnp`、:109 `pub mod sbe`（後兩者 feature-gated）；此處起 10 個 `include_capnp_module!` 把 build.rs 編出的 capnp 生成碼掛成 crate-root 模組（schemas 在 `schemas/capnp/` 的 11 個 .capnp，經 capnpc 編到 OUT_DIR；checked-in 的 `generated/capnp/` 只在 docsrs build 用）。**一行看懂角色分工與生成碼接線方式**。"
+  },
+  {
+   "file": "crates/serialization/src/arrow/mod.rs",
+   "line": 292,
+   "title": "EncodeToRecordBatch：Arrow 的核心 trait 契約",
+   "description": "`metadata: &HashMap<String, String>` + `data: &［Self］` → `RecordBatch`；對應的 `DecodeFromRecordBatch::decode_batch` 在 :326。**所有 market data 型別的 Arrow 編解碼都實作這組 trait**（`ArrowSchemaProvider`/`Encode`/`Decode`）——persistence 層與 wrangler 的共同介面；v1 的 Cython ArrowSerializer 類在 v2 變成 trait 系統＋free functions。",
+   "pattern": "^[ \\t]*fn\\ encode_batch\\([ \\t]*$"
+  },
+  {
+   "file": "crates/serialization/src/arrow/quote.rs",
+   "line": 32,
+   "title": "QuoteTick schema：raw bytes 不存 float",
+   "description": "schema 六欄：bid/ask price 與 size 四欄全是 `DataType::FixedSizeBinary(PRECISION_BYTES)`，加 `ts_event`/`ts_init` 兩個 UInt64；metadata 經 `Schema::new_with_metadata` 掛上。**價格/量不存 float 而存 fixed-point raw bytes**——exact arithmetic 鐵律（［Value types］[Value types：Price/Quantity/Money 的 fixed#1]）在儲存層的落地點；precision 不在欄位型別而在 batch metadata。",
+   "pattern": "^[ \\t]*impl\\ ArrowSchemaProvider\\ for\\ QuoteTick\\ \\{[ \\t]*$"
+  },
+  {
+   "file": "crates/serialization/src/arrow/quote.rs",
+   "line": 108,
+   "title": "encode_batch：raw LE bytes＋metadata 三鍵",
+   "description": "逐列把 `Price.raw`/`Quantity.raw` 以 little-endian bytes 塞進 `FixedSizeBinaryBuilder`；`metadata()`（:136）回填 `instrument_id`/`price_precision`/`size_precision` 三鍵，decode 側 `parse_metadata`（:66）必須讀到才能重建。**「讀的人必須帶對 precision」**——wrangler 建構時就要傳，讀錯 precision 值就錯，沒有 per-row 自描述。`PRECISION_BYTES` 是 cfg 切換（high-precision 16 bytes/i128、標準 8 bytes/i64），decode 側 `validate_precision_bytes` 擋 mode 不符。"
+  },
+  {
+   "file": "crates/model/src/types/fixed.rs",
+   "line": 552,
+   "title": "correct_raw_i128：legacy catalog 的誤差修復",
+   "description": "把 raw 四捨五入到該 precision 的最近合法 scale 倍數（half away from zero、溢位改向零）——**修 legacy catalog 用 `int(value * FIXED_SCALAR)` 產生的浮點誤差**。decode 路徑（arrow/mod.rs:148 `get_corrected_raw_price`）對每個讀出的 raw 自動跑修正，sentinel（`PRICE_UNDEF`/`PRICE_ERROR`）原樣放行；姊妹函式 `check_fixed_raw_i128`（:442）是「餘數必為零」的嚴格驗證版。",
+   "pattern": "^[ \\t]*pub\\ fn\\ correct_raw_i128\\(raw:\\ i128,\\ precision:\\ u8\\)\\ \\->\\ i128\\ \\{[ \\t]*$"
+  },
+  {
+   "file": "crates/persistence/src/backend/catalog.rs",
+   "line": 1213,
+   "title": "catalog 完全站在 Arrow trait 之上",
+   "description": "`let record_batch = T::encode_batch(&metadata, chunk)?;`——寫入路徑：資料按 `batch_size` 分 chunk、每 chunk 取 `chunk_metadata` 後呼叫 `encode_batch`，產出 RecordBatch 再落 Parquet。**catalog 本身不定義格式**——schema 與 metadata 契約都在 L1 的 serialization crate（［Cache 與 persistence］[Cache 與 persistence：狀態的中心與落地#1] 第 11 步的上游）。"
+  },
+  {
+   "file": "crates/persistence/src/python/wranglers/quote.rs",
+   "line": 85,
+   "title": "wrangler：Python 端消費 Arrow 的入口",
+   "description": "`QuoteTick::decode_batch(&self.metadata, record_batch)`——wrangler 收 Python `bytes`，用 Arrow IPC `StreamReader` 逐 batch 讀出，再以**建構時**的 metadata 呼叫 decode 還原 `Vec<QuoteTick>`。**metadata（precision）由建構參數提供而非從 bytes 推導**——encode/decode 對稱契約的消費端證據；typed 轉換已進 Rust（v1 的純 Python wranglers 位置）。"
+  },
+  {
+   "file": "crates/common/src/enums.rs",
+   "line": 445,
+   "title": "SerializationEncoding：唯一選格式開關",
+   "description": "四 variant：`Json = 0`（default）、`MsgPack = 1`、`Capnp = 2`、`Sbe = 3`（serde rename＋PyO3 derive）。**msgbus 選線格式的唯一開關**——config 的 `encoding`/`encoding_market_data`/`encoding_builtin` 三層最終都收斂到這個 enum；docs 明言 default `encoding` 必須 JSON/MsgPack（要撐 custom payloads），`encoding_market_data` 才可用 sbe/capnp。",
+   "pattern": "^[ \\t]*pub\\ enum\\ SerializationEncoding\\ \\{[ \\t]*$"
+  },
+  {
+   "file": "crates/common/src/msgbus/external/mod.rs",
+   "line": 82,
+   "title": "forward_external_message：線格式中樞",
+   "description": "egress 全流程：檢查 `HAS_EXTERNAL_EGRESS` → `encoding_for(payload_type)` 選 encoding → `codec::serialize_payload` 出 bytes → 包成 `BusMessage::new(topic, payload_type, payload, encoding)` 交給 `external_egress.publish`。**domain 型別經 `serde::Serialize + Any` 進來**，由 `BusPayloadType`＋encoding 決定走哪條 codec；`Dropped`（不支援）與 `Failed`（編碼出錯）是兩種不同失敗語義——codec 對不支援型別回 `Dropped`（debug log）而非 panic（［MessageBus］[MessageBus 路由：typed router、endpoint 與 topic 命名真相源#1] 第 7 步 egress 的內部）。"
+  },
+  {
+   "file": "crates/common/src/msgbus/external/codec/capnp.rs",
+   "line": 147,
+   "title": "capnp：手寫轉換層，限 market data",
+   "description": "`BusPayloadType::QuoteTick => serialize_payload_as!`——巨集 downcast 到具體型別、`init_root` 生成 builder、`to_capnp(builder)`、`write_message` 出 bytes；**只列 market data 九種，其餘 variant 落到 `_ => Err(Dropped)`**。手寫轉換層在 serialization/src/capnp/conversions.rs:1506（`impl ToCapnp for QuoteTick`）；schema 真身在 schemas/capnp/——**`Price { raw: Int128, precision: UInt8 }`：與 Arrow 不同，precision 是 per-message 隨行的**。"
+  },
+  {
+   "file": "crates/serialization/src/sbe/market.rs",
+   "line": 139,
+   "title": "SBE：手寫零拷貝 codec",
+   "description": "`trait MarketSbeMessage`——`TEMPLATE_ID`/`BLOCK_LENGTH` 常數＋`encode_body`/`decode_body`；`impl for QuoteTick` 在 ticks.rs:39（template id `QUOTE_TICK = 30_005`）；上層 `ToSbe`/`FromSbe`/`FromSbeReuse`（:85/:108/:123）提供零拷貝 `SbeCursor` 與 buffer 重用。**v2 的 SBE 不是 schema 生成而是手寫**（mod doc 明言 \"Hand-written Nautilus market-data SBE codecs\"）——服務低延遲 egress 熱路徑；`FromSbeReuse` 讓 `OrderBookDeltas` 這類帶 Vec 的型別重用 allocation。"
+  },
+  {
+   "file": "crates/infrastructure/src/redis/msgbus.rs",
+   "line": 580,
+   "title": "終點：XADD——encoding 隨訊息旅行＆縫點",
+   "description": "背景 publish task 把 buffer 的 `BusMessage` 打包成 `topic`/`type`/`payload`/`encoding` **四欄 XADD** 進 Redis stream（可選 `xadd_maxlen` autotrim、per-topic key）。**encoding 是 stream 欄位之一**——消費端依訊息自帶的 encoding decode（producer 的選擇隨 payload 旅行），ingress 側「用 producer encoding 而非本地 config」的原因——跨節點版本混合時的關鍵設計。**縫點**：python/nautilus_trader/serialization/__init__.pyi:53 `quotes_to_arrow_record_batch_bytes(data) -> bytes` ↔ crates/serialization/src/python/arrow.rs:225 的 pyfunction（內部轉呼 arrow/mod.rs:691 的 free function，metadata 自動從首元素取）；persistence .pyi:345 `QuoteTickDataWrangler.process_record_batch_bytes` ↔ 第 7 步真身。\n\n系列導航：fixed-point 真身 → ［Value types］[Value types：Price/Quantity/Money 的 fixed#1]；catalog 消費 → ［Cache 與 persistence］[Cache 與 persistence：狀態的中心與落地#1]；egress 的家 → ［MessageBus 路由］[MessageBus 路由：typed router、endpoint 與 topic 命名真相源#1]。"
+  }
+ ]
+}

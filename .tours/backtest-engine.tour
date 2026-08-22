@@ -1,0 +1,87 @@
+{
+ "title": "02 - Backtest 回測鏈：同一顆 kernel 的歷史資料驅動",
+ "description": "NT v2 cold-start 導覽第 2 條：回測的縱切（與 [LiveNode 生命週期][LiveNode 生命週期：從 Python 合約到 Rust 事件迴圈#1] 對照讀）。v2 的 Python 端 `BacktestEngine`/`BacktestNode` 只是 pyo3_stub_gen 生成的合約，真身在 `crates/backtest`。核心發現：**backtest 不是另一套引擎**——與 live 共用同一顆 `NautilusKernel`，被換掉的只有三樣：時鐘（TestClock）、執行下游（SimulatedExchange）、驅動迴圈（同步資料迭代 vs async 事件迴圈）；撮合更直接重用 `crates/execution` 的 `OrderMatchingEngine`——backtest crate 對撮合演算法零實作。",
+ "steps": [
+  {
+   "file": "python/nautilus_trader/backtest/__init__.pyi",
+   "line": 368,
+   "title": "你在 Python 看到的：BacktestEngine 合約",
+   "description": "`class BacktestEngine:`——整個檔案是 `pyo3_stub_gen` 生成的型別 stub，方法體全是 `...`。往下掃 :400 `add_venue`（36 個 kwargs）、:439 `add_data`、:449 `add_strategy`、:458 `run(start, end, run_config_id, streaming)`、:468 `get_result`——這是 Python 使用者的全部介面。同檔 :148 還有高階的 `BacktestNode`（config 驅動的批次/串流回測）。**合約在此，真身在 Rust。**",
+   "pattern": "^[ \\t]*class\\ BacktestEngine:[ \\t]*$"
+  },
+  {
+   "file": "crates/backtest/src/python/engine.rs",
+   "line": 94,
+   "title": "縫點：PyBacktestEngine——kwargs 翻譯層",
+   "description": ":87-91 的 `#［pyclass(module = \"nautilus_trader.backtest\", name = \"BacktestEngine\", unsendable)］` 包出 `PyBacktestEngine(BacktestEngine)` 新型別；:92 `gen_stub_pyclass` 就是第一站 .pyi 的產生源。`py_add_venue`（:183）用 `#［pyo3(signature = ...)］` 把 36 個 Python kwargs 組裝成 builder 式 `SimulatedVenueConfig` 再呼真身——**.pyi 合約 ↔ PyO3 翻譯層 ↔ Rust 真身**三層結構（與 tour 1 的 LiveNode 縫同構）。",
+   "pattern": "^[ \\t]*pub\\ struct\\ PyBacktestEngine\\(BacktestEngine\\);[ \\t]*$"
+  },
+  {
+   "file": "crates/backtest/src/engine.rs",
+   "line": 95,
+   "title": "struct BacktestEngine：kernel 加回測周邊",
+   "description": "第一個欄位就是 `kernel: NautilusKernel`（:96），其餘是 `venues: IndexMap<Venue, Rc<RefCell<SimulatedExchange>>>`、`data_iterator` 等回測專屬狀態。:148 的 `new()` 只做三件事：強制 `drop_instruments_on_reset=false`、`NautilusKernel::new(...)`、（python feature 時）掛 controller——**backtest 是「共用 kernel + 模擬周邊」的組裝者，不是自製引擎**。",
+   "pattern": "^[ \\t]*pub\\ struct\\ BacktestEngine\\ \\{[ \\t]*$"
+  },
+  {
+   "file": "crates/backtest/src/engine.rs",
+   "line": 275,
+   "title": "add_venue()：把 adapter 換成 SimulatedExchange 的接線點",
+   "description": "建立 `SimulatedExchange`（:287）→ 包成 `BacktestExecutionClient`（:292）→ 註冊進 `kernel.exec_engine`（:306-309）。對照 live：live 註冊的是 broker exec client，backtest 註冊的是包著 SimulatedExchange 的本地 client——**下游 RiskEngine→ExecutionEngine 完全無感**，這就是 live/backtest 共用代碼的具體機制。",
+   "pattern": "^[ \\t]*pub\\ fn\\ add_venue\\(\\&mut\\ self,\\ config:\\ SimulatedVenueConfig\\)\\ \\->\\ anyhow::Result<\\(\\)>\\ \\{[ \\t]*$"
+  },
+  {
+   "file": "crates/backtest/src/exchange.rs",
+   "line": 40,
+   "title": "撮合重用鐵證：從 nautilus_execution 匯入",
+   "description": ":38-42 匯入 `matching_engine::{OrderMatchingEngine, ...}`、`matching_core::RestingOrder`、fee/fill/latency 三種 model handle——**backtest crate 對撮合演算法零實作**，只負責組態（:403-418 用 `OrderMatchingEngineConfig::builder()` 開關 bar/trade execution、queue_position）與生命週期。撮合真相在 execution crate（第七站）。"
+  },
+  {
+   "file": "crates/backtest/src/exchange.rs",
+   "line": 124,
+   "title": "SimulatedExchange：venue 模擬本體",
+   "description": "每檔 instrument 一個 matching engine（:141 `matching_engines`）；:137-139 掛 `fee_model`/`fill_model`/`latency_model` handle；:151-152 的 `message_queue` 與 `inflight_queue` 是 latency 模擬的 min-heap——命令先進 inflight 佇列、時間到才結算。SimulatedExchange 管帳戶與模型，把撮合**委派**給 execution crate。",
+   "pattern": "^[ \\t]*pub\\ struct\\ SimulatedExchange\\ \\{[ \\t]*$"
+  },
+  {
+   "file": "crates/execution/src/matching_engine/mod.rs",
+   "line": 86,
+   "title": "OrderMatchingEngine：跨環境共用的撮合真相",
+   "description": "doc 註解「An order matching engine for a single market」；:103 `core: OrderMatchingCore` 是實際撮合結構（`iterate()` 回 `Vec<MatchAction>`）。資料/訂單入口：`process_quote_tick`（:1516）、`process_bar`（:1586）、`process_order`（:2657）。**backtest 的擬真度全部落在這裡**——strategy 看到的 fill 行為與 live 的 order emulator 家族同源。",
+   "pattern": "^[ \\t]*pub\\ struct\\ OrderMatchingEngine\\ \\{[ \\t]*$"
+  },
+  {
+   "file": "crates/backtest/src/engine.rs",
+   "line": 858,
+   "title": "主迴圈三階段：exchange 先看、策略後看、結算收尾",
+   "description": "每筆資料（`run_impl` :814 起）三階段：① :858 `route_data_to_exchange(&d)`——resting orders 先看到新市價、簿先更新、觸發撮合；② :859 `data_engine.process_data(d)`——策略 callback；③ :862-863 `drain_command_queues()` + `settle_venues(ts_init)`。**「既有單先看、新單後結算」的順序語義是回測決定論的核心**（docs execution-flow 的契約）。"
+  },
+  {
+   "file": "crates/backtest/src/engine.rs",
+   "line": 1783,
+   "title": "settle_venues()：級聯訂單同一 timestamp 收斂",
+   "description": ":1795 反覆 drain → 只挑有待處理命令的 venues → `process(ts_now)` → :1819 `iterate_matching_engines(ts_now)`，直到無 pending。`on_order_filled` 裡下的 stop-loss 在**同一 tick** 內被 drain→match→再 drain 消化，不出現跨 timestamp 的假性延遲；只迭代碰過的 venue 也保護隨機 fill model 的可重現性。",
+   "pattern": "^[ \\t]*fn\\ settle_venues\\(\\&self,\\ ts_now:\\ UnixNanos\\)\\ \\{[ \\t]*$"
+  },
+  {
+   "file": "crates/backtest/src/engine.rs",
+   "line": 1897,
+   "title": "TestClock：時間 = 資料時間戳",
+   "description": "`expect(\"BacktestEngine requires TestClock\")`——kernel 的 `dyn Clock` 被 downcast；時間推進由主迴圈以資料 `ts_init` 呼叫 `advance_time_impl`（:1417），timer 事件由 `TimeEventAccumulator` 在同 timestamp 批次收斂。kernel 側分流點在 `crates/system/src/clock_factory.rs:62`（`Environment::Backtest => TestClock::new()`）。**回測的時鐘不是真時間——與 live 最根本的替換點。**"
+  },
+  {
+   "file": "crates/backtest/src/node.rs",
+   "line": 452,
+   "title": "BacktestNode：catalog 分塊餵食",
+   "description": "高階 API 的資料注入：`BacktestNode::run`（:147）依 `chunk_size` 分流 oneshot/streaming（:160-162）；streaming 從 `ParquetDataCatalog` query（:431-432）、以 timestamp 對齊分塊餵 `engine.add_data` → `run(streaming=true)` → `clear_data`（:477-479）。`take_aligned_chunk`（:497）保證同 timestamp 事件不被切開（timer flush 正確）——**大數據集回測不需全量進記憶體**。多串流合併在 `BacktestDataIterator`（data_iterator.rs:90，priority + BinaryHeap）。",
+   "pattern": "^[ \\t]*fn\\ stream_chunks<I:\\ Iterator<Item\\ =\\ anyhow::Result<Data>>>\\([ \\t]*$"
+  },
+  {
+   "file": "crates/live/src/node/mod.rs",
+   "line": 912,
+   "title": "對照收束：同一顆 kernel，兩種驅動",
+   "description": "回到 tour 1 的 `LiveNode::run`：:928-936 接管 AsyncRunner channels、:942 `kernel.start_async()`——live 由 async 事件迴圈與 network client 驅動；backtest 由歷史資料迭代與 TestClock 驅動。**共用**：NautilusKernel + 內部引擎群 + matching engine；**替換**：clock、clients、驅動迴圈。\n\n系列導航：資料如何進引擎 → ［資料流］[資料流：一個 Bar 的旅程（subscribe_bars → DataEngine → on_bar）#1]；撮合與訂單生命週期 → ［訂單流］[訂單流：一張訂單的旅程（submit → risk → execution → fill 回報）#1]；回測結果與績效 → ［Portfolio 與會計］[Portfolio 與會計：成交如何變成損益#1]。",
+   "pattern": "^[ \\t]*pub\\ async\\ fn\\ run\\(\\&mut\\ self\\)\\ \\->\\ anyhow::Result<\\(\\)>\\ \\{[ \\t]*$"
+  }
+ ]
+}

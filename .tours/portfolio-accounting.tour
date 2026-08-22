@@ -1,0 +1,89 @@
+{
+ "title": "08 - Portfolio 與會計：成交如何變成損益",
+ "description": "NT v2 cold-start 導覽第 8 條：一筆 `OrderFilled` 的會計縱切。資料流即排序：事件 → Position 狀態機 → PnL 公式 → 帳戶模型 → Portfolio 聚合器 → 查詢與統計。兩個重點：① fill 有**兩條更新路徑**——margin 帳戶走同步 endpoint（不等 topic 廣播）、cash 帳戶走 `events.order.*` topic，最後匯入同一個 `update_order`；② 精確度邊界——`Money`/`Price` 邊界是 fixed-point，但 Position 內部中間值是 `f64`（docs 明言 Position 不提供 exact-decimal 保證）。v2 帳戶是 `AccountType` enum ＋ `#[enum_dispatch]`（新增 `Wallet`），不是 v1 的 class 繼承。",
+ "steps": [
+  {
+   "file": "crates/execution/src/engine/mod.rs",
+   "line": 3370,
+   "title": "入口：handle_order_fill 的兩條路",
+   "description": "成交進入會計系統的第一哩路：:3402-3405 非 spread 且 **margin account** 時，fill 以 `OrderEventAny::Filled` 直接 send 到 `portfolio_update_order` endpoint（配對 `OrderUpdateSource::Endpoint`）——不等 topic 廣播；現金帳戶才靠 `events.order.*` topic 路徑。**兩條路最後都匯入 Portfolio 的 `update_order`**，Portfolio 靠 source 區分避免重複處理。（［訂單流］[訂單流：一張訂單的旅程（submit → risk → execution → fill 回報）#1] 第 11 步的分流點）",
+   "pattern": "^[ \\t]*fn\\ handle_order_fill\\([ \\t]*$"
+  },
+  {
+   "file": "crates/execution/src/engine/mod.rs",
+   "line": 3716,
+   "title": "handle_position_update：fill 驅動的 position 生命週期",
+   "description": "依 cache 中 position 狀態三分派：不存在或已關閉 → `open_position`（:3737/:3745）、會翻轉 → `flip_position`（:3750）、否則 `update_position`（:3752）。**Position 不是被查詢出來的，是 fill 驅動的狀態機**；NETTING 的 closed-cycle snapshot 藏在 `reopen_position`（:3872）→ `snapshot_position`（:3881）——重開會清空歷史，不 snapshot 就洗掉 realized PnL。",
+   "pattern": "^[ \\t]*fn\\ handle_position_update\\([ \\t]*$"
+  },
+  {
+   "file": "crates/model/src/position.rs",
+   "line": 62,
+   "title": "pub struct Position：會計狀態機的本體",
+   "description": "會計語彙全錨在這：`signed_qty: f64`（正負決定 LONG/SHORT/FLAT）、`avg_px_open: f64`、`realized_pnl: Option<Money>`、`commissions: IndexMap<Currency, Money>`，以及 **v2 特有欄位**：`replay_events`/`fill_voids`/`adjustments`（事件重播、fill 作廢、COMMISSION/FUNDING 調整——v1 沒有這套）。注意 `f64` 中間值與 `Money` 邊界並存——精確度契約的交界處。",
+   "pattern": "^[ \\t]*pub\\ struct\\ Position\\ \\{[ \\t]*$"
+  },
+  {
+   "file": "crates/model/src/position.rs",
+   "line": 308,
+   "title": "Position::apply：fill → position 的單一聚合點",
+   "description": "FLAT 時先清空整個 cycle 狀態重開（:334-353）、累積 commissions（:369-376）、按 `fill.specified_side()` 分派到 buy/sell handler（:379-386）。base-幣別 commission 會直接改 `signed_qty`（:389-412）。**這是 NETTING 需要 snapshot 的原因**——重開時的「清空」就發生在這。",
+   "pattern": "^[ \\t]*pub\\ fn\\ apply\\(\\&mut\\ self,\\ fill:\\ \\&OrderFilled\\)\\ \\{[ \\t]*$"
+  },
+  {
+   "file": "crates/model/src/position.rs",
+   "line": 503,
+   "title": "handle_buy_order_fill：realized PnL 誕生處",
+   "description": "settlement 幣別的 commission 先取負（:505-513）；空單回補時以 `calculate_pnl_raw` 結算已平倉部分並累進 `realized_pnl`（:521-543）；翻轉時 `avg_px_open` 重設為 flip fill 價（:549-552）。**對稱的 sell handler 在 :555**——平均開/平倉價、realized return、realized PnL 全部在這兩個 handler 逐 fill 更新。",
+   "pattern": "^[ \\t]*fn\\ handle_buy_order_fill\\(\\&mut\\ self,\\ fill:\\ \\&OrderFilled\\)\\ \\{[ \\t]*$"
+  },
+  {
+   "file": "crates/model/src/position.rs",
+   "line": 1081,
+   "title": "calculate_pnl_raw：linear/inverse 兩種市場慣例",
+   "description": "公式本體（:1087-1099）：quantity 以 `signed_qty.abs()` 封頂；inverse 合約走 `1/open - 1/close` 點值（拒絕低於 1e-15 的價格），linear 走價差乘 multiplier。**平台的數值防護風格**：bail 而非代零；`Money::new_checked` 在回傳邊界把 f64 收回 fixed-point。",
+   "pattern": "^[ \\t]*fn\\ calculate_pnl_raw\\([ \\t]*$"
+  },
+  {
+   "file": "crates/model/src/types/balance.rs",
+   "line": 41,
+   "title": "AccountBalance：total == locked + free 的不變量",
+   "description": "三值餘額原子 `{currency, total, locked, free}`；`new_checked`（:62-87）驗證 `locked + free == total` 與幣別一致——**不變量由建構集中保證**（docs accounting 的 adapter convention 落實處）。`from_total_and_locked`/`from_total_and_free`（:113 起）是 clamp 到 `［0, total］` 的衍生建構子。",
+   "pattern": "^[ \\t]*pub\\ struct\\ AccountBalance\\ \\{[ \\t]*$"
+  },
+  {
+   "file": "crates/model/src/accounts/margin.rs",
+   "line": 67,
+   "title": "MarginAccount：雙 scope margin stores",
+   "description": "`margins: IndexMap<InstrumentId, MarginBalance>`（per-instrument/isolated）與 `account_margins: IndexMap<Currency, MarginBalance>`（cross-margin）雙 store；`split_event_margins`（:82-102）依 `instrument_id` 是否 None 分流。**v2 帳戶結構**：`AccountType { Cash, Margin, Betting, Wallet }`（enums.rs:79，**新增 Wallet** 給 DeFi）經 `#［enum_dispatch］ trait Account`（accounts/mod.rs:48）多型、共用 `BaseAccount` 組合——不是 v1 的 class 繼承。帳戶查詢因此分 per-instrument / account-wide / total 三層。",
+   "pattern": "^[ \\t]*pub\\ struct\\ MarginAccount\\ \\{[ \\t]*$"
+  },
+  {
+   "file": "crates/portfolio/src/portfolio.rs",
+   "line": 361,
+   "title": "Portfolio 是事件驅動的維護者：priority 10 訂閱",
+   "description": "`register_message_handlers` 以 **priority 10** 訂閱 `events.order.*`（:360）、`events.position.*`（:361）、`events.account.*`（:366），同函式還訂 quotes/bars/mark prices 並註冊 `portfolio_update_order` endpoint（:342-345）。**Portfolio 不是被輪詢的資料庫**——先看它訂了什麼，才知道它的快取何時失效、何時重算。"
+  },
+  {
+   "file": "crates/portfolio/src/portfolio.rs",
+   "line": 3704,
+   "title": "update_position：position 事件變回帳戶狀態事件",
+   "description": "position 事件的會計反應爐：重算淨部位（:3728 `update_net_position`——HEDGING 多個 sub-positions 依 `(ts_opened, position_id)` 摺疊成假想 NETTING 部位跑 margin model，與 NETTING 等價）、結算 realized/unrealized 快取（:3733-3771）、margin 帳且 `calculate_account_state` 時 `recompute_margin_account` 並 publish `events.account.{account_id}`（:3774-3805）——**會計迴路在此閉合**。",
+   "pattern": "^[ \\t]*fn\\ update_position\\([ \\t]*$"
+  },
+  {
+   "file": "crates/trading/src/strategy/api.rs",
+   "line": 612,
+   "title": "PortfolioApi：策略怎麼問損益",
+   "description": "`pub struct PortfolioApi<'a>`——`balances_locked`、`instrument_initial_margins`、`unrealized_pnls` 等唯讀方法，經 `RefCell<Portfolio>` borrow 轉發；Strategy 的 `portfolio()`（crates/trading/src/strategy/mod.rs:131）取得它。**寫入側全在 Rust 引擎、讀取側收斂成這個 API**——與 ［Cache 與 persistence］[Cache 與 persistence：狀態的中心與落地#1] 的 CacheApi/CacheView 同一款分臉設計。",
+   "pattern": "^[ \\t]*pub\\ struct\\ PortfolioApi<'a>\\ \\{[ \\t]*$"
+  },
+  {
+   "file": "crates/backtest/src/engine.rs",
+   "line": 1106,
+   "title": "終點：get_result 蒸餾成績效數字（＋縫點）",
+   "description": ":1132-1136 呼叫 `kernel.portfolio.statistics()`，把 `PortfolioStatistics` 塞進 `BacktestResult`（stats_pnls/returns/general/returns_series）——`statistics()` 每次重算、hot path 應 sparingly。縫點對照：python/nautilus_trader/portfolio/__init__.pyi:45 的 `class Portfolio:` 只有**查詢**簽名（`unrealized_pnls`/`net_exposures`/`statistics`），真身 portfolio.rs:184 是 `Rc<RefCell<PortfolioState>>` 整個 mutable 狀態層——PyO3 綁定在 crates/portfolio/src/python/mod.rs:244（`#［pyo3(name = \"unrealized_pnls\", ...)］`）。\n\n系列導航：fill 的上游 → ［訂單流］[訂單流：一張訂單的旅程（submit → risk → execution → fill 回報）#1]；endpoint vs topic → ［MessageBus 路由］[MessageBus 路由：typed router、endpoint 與 topic 命名真相源#1]；結果消費 → ［Backtest 回測鏈］[Backtest 回測鏈：同一顆 kernel 的歷史資料驅動#1]。",
+   "pattern": "^[ \\t]*pub\\ fn\\ get_result\\(\\&self\\)\\ \\->\\ BacktestResult\\ \\{[ \\t]*$"
+  }
+ ]
+}

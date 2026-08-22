@@ -1,0 +1,89 @@
+{
+ "title": "13 - Reconciliation：live 啟動對帳與差異處理",
+ "description": "NT v2 cold-start 導覽第 13 條：live node 啟動最後一哩的縱切——engines 連線後、事件循環前，node 對每個 execution client 要一份 `ExecutionMassStatus`（orders＋fills＋positions 三種報告打包），把「venue 真相 vs 本地 cache」的差異轉成**標準領域事件**（v2 沒有 `OrderReconciled` 事件型別——差別在 `reconciliation=true` 旗標）回灌同一條 engine `process` 管線。認不出的訂單走 external order 三態歸屬（claim / `EXTERNAL`+`VENUE` / `EXTERNAL`+`RECONCILIATION`）；倉位不一致在容差比對後生成補償訂單。startup 是批次路徑（ExecutionManager 編排），runtime 另有單報告與週期輪詢兩條持續線。",
+ "steps": [
+  {
+   "file": "crates/live/src/node/mod.rs",
+   "line": 764,
+   "title": "總入口：perform_startup_reconciliation（fail-closed）",
+   "description": "`config.exec_engine.reconciliation` 為 false 時跳過（改 initialize wallet orders）；對每個 client 依序請求 mass status（:808 `.generate_mass_status(&client_id, lookback_mins)`），受 `timeout_reconciliation` 包夾——**逾時即 abort startup，對帳失敗會阻止 node 起跑**。`start()`（:432）與 `run()`（:1140）兩條啟動路徑都會呼叫。",
+   "pattern": "^[ \\t]*async\\ fn\\ perform_startup_reconciliation\\(\\&mut\\ self\\)\\ \\->\\ anyhow::Result<\\(\\)>\\ \\{[ \\t]*$"
+  },
+  {
+   "file": "crates/common/src/clients/execution.rs",
+   "line": 317,
+   "title": "三合一：trait 的 generate_mass_status",
+   "description": "`async fn generate_mass_status(`——trait 預設實作用 `futures::try_join!` **併發組合**三個 granular 生成器：`generate_order_status_reports`（:274）、`generate_fill_reports`（:287）、`generate_position_status_reports`（:300），依 `lookback_mins` 換算 `start` 下界。engine 側入口在 execution/engine/mod.rs:459（node 呼叫 → adapter 轉發）。mock 時鐘的 client 必須 override 才能拿到正確 `ts_init`。",
+   "pattern": "^[ \\t]*async\\ fn\\ generate_mass_status\\([ \\t]*$"
+  },
+  {
+   "file": "crates/adapters/bybit/src/execution.rs",
+   "line": 945,
+   "title": "報告從哪來：bybit 的 adapter 實作",
+   "description": "對每個 product_type 打 HTTP `request_order_status_reports`，用 `cmd.start/end` 過濾 `ts_last`，每份報告 `cache_reconciliation_order_identity`（:993）。:1083 另有自訂 `generate_mass_status` 組 `ExecutionMassStatus::new(..., None)`——**`lookback_start` 傳 None 對應「未宣告明確下界」→ 走相容 fill-adjustment 路徑**（docs 的 mass-status history contract）。",
+   "pattern": "^[ \\t]*async\\ fn\\ generate_order_status_reports\\([ \\t]*$"
+  },
+  {
+   "file": "crates/live/src/execution/manager.rs",
+   "line": 513,
+   "title": "指揮中心：ExecutionManager 的批次編排",
+   "description": "live 層對帳指揮：先把 order/fill/position raw reports 以 `publish_any` 發上 `reconciliation_raw_*_report_topic()`（:522-543）——**raw report capture seam 在這裡**（［Event-store replay］[Event#1] 的 `reconciliation.raw.*` topics 消費端）；:518-520 註解明說 engine 的 per-report 入口在此路徑**被刻意繞過**，之後 dedup、已同步訂單跳過、逐單 `reconcile_order_with_fills`（:3890）。",
+   "pattern": "^[ \\t]*pub\\ async\\ fn\\ reconcile_execution_mass_status\\([ \\t]*$"
+  },
+  {
+   "file": "crates/execution/src/reconciliation/orders.rs",
+   "line": 339,
+   "title": "diff 純函式：reconcile_order_report_with_commission",
+   "description": "「venue 報告 → 單一糾正事件」的核心判定：venue 報告處於 `PendingUpdate`/`PendingCancel` 時直接回 `None`——**未確認的 amend/cancel 不得驅動本地變異**；本地 status 與 filled_qty 一致時走細項檢查。manager 與 engine 兩側都複用這組純函式（live/backtest 共用邏輯的證據）。",
+   "pattern": "^[ \\t]*pub\\ fn\\ reconcile_order_report_with_commission\\([ \\t]*$"
+  },
+  {
+   "file": "crates/execution/src/reconciliation/orders.rs",
+   "line": 55,
+   "title": "事件產出：generate_reconciliation_order_events",
+   "description": "doc 註解完整說明時序約束：缺 `Accepted` 先補、確認型改量補 `OrderUpdated`、再補 status/fill 事件；`Updated` 對 pending venue 狀態**抑制**。產出的是**標準領域事件（`OrderEventAny`）**，不是專屬 reconciliation 事件型別——搭配 deterministic synthetic IDs（`create_inferred_reconciliation_trade_id`）。:78/:90 另有 snapshot/with_commission 變體（授權快照、fill void 偵測）。",
+   "pattern": "^[ \\t]*pub\\ fn\\ generate_reconciliation_order_events\\([ \\t]*$"
+  },
+  {
+   "file": "crates/execution/src/reconciliation/orders.rs",
+   "line": 446,
+   "title": "「venue 有、本地無」：external order 的事件化",
+   "description": "`generate_external_order_status_events(`——為 cache 認不出的訂單（無 client_order_id 或不匹配）生成**完整生命週期事件**：先補 `OrderAccepted`（:478 建構帶 `true, // reconciliation` 旗標），terminal 狀態再多段轉移。exchange 端生成的單（liquidation/ADL/settlement）就是靠這條路徑進系統。",
+   "pattern": "^[ \\t]*pub\\ fn\\ generate_external_order_status_events\\([ \\t]*$"
+  },
+  {
+   "file": "crates/live/src/execution/manager.rs",
+   "line": 4027,
+   "title": "歸屬三態：handle_external_order",
+   "description": "`external_order_claims` 命中 → 用 claim 的 strategy_id 且無 tag（:4038-4049）；未認領 → `StrategyId::from(\"EXTERNAL\")` ＋ tag `VENUE`（真實 venue 單）或 `RECONCILIATION`（合成補償單）（:4050-4058，由 `is_synthetic` 旗標區分）。之後 node 端 `register_external_order`（node/mod.rs:849-860）把這些單註冊回 client 追蹤——docs「external order claims」段落的實作印證。",
+   "pattern": "^[ \\t]*fn\\ handle_external_order\\([ \\t]*$"
+  },
+  {
+   "file": "crates/live/src/execution/manager.rs",
+   "line": 3667,
+   "title": "倉位對帳：容差 → 補償訂單的決策樹",
+   "description": "`reconcile_position_report_netting`——彙總 cache 開倉量 vs `report.signed_decimal_qty`，先過容差（:3717）、`generate_missing_orders` 關閉則只記 log（:3722）、差異量經 precision rounding 歸零也跳過；零交叉/零快取/一般差異分別走 `reconcile_cross_zero_position` / `create_position_from_report` / `create_position_reconciliation_order`——**「倉位不一致 → 生成補償訂單」的完整決策樹**。",
+   "pattern": "^[ \\t]*fn\\ reconcile_position_report_netting\\([ \\t]*$"
+  },
+  {
+   "file": "crates/live/src/node/mod.rs",
+   "line": 1860,
+   "title": "閉環：回灌同一條 process 管線",
+   "description": "`process_reconciliation_events`——對帳產出的事件統一落地：每個事件 `kernel.exec_engine.borrow_mut().process(event)`（:1878），fill 事件另觸發 `record_position_activity` 與 `commit_recent_fill_if_applied`。**reconciliation 不另闢狀態寫入路徑**——回灌與正常交易相同的 engine 管線（［訂單流］[訂單流：一張訂單的旅程（submit → risk → execution → fill 回報）#1] 第 10 步的共同閘門），保證 cache/portfolio/strategy 看到一致視角。",
+   "pattern": "^[ \\t]*fn\\ process_reconciliation_events\\(\\&mut\\ self,\\ events:\\ \\&\\[OrderEventAny\\]\\)\\ \\{[ \\t]*$"
+  },
+  {
+   "file": "crates/live/src/runner.rs",
+   "line": 513,
+   "title": "runtime 單報告路徑：ExecutionReport enum",
+   "description": "`handle_exec_report(report: ExecutionReport)`——runtime 期間 client 主動發出的 `ExecutionEvent::Report` 經此轉送到 `exec_engine_reconcile_execution_report` endpoint（:514），engine 側接線在 engine/mod.rs:214-221，落到 :1044 `reconcile_execution_report` 以 **`ExecutionReport` enum（Order/Fill/OrderWithFills/Position/MassStatus 五變體）** 分派——與 startup 批次路徑（ExecutionManager）互補；**兩條路徑的報告型別在 v2 統一成一個 enum**。",
+   "pattern": "^[ \\t]*pub\\ fn\\ handle_exec_report\\(report:\\ ExecutionReport\\)\\ \\{[ \\t]*$"
+  },
+  {
+   "file": "crates/live/src/node/mod.rs",
+   "line": 1428,
+   "title": "持續對帳：主循環的維護臂＆縫點",
+   "description": "主事件循環的週期任務：open-order reports 交 `exec_manager.reconcile_open_order_reports`（:1428），結果照樣走 `process_reconciliation_events`（:1435）；同構臂還有 targeted query（:1477）與 position reports（:1502）。排程參數（`open_check_interval_secs`/`position_check_interval_secs`/startup grace period）在 :1231-1289——docs Runtime checks 表的程式根據。**縫點**：python/nautilus_trader/live/__init__.pyi:282 `with_reconciliation`（:286 lookback_mins）↔ crates/live/src/node/builder.rs:259 真身；報告型別 model/__init__.pyi:4771 `OrderStatusReport` ↔ crates/model/src/reports/mass_status.rs:39 `ExecutionMassStatus`（`lookback_start`/`reports_complete` 欄位即 history contract）。\n\n系列導航：啟動序列 → ［LiveNode 生命週期］[LiveNode 生命週期：從 Python 合約到 Rust 事件迴圈#1]；process 管線 → ［訂單流］[訂單流：一張訂單的旅程（submit → risk → execution → fill 回報）#1]；報告生成 → ［Adapter 整合］[Adapter 整合：venue client trait、factory 生產線與 LiveNode 接線#1]；raw topics → ［Event-store replay］[Event#1]。"
+  }
+ ]
+}

@@ -1,0 +1,89 @@
+{
+ "title": "19 - Risk engine：下單前檢查全鏈與交易狀態",
+ "description": "NT v2 cold-start 導覽第 19 條：訂單進場前最後一道閘門的完整檢查鏈。結構＝檢查發生的實際順序：bypass 總開關 → reduce-only → instrument 存在 → 單檔規格（price/quantity precision）→ 帳戶層風控（notional/現金餘額/持倉超賣）→ `execution_gateway` 的 **TradingState 三態閘門＋滑動視窗節流**。任何一關失敗都轉成 `OrderDeniedReason` 標準化 code（47 個 variant）經事件回 ExecEngine——**deny 是發事件不是同步拒絕**。modify 走平行的 reject 語彙；cancel/query 根本不進 risk。",
+ "steps": [
+  {
+   "file": "crates/risk/src/engine/mod.rs",
+   "line": 98,
+   "title": "pub struct RiskEngine：引擎本體",
+   "description": "私有狀態：`throttled_submit`/`throttled_modify_order` 兩個 Throttler、`trading_state`、`max_notional_per_order` map、cache/portfolio 引用。所有檢查鏈都是這個 struct 的方法——先建立心智模型（［訂單流］[訂單流：一張訂單的旅程（submit → risk → execution → fill 回報）#1] 第 3 步的放大鏡）。",
+   "pattern": "^[ \\t]*pub\\ struct\\ RiskEngine\\ \\{[ \\t]*$"
+  },
+  {
+   "file": "crates/risk/src/engine/config.rs",
+   "line": 47,
+   "title": "RiskEngineConfig：檢查清單即欄位清單",
+   "description": "全部五個欄位：`bypass: bool`、`max_order_submit: RateLimit`（**預設 100/秒**，:50-51）、`max_order_modify: RateLimit`、`max_notional_per_order: AHashMap<InstrumentId, Decimal>`、`debug: bool`。**注意 Rust 欄位名是 `max_order_submit`（RateLimit 型別）**——與 Python 端命名不同（最終步縫點）。",
+   "pattern": "^[ \\t]*pub\\ struct\\ RiskEngineConfig\\ \\{[ \\t]*$"
+  },
+  {
+   "file": "crates/risk/src/engine/mod.rs",
+   "line": 580,
+   "title": "handle_submit_order：檢查鏈入口",
+   "description": ":581 bypass 直送 execution；:598-624 reduce-only（`would_reduce_only`——**position 不存在也 deny `PositionNotFound`**）；:631 instrument 不存在 deny；:642 `check_order`（單檔規格）；:646 `check_orders_risk`（帳戶層）；:651 `execution_gateway`（狀態＋節流）。**一張訂單被擋下的所有理由按順序排列於此**，每個 deny 分支各自帶 `OrderDeniedReason` variant。",
+   "pattern": "^[ \\t]*fn\\ handle_submit_order\\(\\&mut\\ self,\\ command:\\ SubmitOrder\\)\\ \\{[ \\t]*$"
+  },
+  {
+   "file": "crates/risk/src/engine/mod.rs",
+   "line": 1980,
+   "title": "check_price：precision 與負價（檢查與拒絕分離）",
+   "description": "`if price_val.precision > instrument.price_precision()` → `PricePrecisionExceedsMaximum`；:1989 負價檢查（options/spreads 經 `allows_negative_price()` 豁免）。**v2 把「檢查」與「拒絕動作」分離**：關聯函式回 `Option<OrderDeniedReason>`、呼叫端決定 deny——［Instruments］[Instruments 與 synthetics：可交易標的的定義層#1] 第 6 步的精度約束在此消費。"
+  },
+  {
+   "file": "crates/risk/src/engine/mod.rs",
+   "line": 1021,
+   "title": "check_orders_risk_for_account：帳戶層風控",
+   "description": ":1030 引擎級 `max_notional_per_order` 換算 quote currency；:1055 market order 取不到價 → deny `MarketPriceUnavailable`；:1098-1114 按帳戶型別取 `balance_free`；:1122-1150 查 open positions 扣 pending sells **算可用量防超賣**；cash/wallet 帳戶走 `check_cash_sell_balance`（:1900）。**帳戶缺失不是全面 deny**（:1080-1096 只 debug log——回測/無帳戶場景的寬容設計）。",
+   "pattern": "^[ \\t]*fn\\ check_orders_risk_for_account\\([ \\t]*$"
+  },
+  {
+   "file": "crates/risk/src/engine/mod.rs",
+   "line": 2140,
+   "title": "execution_gateway：三態閘門＋節流",
+   "description": "`match self.trading_state`：`Halted` → submit 直接 deny `TradingHalted`（:2152）；`Reducing` → buy+net long 或 sell+net short（委託 `portfolio.is_net_long/is_net_short`）視為增加曝險 deny（:2174-2187）；`Active` → 送 `throttled_submit.send`（:2221）。**所有單檔/帳戶檢查通過後才消耗 rate limit 額度**；cancel 在 Halted 仍可通過的原因是 cancel 根本不進這個函式。",
+   "pattern": "^[ \\t]*fn\\ execution_gateway\\(\\&mut\\ self,\\ instrument:\\ \\&InstrumentAny,\\ command:\\ TradingCommand\\)\\ \\{[ \\t]*$"
+  },
+  {
+   "file": "crates/model/src/enums.rs",
+   "line": 1902,
+   "title": "TradingState：定義在 model 而非 risk",
+   "description": "`Active = 1`、`Halted = 2`、`Reducing = 3`——帶 discriminant、SCREAMING_SNAKE_CASE 序列化、PyO3 匯出到 `nautilus_trader.model`。**v2 把它放在 model crate** 因為 Python 端與事件序列化都共用；建構時 `TradingState::Active`（:137）、`reset()` 回 Active（:475）——**crash-only 恢復語義：重啟即恢復正常交易，HALTED 不跨 reset 持久**。",
+   "pattern": "^[ \\t]*pub\\ enum\\ TradingState\\ \\{[ \\t]*$"
+  },
+  {
+   "file": "crates/risk/src/engine/mod.rs",
+   "line": 432,
+   "title": "set_trading_state：沒有 production 呼叫者的剎車",
+   "description": "冪等保護（同狀態僅警告，:433-436）、切換後組 `TradingStateChanged` 事件 publish 到 `events.risk` topic（:447，事件帶 `config_as_map()` 快照）。**全 repo 僅測試呼叫**（crates/risk/tests/risk_engine.rs:1095）——live node、controller、Python 端都未暴露：TradingState 切換目前是 `kernel.risk_engine` 的 **Rust 手動 API**。",
+   "pattern": "^[ \\t]*pub\\ fn\\ set_trading_state\\(\\&mut\\ self,\\ state:\\ TradingState\\)\\ \\{[ \\t]*$"
+  },
+  {
+   "file": "crates/common/src/throttler.rs",
+   "line": 124,
+   "title": "Throttler：滑動視窗（不是 token bucket）",
+   "description": "`timestamps: VecDeque<UnixNanos>`（:132）——**窗口內 send 時間戳的滑動視窗**；`RateLimit` 用 `NonZeroUsize`/`NonZeroU64` 讓退化限制（0 limit / 0 interval）無法表示（:53-58）。`send()`（:501）限流時呼叫 `limit_msg`——risk 的兩個 throttler 都是 **drop-mode：超限命令不排隊而是丟棄並 deny**（submit 走 `RateLimitExceeded`、modify 走 hard-coded 字串——對齊缺口見 findings）。",
+   "pattern": "^[ \\t]*pub\\ struct\\ Throttler<T,\\ F>\\ \\{[ \\t]*$"
+  },
+  {
+   "file": "crates/model/src/events/order/denied_reason.rs",
+   "line": 69,
+   "title": "OrderDeniedReason：標準化 deny 語彙",
+   "description": "47 個 variant（`PricePrecisionExceedsMaximum`、`ReduceOnlyWouldIncreasePosition`（:281）、`TradingHalted`（:299）、`TradingStateReducing`（:302）、`RateLimitExceeded`（:310）…）；`#［strum_discriminants(name(OrderDeniedCode))］`（:64-68）把 code 序列化成 SCREAMING_SNAKE_CASE，錯誤訊息格式 `CODE: key=value`——**消費端只能信 leading code**，docs 明言不得從 diagnostic suffix 恢復分類。",
+   "pattern": "^[ \\t]*pub\\ enum\\ OrderDeniedReason\\ \\{[ \\t]*$"
+  },
+  {
+   "file": "crates/risk/src/engine/mod.rs",
+   "line": 2075,
+   "title": "deny_order：發事件而非同步拒絕",
+   "description": ":2082 guard 只對 `OrderStatus::Initialized` 的單生效；:2089-2090 cache 沒有就補 add；:2097 建 `OrderDenied` 事件；:2108-2109 送 `exec_engine_process` endpoint。**deny 的收尾是「發事件」**——OrderDenied 進 ExecEngine 狀態機、策略稍後在 handler 收到（不論成敗都走 `events.order.{strategy_id}` 回流）；這解釋了整條鏈為何全部是非同步 message-bus 往返。",
+   "pattern": "^[ \\t]*fn\\ deny_order\\(\\&self,\\ order:\\ \\&OrderAny,\\ reason:\\ \\&str\\)\\ \\{[ \\t]*$"
+  },
+  {
+   "file": "crates/risk/src/engine/mod.rs",
+   "line": 830,
+   "title": "modify 的平行語彙＆縫點：誰不經 risk",
+   "description": "`validate_modify_order`——訂單存在/未關閉/未 pending-cancel（:836-862）、複用 `check_price`/`check_quantity`（:878-901）、TradingState inline 檢查（:904-926）——**但失敗走 `OrderModifyRejected` 事件**（:2120）而非 OrderDenied（docs 契約的實作對應）。**cancel/query 完全不經 risk**：strategy 端直送 `exec_engine_queue_execute`（strategy/mod.rs:685/:1280）；risk 的 `handle_command` 只 match Submit/Modify/QueryAccount（其餘只 log 不 panic）。**縫點**：python/nautilus_trader/risk/__init__.pyi:53 `max_order_submit_rate: str | None`（v1 風格 `\"100/00:00:01\"` 字串）↔ crates/risk/src/python/config.rs:116 `parse_rate_limit` 拆成型別化 `RateLimit`——**名稱與型別雙重轉換都在 hand-written 綁定層**，不是 stub 生成器自動處理。\n\n系列導航：deny 之後的狀態機 → ［訂單流］[訂單流：一張訂單的旅程（submit → risk → execution → fill 回報）#1]；portfolio 查詢面 → ［Portfolio 與會計］[Portfolio 與會計：成交如何變成損益#1]；config 轉換慣例 → ［Configuration 系統］[Configuration 系統：T vs Option<T>、bon Builder 與跨語言 config#1]。",
+   "pattern": "^[ \\t]*fn\\ validate_modify_order\\(\\&self,\\ command:\\ \\&ModifyOrder\\)\\ \\->\\ bool\\ \\{[ \\t]*$"
+  }
+ ]
+}

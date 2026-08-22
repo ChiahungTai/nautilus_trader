@@ -1,0 +1,88 @@
+{
+ "title": "28 - Custom data：type_name 註冊、data.* 路由與 Parquet 往返",
+ "description": "NT v2 cold-start 導覽第 28 條：自訂資料的完整機制。本質：**一個以 `type_name` 為 identity key 的動態型別系統**——使用者（Python class 或 `#[custom_data]` Rust struct）先向 process-wide registries 註冊 JSON/Arrow/extractor 三套 handler，之後訊息主題（`data.{type_name}`）、catalog 路徑（`data/custom/{type_name}/...`）、codec 查找全靠字串 key 動態解析——**引擎本體零硬編碼**。兩條註冊路（純 Python `register_custom_data_class` vs same-binary Rust 巨集）收斂到同一組 registries。路由走 `publish_any` 的 untyped 通道（與 typed router 平行——[MessageBus][MessageBus 路由：typed router、endpoint 與 topic 命名真相源#1] 的雙軌）；persistence 靠 Arrow 動態編解碼＋`data_type` 附加欄往返。",
+ "steps": [
+  {
+   "file": "docs/concepts/custom_data.md",
+   "line": 27,
+   "title": "契約總綱：兩種 authoring mode（例外錨 docs）",
+   "description": "\"There are two supported authoring modes:\"——Pure Python（`register_custom_data_class`）vs Same-binary Rust（`#［custom_data］`＋`ensure_custom_data_registered`），兩者收斂到同一個 `CustomData` wrapper 與 `DataType` identity。這份文件是 v2 custom data 的行為契約總綱——後面每個 code 錨點都能回來對照（契約權威出處，本條例外錨 docs）。"
+  },
+  {
+   "file": "crates/model/src/data/custom.rs",
+   "line": 386,
+   "title": "pub struct CustomData：唯一跨 FFI 的容器",
+   "description": "兩個欄位：`data: Arc<dyn CustomDataTrait>`（payload，**O(1) clone**）與 `data_type: DataType`（路由/持久化 metadata）；同檔 :285 是 payload 契約 `pub trait CustomDataTrait: HasTsInit + Send + Sync`（`type_name`/`as_any`/`to_json`/`clone_arc`/`to_pyobject`）。**無論 payload 是 Python 物件還是 Rust 值，對引擎而言都是同一個型別**。",
+   "pattern": "^[ \\t]*pub\\ struct\\ CustomData\\ \\{[ \\t]*$"
+  },
+  {
+   "file": "crates/model/src/data/mod.rs",
+   "line": 715,
+   "title": "DataType::new：topic 在建構時預計算",
+   "description": "無 metadata 就是 `type_name` 原樣；有則接 `.`＋按 key 排序的 `k=v` 序點（`params_to_topic_suffix`，:548）；hash 也從 topic 預計算；getter 在 :864。**三欄位職責分離**：`type_name`+`metadata` 決定 Eq/Hash/topic；`identifier` 只決定 catalog 路徑（`data/custom/` 下的子目錄，含 `..` 防路徑穿越）與 DB 過濾。",
+   "pattern": "^[ \\t]*pub\\ fn\\ new\\(type_name:\\ \\&str,\\ metadata:\\ Option<Params>,\\ identifier:\\ Option<String>\\)\\ \\->\\ Self\\ \\{[ \\t]*$"
+  },
+  {
+   "file": "crates/common/src/msgbus/switchboard.rs",
+   "line": 366,
+   "title": "topic 單一真相點：data.{type_name}",
+   "description": "`\"data.{}\", data_type.topic();`——switchboard 把 `DataType` 映射成 `data.{type_name}［.k=v］` 主題，publish 與 subscribe 兩端都靠它對頻。**對照**：:342-344 的 Signal 專屬條目用 `data.Signal{title_case(name)}`——generic custom topic **不做 title-case**（type_name 原樣），title-case 只為鏡像 v1 Python 慣例保留在 Signal。"
+  },
+  {
+   "file": "crates/model/src/python/data/mod.rs",
+   "line": 549,
+   "title": "Python 註冊總入口：register_custom_data_class",
+   "description": "取 `type_name_static()` 或 `__name__` 當 key（:556-560），先保留 class 供 JSON 重建（:575），**若已有 native extractor 則優先接上**（:577-579），再註冊 JSON deserializer 與 Arrow encoder/decoder callbacks（GIL 下呼叫 Python 的 `from_json`/`encode_record_batch_py`/`decode_record_batch_py`）。**純 Python 作者唯一要碰的 API**——docstring 契約（必須有 `from_json`、持久化前必須實作 Arrow 方法）在這裡強制；上方 :516-542 有完整範例。",
+   "pattern": "^[ \\t]*pub\\ fn\\ register_custom_data_class\\(data_class:\\ \\&Bound<'_,\\ PyAny>\\)\\ \\->\\ PyResult<\\(\\)>\\ \\{[ \\t]*$"
+  },
+  {
+   "file": "crates/persistence/macros/src/lib.rs",
+   "line": 55,
+   "title": "Rust 註冊路：#[custom_data] 巨集",
+   "description": "一個 struct 屬性展開出 `CustomDataTrait`＋Arrow 三件套 impl（:26-53 doc 列全部生成物與 `pyo3`/`no_arrow` 選項）；runtime 註冊在 `ensure_custom_data_registered<T>()`（serialization/arrow/custom.rs:67），落點是 `register_arrow`（model/data/registry.rs:160）的 `(schema, encoder, decoder)` 三元組 DashMap。**與上一步對照：兩條註冊路最終寫進同一組 process-wide registries**（registry.rs:48-61 `OnceLock<Registries>`）——「兩種 mode、一個系統」的機械保證；API 成對慣例：strict `register_*`（重複 bail）vs idempotent `ensure_*`（重複 no-op）。",
+   "pattern": "^[ \\t]*pub\\ fn\\ custom_data\\(attr:\\ TokenStream,\\ item:\\ TokenStream\\)\\ \\->\\ TokenStream\\ \\{[ \\t]*$"
+  },
+  {
+   "file": "crates/model/src/python/data/custom.rs",
+   "line": 37,
+   "title": "縫點：建構優先序——原生值 or GIL 包裝",
+   "description": "`CustomData::py_new`（:38-44）：先用 `try_extract_from_py` 試 registered native extractor（**Rust 型別原樣回收**），失敗才 fallback `PythonCustomDataWrapper`（GIL 下快取 `ts_event`/`ts_init`/type_name）；:47-49 的 `data` getter 走 `to_pyobject` 把 payload 還給 Python。**「同一個 Python class，註冊與否決定它在 Rust 端是原生值還是 GIL 包裝」**——Python↔Rust 邊界的關鍵縫。陷阱：wrapper 的 type_name 經 `Box::leak` intern 成 `&'static str`（:33-55）——每個相異型別名永久洩漏一份字串是刻意設計（`CustomDataTrait::type_name()` 簽名要求）。",
+   "pattern": "^[ \\t]*fn\\ py_new\\(py:\\ Python<'_>,\\ data_type:\\ DataType,\\ data:\\ \\&Bound<'_,\\ PyAny>\\)\\ \\->\\ PyResult<Self>\\ \\{[ \\t]*$"
+  },
+  {
+   "file": "crates/data/src/engine/mod.rs",
+   "line": 2804,
+   "title": "引擎側：handle_custom_data 的兩行哲學",
+   "description": "`get_custom_topic(&custom.data_type)` 取主題 → `msgbus::publish_any`——**引擎對 custom data 沒有任何型別特定邏輯**（topic 衍生＋untyped publish 就是全部，動態型別設計的回報）。入口在 :1730 `process(&dyn Any)` 的 :1747 `downcast_ref::<CustomData>()` 分支。actor 端另有直接發布 API：`DataActorCore::publish_data`（data_actor.rs:3907，**不過 DataEngine** 直接 `publish_any`，簽名刻意鏡像 v1）。",
+   "pattern": "^[ \\t]*fn\\ handle_custom_data\\(\\&self,\\ custom:\\ \\&CustomData\\)\\ \\{[ \\t]*$"
+  },
+  {
+   "file": "crates/common/src/msgbus/api.rs",
+   "line": 948,
+   "title": "publish_any：untyped 通道＋external egress",
+   "description": "untyped dispatch：thread-local buffer 取 handlers、`fill_matching_any_handlers` 配對後逐一 `handler.handle(message)`；尾端 :968 `message.downcast_ref::<CustomData>()` 成功還會 `forward_to_external_egress`——**custom data 可轉發到外部（跨節點）**，local dispatch 之後還往外送（v1 沒有的整合點）。與 typed router（`publish_bar` 等）平行的通道——［MessageBus］[MessageBus 路由：typed router、endpoint 與 topic 命名真相源#1] 的雙軌分離在此實體化。",
+   "pattern": "^[ \\t]*pub\\ fn\\ publish_any\\(topic:\\ MStr<Topic>,\\ message:\\ \\&dyn\\ Any\\)\\ \\{[ \\t]*$"
+  },
+  {
+   "file": "crates/common/src/actor/data_actor.rs",
+   "line": 1346,
+   "title": "訂閱分流：client_id=None 只掛主題",
+   "description": "trait 版建 `ShareableMessageHandler::from_typed(|data: &CustomData| ...)` 後委派 core；core 版（:3988）：:4004-4005 `add_subscription_any` 掛 topic，**:4007-4010 `client_id.is_none()` 就直接 return——只掛主題、不送命令**（純本地 msgbus 訂閱：backtest/同進程 actor 間，如 Signal）；有 client_id 才組 `SubscribeCommand::Data` 送 DataEngine 觸發對外資料源訂閱。",
+   "pattern": "^[ \\t]*fn\\ subscribe_data\\([ \\t]*$"
+  },
+  {
+   "file": "crates/common/src/actor/data_actor.rs",
+   "line": 839,
+   "title": "消費端終點：handle_data → on_data",
+   "description": "標準 handler 殼（not_running 檢查後）呼叫 `self.on_data(data)`（:847）；Python strategy 端 override 在 trading/python/strategy.rs:1110——`Py::new(py, data.clone())` 把整個 wrapper 傳回 Python `on_data`，使用者經 `.data` getter（第 7 步）拿到原生物件。**Signal 的對照**：:1389-1390 從 `CustomData` 內 downcast 抽出 `Signal`——typed closure → handle → on 的三段式同構。",
+   "pattern": "^[ \\t]*fn\\ handle_data\\(\\&mut\\ self,\\ data:\\ \\&CustomData\\)\\ \\{[ \\t]*$"
+  },
+  {
+   "file": "crates/persistence/src/backend/custom.rs",
+   "line": 132,
+   "title": "persistence：Arrow 動態編解碼與 catalog 往返",
+   "description": "`prepare_custom_data_batch`——取首筆的 type_name/identifier/metadata → `encode_custom_to_arrow` 查 registry encoder（未註冊即 :154-158 報「call register_custom_data_class or ensure_custom_data_registered」）→ `augment_batch_with_data_type_column`（:60）**幫每行附加 `data_type` JSON 欄＋schema metadata 寫 type_name**；路徑 `data/custom/{type_name}/{identifier...}`（:108）。Python 入口：`write_custom_data`（python/catalog.rs:707）與 `query_custom_data`（:1494，靠 schema metadata 反查 decoder 逐筆包回）。**backtest 端 custom data 天然與 venue 解耦**（engine.rs:497 直接 `continue` 跳過 venue 簿記）。**陷阱**：Streaming Feather 對 custom data 尚不支援（拋 `OSError`）——必須走 `ParquetDataCatalog.write_custom_data`。JSON 走 canonical envelope `{type, data_type, payload}`（custom.rs:451）——使用者欄位名不與 wrapper metadata 衝突。\n\n系列導航：untyped 通道 → ［MessageBus 路由］[MessageBus 路由：typed router、endpoint 與 topic 命名真相源#1]；catalog 家族 → ［Cache 與 persistence］[Cache 與 persistence：狀態的中心與落地#1]；backtest 資料注入 → ［Backtest 回測鏈］[Backtest 回測鏈：同一顆 kernel 的歷史資料驅動#1]。",
+   "pattern": "^[ \\t]*pub\\ fn\\ prepare_custom_data_batch\\([ \\t]*$"
+  }
+ ]
+}

@@ -1,0 +1,83 @@
+{
+ "title": "14 - Emulated orders：本地觸發、釋放轉正與 OTO/OUO 依附鏈",
+ "description": "NT v2 cold-start 導覽第 14 條：OrderEmulator 的完整縱切。心智模型：**模擬是訂單上的宣告欄位**（`OrderInitialized.emulation_trigger`），不是呼叫端的選項——submit 時有 trigger 就整單改送 emulator、**繞過 RiskEngine**（風控在釋放後補）。觸發判定與 MatchingEngine **共用同一顆 `OrderMatchingCore`**（重用而非平行）；觸發後走「變形＋釋放」：同一個 client_order_id 換成全新 LIMIT/MARKET 單、`emulation_trigger` 歸零、發 `OrderReleased`、快取的原始命令重送執行路徑。OTO/OUO 依附鏈由 emulator 內建的 OrderManager 管。**v2 介面差異**：v1 的 Python `OrderEmulator` 類消失，Python 面只剩 config（kernel 目前甚至未消費）。",
+ "steps": [
+  {
+   "file": "crates/model/src/events/order/initialized.rs",
+   "line": 108,
+   "title": "起點：訂單自帶模擬指令",
+   "description": "`pub emulation_trigger: Option<TriggerType>,`——`OrderInitialized` 事件上與 `trigger_price`（:94）、`contingency_type`（:112）、`trigger_instrument_id`（:110，**支援看另一個 instrument（含 synthetic）的行情觸發**）並列的宣告欄位。**「要不要被本地模擬」是 order init event 上的資料**，所有下游分岔都讀這裡。"
+  },
+  {
+   "file": "crates/trading/src/strategy/mod.rs",
+   "line": 209,
+   "title": "分岔：有 trigger 就繞過 RiskEngine",
+   "description": "`if matches!(order.emulation_trigger(), Some(trigger) if trigger != TriggerType::NoTrigger)`——三路分派：emulation → `send_emulator_command`（:210，送 `order_emulator_execute` endpoint）、exec algorithm → algo、預設 → `send_risk_command`（:214）。**emulated order 完全不經 RiskEngine 直接進 emulator**（［訂單流］[訂單流：一張訂單的旅程（submit → risk → execution → fill 回報）#1] 第 2 步的三路分岔細看）。"
+  },
+  {
+   "file": "crates/system/src/kernel.rs",
+   "line": 770,
+   "title": "kernel 無條件接線：backtest/live 同一顆 emulator",
+   "description": "`self.order_emulator.start();`——:303 `OrderEmulatorAdapter::new(clock, cache)`、:311 `register_msgbus_handlers` 註冊 endpoint、此處 start（`on_start` 從 cache **復原持久化的 emulated orders**，OTO child 在 parent 未觸發前先跳過）。backtest engine 也建同一顆 kernel（［Backtest 回測鏈］[Backtest 回測鏈：同一顆 kernel 的歷史資料驅動#1] 第 3 步）——「同一顆 emulator 管所有環境」的實作根據。"
+  },
+  {
+   "file": "crates/execution/src/order_emulator/emulator.rs",
+   "line": 59,
+   "title": "pub struct OrderEmulator：本體結構",
+   "description": "`matching_cores: AHashMap<InstrumentId, OrderMatchingCore>`（:63，**每個 instrument 一顆輕量 matching core**）、`manager: OrderManager`（:62，管 contingency）、quotes/trades 訂閱集、`pending_messages` 重入保護佇列（:73）——emulator ＝ cores ＋ 市場資料訂閱 ＋ 內建 OrderManager。**重入設計**：msgbus 同步派發下處理中再收到訊息進佇列，每次 execute/on_event 末端 `drain_pending_messages()`——閱讀事件序時記得這層延遲。",
+   "pattern": "^[ \\t]*pub\\ struct\\ OrderEmulator\\ \\{[ \\t]*$"
+  },
+  {
+   "file": "crates/execution/src/order_emulator/emulator.rs",
+   "line": 544,
+   "title": "handle_submit_order：「持有」的完整儀式",
+   "description": ":564 `assert_ne!(emulation_trigger, Some(TriggerType::NoTrigger))`——送錯路徑直接 panic（crash-only，不靜默退回）；取/建 matching core → `add_order`（:702）→ 依 trigger type 訂閱 quotes/trades（:671-690）→ 狀態 Initialized 時建 `OrderEmulated::new`（:706）套回訂單。`OrderEmulated`（events/order/emulated.rs:48）是 cache 查詢 `orders_emulated` 的狀態基礎。",
+   "pattern": "^[ \\t]*pub\\ fn\\ handle_submit_order\\(\\&mut\\ self,\\ command:\\ \\&SubmitOrder\\)\\ \\{[ \\t]*$"
+  },
+  {
+   "file": "crates/execution/src/order_emulator/emulator.rs",
+   "line": 1021,
+   "title": "on_quote_tick：被動消費的觸發評估",
+   "description": "`set_bid_raw`/`set_ask_raw` 更新 core 後呼 `iterate_orders`（:1029）；`on_trade_tick`（:1038）用 `set_last_raw`。**emulator 不主動輪詢**——是被動消費 msgbus 上的 quote/trade tick。`iterate_orders`（:1059）**先 bids 後 asks**——:1060-1061 註解明言「cross-side contingencies (OCO/OUO) mutate state between sides」，迭代順序本身是 contingency 正確性的設計決策。",
+   "pattern": "^[ \\t]*pub\\ fn\\ on_quote_tick\\(\\&mut\\ self,\\ quote:\\ QuoteTick\\)\\ \\{[ \\t]*$"
+  },
+  {
+   "file": "crates/execution/src/matching_core.rs",
+   "line": 562,
+   "title": "match_order：共用原件的觸發判定真身",
+   "description": "停損類走 `match_stop_order`（:582，stop 比價 `market >= / <= trigger`、if-touched 反向）、限價類走 `match_limit_order`（:572），命中回 `MatchAction::TriggerStop/FillLimit`（:122）。**這顆 core 是共用原件**：`MatchingEngine` 的欄位就是 `core: OrderMatchingCore`（matching_engine/mod.rs:103）——**emulator 與模擬交易所是同一判定量式的兩個部署**，差異在 matching engine 另有 fill model、latency、book 深度。",
+   "pattern": "^[ \\t]*pub\\ fn\\ match_order\\(\\&self,\\ order:\\ \\&RestingOrder\\)\\ \\->\\ Option<MatchAction>\\ \\{[ \\t]*$"
+  },
+  {
+   "file": "crates/execution/src/order_emulator/emulator.rs",
+   "line": 1225,
+   "title": "trigger_stop_order：釋放類型對照表",
+   "description": "依 order type 分流：`StopLimit | LimitIfTouched | TrailingStopLimit` → `fill_limit_order`；`StopMarket | MarketIfTouched | TrailingStopMarket` → `fill_market_order`（:1241-1248）——docs「Released type」表格（STOP_LIMIT→LIMIT、STOP_MARKET→MARKET…）的程式碼落點。上層 `dispatch_match_action`（:1118）是 `FillLimit`/`TriggerStop` 兩個 action 的分派器。trailing stop 另有獨立 activation 協程（:1678，未激活前以 inert 條目持有）。",
+   "pattern": "^[ \\t]*pub\\ fn\\ trigger_stop_order\\(\\&mut\\ self,\\ client_order_id:\\ ClientOrderId\\)\\ \\{[ \\t]*$"
+  },
+  {
+   "file": "crates/execution/src/order_emulator/emulator.rs",
+   "line": 1378,
+   "title": "轉正：OrderReleased 與命令重送",
+   "description": ":1295 `pop_submit_order_command` 取回快取的原始命令；:1311 `LimitOrder::new_checked` 以 `emulation_trigger = NoTrigger`（:1308）**重建訂單、保留原 client_order_id**、事件史逆序插回（:1355-1357）；:1378 建 `OrderReleased`（帶 `released_price`）→ :1399 事件送 `risk_engine_process` → :1412 `SubmitOrder` 命令送 `exec_engine_queue_execute`。**docs 說「送回 RiskEngine」的其實是事件**；命令直接進 exec engine——這就是「不要持有本地訂單參考」警告的原因（物件整個換掉）。"
+  },
+  {
+   "file": "crates/execution/src/order_manager/manager.rs",
+   "line": 324,
+   "title": "OTO 發動：parent 成交 → child 提交",
+   "description": "`Some(ContingencyType::Oto) => {`——parent 成交後逐個 linked child：補 position_id、量對齊 `parent_filled_qty`（含 exec-spawn 加總）、`create_new_submit_order` 提交（:390）；同函式 :402 OCO 分支取消另一腿。驅動鏈：emulator 的 `on_event`（emulator.rs:374，經 `check_monitoring` :1176 訂閱 `events.order.{strategy_id}`）收到 parent 的 `OrderFilled`——**child 若也是 emulated 會再走同一個分岔**（:162-164）。"
+  },
+  {
+   "file": "crates/execution/src/order_manager/manager.rs",
+   "line": 513,
+   "title": "OUO：剩餘量的傳播與取消",
+   "description": "`Some(ContingencyType::Ouo) => {`——parent `leaves_qty` 歸零/關閉 → 取消 linked order；不然把 child 量改成 parent 的 `leaves_qty`（:519-520）。OTO 的反向處理在 :497-505（parent 零成交關閉 → 取消 child）。入口是 `handle_order_filled`（:437）與 `handle_order_updated`（:291）——**One-Updates-Other 把「剩餘量」傳播給另一腿**，對應 iterate 先 bids 後 asks 的跨邊考量。"
+  },
+  {
+   "file": "crates/common/src/factories/order.rs",
+   "line": 1302,
+   "title": "組裝廠：OrderFactory::bracket＋縫點",
+   "description": "bracket（:1137）預設兩腿出口互掛 **OUO**（:1145）、entry 掛 **OTO**（:1302）並以 `linked_order_ids` 指向 SL/TP——前面所有機制的最大公約數組裝。**縫點**：python/nautilus_trader/execution/__init__.pyi:210 整個 emulator 相關**只有 `OrderEmulatorConfig`（僅 `debug` 一欄）**，`OrderEmulator` 本體不在 Python 面——v1 可手動操作的 Python 類在 v2 消失，且 kernel.rs:303 建 adapter 時未消費任何 config（形同佔位）；Python 使用者真正的介面是 trading/__init__.pyi:395 `OrderFactory.spawn_limit` 的 `emulation_trigger` 參數（宣告 trigger，行為全在 crates）。\n\n系列導航：釋放後的執行路徑 → ［訂單流］[訂單流：一張訂單的旅程（submit → risk → execution → fill 回報）#1]；venue-native 觸發對照 → ［Backtest 回測鏈］[Backtest 回測鏈：同一顆 kernel 的歷史資料驅動#1]；emulated 狀態與復原 → ［Cache 與 persistence］[Cache 與 persistence：狀態的中心與落地#1]。"
+  }
+ ]
+}

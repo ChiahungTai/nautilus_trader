@@ -1,0 +1,86 @@
+{
+ "title": "15 - Order book：L1/L2/L3 訂單簿、own orders 與淨流動性視圖",
+ "description": "NT v2 cold-start 導覽第 15 條：高效能訂單簿的由內而外縱切。核心結構：`OrderBook` ＝兩側 `BookLadder`（BTreeMap 有序價格階梯＋order-id 反查 cache）；**一套 ladder 服務三種粒度**——`pre_process_order` 依 BookType 重寫 order_id（L1 用 side、L2 用 deterministic AHash 把價格壓成 ID、L3 保留 venue ID）。系統層：DataEngine 的 BookUpdater 把 deltas 套進 cache 書並**反方向派生 QuoteTick**；回測側 matching engine 自帶一本 book 消費同一套 delta（兩本書並行）。私有側：Cache 從 order events 維護 `OwnOrderBook`，`filtered_view` 扣掉自身掛單得淨視圖，`combined_with_opposite` 處理 binary markets 的 1−p parity。",
+ "steps": [
+  {
+   "file": "crates/model/src/orderbook/book.rs",
+   "line": 59,
+   "title": "pub struct OrderBook：三種粒度的共通載體",
+   "description": "`instrument_id`、`book_type: BookType`、`sequence`/`ts_last`/`update_count`，加上 `bids`/`asks` 兩個 `BookLadder`（:70-71，`pub(crate)`）。`BookType` enum 在 enums.rs:535-542：`L1_MBP=1, L2_MBP=2, L3_MBO=3`——**文件詞彙的 L3 是 MBO、L1/L2 都是 MBP**。所有上游（deltas/depth10/quote）與下游（cache/snapshotter/matching engine）都以這個 struct 為共通狀態。",
+   "pattern": "^[ \\t]*pub\\ struct\\ OrderBook\\ \\{[ \\t]*$"
+  },
+  {
+   "file": "crates/model/src/orderbook/ladder.rs",
+   "line": 117,
+   "title": "BookLadder：「高效能」的具體化",
+   "description": "`levels: BTreeMap<BookPrice, BookLevel>`（有序價格階梯，best price 即最大/最小鍵 O(log n)）＋ `cache: HashMap<u64, BookPrice>`（**order_id → 價格反查**，讓無 side 的 delta 可 O(1) 解析）＋ L1 batch 狀態機。`pub(crate)` 表示 ladder 是純內部結構不外露 Python。"
+  },
+  {
+   "file": "crates/model/src/orderbook/aggregation.rs",
+   "line": 66,
+   "title": "pre_process_order：一套結構吃三種來源的歸一化",
+   "description": "依 book type **重寫 order_id**：L1 用 side 當 ID、L2 用 deterministic AHash（seeds 全 0，:48-51，碰撞機率文檔論證 <10^-15）把價格壓成 u64、L3 保留 venue ID 但 F_TOB 用 side、零 ID 用價格雜湊。**L2「每檔一單」的聚合其實是靠 ID 技巧達成，不是另寫資料結構**——這是讀 v2 order book 最反直覺的一步。"
+  },
+  {
+   "file": "crates/model/src/orderbook/book.rs",
+   "line": 365,
+   "title": "apply_delta：四動作 dispatch（與 FFI 變體）",
+   "description": "`match delta.action {` → add/update/delete/clear（:366-369），每個都先過 `pre_process_order` 再交對應 ladder；無 side 的 delta 靠 ladder-cache 解析（:321-355）。**陷阱**：`apply_delta` 與 `apply_delta_unchecked` 並存的理由是 FFI——`Ustr` interning 不跨 PyO3 邊界共享，指標相等會誤判（:298-303）；Python 端對比時這是隱形地雷。integrity check 是自由函數 `book_check_integrity`（analysis.rs:217），apply 路徑不自動跑、需顯式叫。"
+  },
+  {
+   "file": "crates/data/src/engine/book.rs",
+   "line": 98,
+   "title": "BookUpdater：cache 書的活水（書可派生 quote）",
+   "description": "從 msgbus topic 收 deltas → `cache.order_book_mut()` 拿書 → `apply_deltas`（:103）→ 若 `emit_quotes_from_book` 則 `derive_quote_from_book`（:147，best bid/ask/size 組 QuoteTick）→ publish。**managed 訂閱時 DataEngine 替每檔商品裝一個 BookUpdater**——L1_MBP quote「從書派生」的正式答案；反方向 quote 也可驅動 L1 書（book.rs:1109 `update_quote_tick`，stale quote 跳過）。",
+   "pattern": "^[ \\t]*fn\\ handle\\(\\&self,\\ deltas:\\ \\&OrderBookDeltas\\)\\ \\{[ \\t]*$"
+  },
+  {
+   "file": "crates/data/src/engine/book.rs",
+   "line": 233,
+   "title": "BookSnapshotter：整本書的定時廣播",
+   "description": "`pub fn snapshot(&self, _event: TimeEvent)`——timer 觸發時把 cache 內書本 clone 出（scoped borrow，:243-252）逐本 `msgbus::publish_book(topic, &book)`（:255），topic 即 `data.book.snapshots.{venue}.{symbol}.{interval_ms}`。`subscribe_book_at_interval` 的供給端——策略 `on_book` 收到的整本 `OrderBook` 就是這裡發的（［資料流］[資料流：一個 Bar 的旅程（subscribe_bars → DataEngine → on_bar）#1] 的 book 變體）。",
+   "pattern": "^[ \\t]*pub\\ fn\\ snapshot\\(\\&self,\\ _event:\\ TimeEvent\\)\\ \\{[ \\t]*$"
+  },
+  {
+   "file": "crates/common/src/actor/data_actor.rs",
+   "line": 4163,
+   "title": "訂閱入口：subscribe_book_deltas",
+   "description": "策略/actor 端 API：註冊 typed handler 到 `data.book.deltas.*` topic，再組 `SubscribeCommand::BookDeltas`（:4178）發給 DataEngine——**topic 訂閱與引擎命令包成一個方法**（［資料流］[資料流：一個 Bar 的旅程（subscribe_bars → DataEngine → on_bar）#1] 的雙軌模式）；:4196/:4228 是 depth10 與 at_interval 變體。三條 book topics 全貌：`data.book.deltas/depth10/snapshots.*`（switchboard.rs:376-386）。",
+   "pattern": "^[ \\t]*pub\\ fn\\ subscribe_book_deltas\\([ \\t]*$"
+  },
+  {
+   "file": "crates/backtest/src/engine.rs",
+   "line": 1364,
+   "title": "回測閘口：route_data_to_exchange（兩本書並行）",
+   "description": "主迴圈對 exchange-routed 資料的分流（［Backtest 回測鏈］[Backtest 回測鏈：同一顆 kernel 的歷史資料驅動#1] 第 8 步的第一階段細看）：`Data::Delta/Deltas/Depth10` 走 `exchange_ref.process_order_book_*`（:1382-1393），Quote/Trade/Bar 走各自 process；MarkPrice/IndexPrice/Custom 直接 return。**模擬交易所吃的是原始 stream（不經 BookUpdater）**——回測維護兩本書：cache 書（策略視角）與 matching engine 自帶書（撮合視角），各自 apply 同一份 stream。",
+   "pattern": "^[ \\t]*fn\\ route_data_to_exchange\\(\\&mut\\ self,\\ data:\\ \\&Data\\)\\ \\{[ \\t]*$"
+  },
+  {
+   "file": "crates/execution/src/matching_engine/mod.rs",
+   "line": 1342,
+   "title": "撮合消費：process_order_book_delta 與 queue position",
+   "description": "matching engine 自帶 `book: OrderBook` 欄位（:106）；delta 套入後依 `queue_position` config 調整排隊（:1346-1352），快照/Clear 清 queue 並重設 ToB baseline，最後 `iterate` 推進撮合。**L1_MBP 書本直接忽略 delta 內容只推進時間**（:1336-1340 註解 \"L1 books are driven by top-of-book data only\"）；**queue position 模擬是 L2/L3 書的獨家能力**。"
+  },
+  {
+   "file": "crates/common/src/cache/mod.rs",
+   "line": 8080,
+   "title": "own book：自己的流動性鏡射",
+   "description": "`update_own_order_book`——無價單（MARKET 等）直接 return（:8081-8083）；無書且非封閉狀態新建 `OwnOrderBook`；closed 刪、否則 update 失敗 fallback add（:8102-8121）。呼叫點在 `update_order`（:5096-5100，**每個 order event 都鏡射**）。`OwnOrderBook` 本體在 model/orderbook/own.rs:220（兩側 `OwnBookLadder` 以 ClientOrderId 為鍵）。**own book 有兩個寫入者**：Cache（事件鏡射）與 ExecutionEngine submit 時（engine/mod.rs:2135，gated by `manage_own_order_books`）；資格判定 `has_price() && TIF 非 IOC/FOK`（own.rs:1007-1011）。",
+   "pattern": "^[ \\t]*pub\\ fn\\ update_own_order_book\\(\\&mut\\ self,\\ order:\\ \\&OrderAny\\)\\ \\{[ \\t]*$"
+  },
+  {
+   "file": "crates/model/src/orderbook/book.rs",
+   "line": 719,
+   "title": "filtered_view：淨流動性視圖",
+   "description": "簽名帶五個過濾參數：`own_book`、`depth`、`status`、`accepted_buffer_ns`、`now`——內部先 `bids/asks_filtered_as_map`（:653/:687，`filter_quantities` 的 max(0) 扣減）再重建成新 `OrderBook`（:763）。**扣掉自身掛單後回傳完整 OrderBook**，所有分析方法（`get_avg_px_for_quantity` 等）直接可用；status/accepted-buffer 過濾處理「掛單還沒出現在公共饋流」的競態。",
+   "pattern": "^[ \\t]*pub\\ fn\\ filtered_view\\([ \\t]*$"
+  },
+  {
+   "file": "crates/model/src/orderbook/own.rs",
+   "line": 480,
+   "title": "binary markets：combined_with_opposite（1−p parity）＆縫點",
+   "description": "拒絕相同 instrument_id（:481-486）；把 opposite 的 asks 翻成 bids、bids 翻成 asks，價格經 `transform_opposite_order`（:554 `Decimal::ONE - price`）parity 轉換後併入 clone——**NO 的 0.40 買單等價 YES 的 0.60 賣單**，合併後的 own book 直接餵 `filtered_view` 過濾公共書。**縫點**：python/nautilus_trader/model/__init__.pyi:3945 的 `filtered_view` ↔ 本檔 :719——注意**非機械映射的改名**：Rust `*_as_map` → Python `*_to_dict`、參數 `now` → `ts_now`；Python `apply_delta` 回 `None`（Rust 是 `Result`）；`BookLadder`/`pre_process_order` 為 `pub(crate)` 不暴露。`OwnOrderBook` 合約在 pyi:5045 起（`combined_with_opposite` :5092）。\n\n系列導航：deltas 訂閱路徑 → ［資料流］[資料流：一個 Bar 的旅程（subscribe_bars → DataEngine → on_bar）#1]；撮合消費 → ［Backtest 回測鏈］[Backtest 回測鏈：同一顆 kernel 的歷史資料驅動#1]；own book 的事件來源 → ［訂單流］[訂單流：一張訂單的旅程（submit → risk → execution → fill 回報）#1]。",
+   "pattern": "^[ \\t]*pub\\ fn\\ combined_with_opposite\\(\\&self,\\ opposite:\\ \\&Self\\)\\ \\->\\ Result<Self,\\ BookViewError>\\ \\{[ \\t]*$"
+  }
+ ]
+}

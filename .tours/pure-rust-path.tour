@@ -1,0 +1,81 @@
+{
+ "title": "30 - 純 Rust 路徑：不經 Python 的使用面與 testkit",
+ "description": "NT v2 cold-start 導覽第 30 條（系列收尾）：v2 的核心承諾——**「你可以寫 actor/strategy、跑 backtest、live 交易，全程無 Python runtime」**。這不是子集模擬：BacktestEngine 與 LiveNode 包著同一顆 `NautilusKernel`（research-to-live parity 的結構保證），`python` feature 只在原 struct 上「附加」PyO3 屬性（cfg_attr 双軌）——不帶該 feature 編譯時屬性完全消失。擴充樣板是「**core 欄位＋巨集**」（`nautilus_strategy!`/`nautilus_actor!`，巨集不做繼承而是把 trait impl 指向你的 core 欄位）；testkit 的 tester 就是**用同一個巨集造的普通 strategy**——樣板完備性的活證明。明文限制：Rust 面無 Controller、無 Tearsheets、無 config serialization。",
+ "steps": [
+  {
+   "file": "docs/concepts/rust.md",
+   "line": 4,
+   "title": "命題句：without Python（例外錨 docs）",
+   "description": "\"You can write actors, strategies, run backtests, and trade live without Python.\"——整條 tour 的命題出處；同頁的 capability matrix（:46-48）標明 **v2 Rust 缺三項：Controller、Tearsheets、config serialization**，其餘核心（BacktestEngine/BacktestNode/LiveNode/matching/indicators/exec algorithms）全為 ✓——限制明言在先。"
+  },
+  {
+   "file": "docs/concepts/rust.md",
+   "line": 93,
+   "title": "怎麼依賴：crates.io 發佈＋feature 組裝",
+   "description": "`nautilus-backtest = \"0.61\"`——Project setup 段的 Cargo.toml 範例：`nautilus-model` 帶 `features = ［\"stubs\"］`、`nautilus-trading` 帶 `features = ［\"examples\"］`；live 另加 `nautilus-live`＋adapter crate。**純 Rust 專案不需 build 整個 repo**——crates 已發佈 crates.io；docs 建議 mimalloc 全域 allocator（否則 Windows 上 hot-loop 開銷可達一半）；MSRV 1.97.1。"
+  },
+  {
+   "file": "crates/trading/src/lib.rs",
+   "line": 109,
+   "title": "功能即 feature：examples gate",
+   "description": ":110 `pub mod examples;`——EmaCross、GridMarketMaker 等範例 strategy 整個模組由 `examples` feature 控制（Cargo.toml:26 `examples = ［\"nautilus-indicators\"］`）。**v2「功能即 feature」的組裝哲學**：範例不是預設編譯進 crate，依賴方 opt-in，核心保持精瘦。"
+  },
+  {
+   "file": "crates/trading/src/examples/strategies/ema_cross/strategy.rs",
+   "line": 102,
+   "title": "完整例：nautilus_strategy!(EmaCross)",
+   "description": "struct 持 `core: StrategyCore`（:43）＋兩個 `ExponentialMovingAverage`（**Rust 指標 crate**）、`self.order().market(...)` 下單（:86-98）、`impl DataActor` 的 `on_start` 訂閱 quotes。**純 Rust 擴充面與 Python 等價**——訂閱、指標、下單全在 Rust 型別系統內，巨集一行完成 runtime 接線。"
+  },
+  {
+   "file": "crates/trading/src/macros.rs",
+   "line": 69,
+   "title": "巨集真身：core 欄位＋trait impl 的統一樣板",
+   "description": "`macro_rules! nautilus_strategy`——展開體（:79-112）生成三個 impl：`config()`、`DataActorNative`＋`StrategyNative`（**委派給你的 core 欄位**）、`impl Strategy`（可帶額外 hook 區塊）。**巨集不做繼承（Rust 無繼承）**——把 trait impl 指向 core 欄位；`nautilus_actor!` 在 common/macros.rs:59、`nautilus_execution_algorithm!` 在同檔 :161（無 block 時 compile_error 強制 `on_order`）。"
+  },
+  {
+   "file": "crates/backtest/examples/engine_ema_cross.rs",
+   "line": 113,
+   "title": "最小純 Rust 回測：五步流程",
+   "description": "全在本檔：`add_venue`（:99，SimulatedVenueConfig builder）、`add_instrument`（:111，`audusd_sim()`）、**`add_strategy(EmaCross::new(...))`（:113）**、`add_data`（:121，**程式自製合成 quote——無 Python、無 catalog**）、`run`（:122）。最小可運行的純 Rust 回測；catalog 路徑是 `BacktestNode`＋streaming feature 的 node_ema_cross.rs。"
+  },
+  {
+   "file": "crates/backtest/src/engine.rs",
+   "line": 95,
+   "title": "引擎真身：與 LiveNode 同一顆 kernel",
+   "description": "第一個欄位就是 `kernel: NautilusKernel`（:96）——**BacktestEngine 不是模擬器殼，而是包著與 LiveNode 同基礎的 kernel 加 SimulatedExchange**（［Backtest 回測鏈］[Backtest 回測鏈：同一顆 kernel 的歷史資料驅動#1] 第 3 步的 research-to-live parity 結構保證）；`run()` 簽名同步（:664），對照 `LiveNode::run` 是 async——兩者呼叫形態不同。",
+   "pattern": "^[ \\t]*pub\\ struct\\ BacktestEngine\\ \\{[ \\t]*$"
+  },
+  {
+   "file": "crates/adapters/okx/examples/node_exec_tester.rs",
+   "line": 92,
+   "title": "純 Rust live：LiveNode builder 鏈",
+   "description": "`LiveNode::builder(trader_id, environment)?` → `with_exec_engine_config` → `add_data_client`（OKX factory＋config）→ `add_exec_client` → `with_reconciliation(true)` → `build()`；:127-128 `node.add_strategy(tester)?; node.run().await?;`（`#［tokio::main］` :52，tester 來自 `nautilus_testkit::testers`）。**v1 TradingNode 已不存在——v2 live 的唯一入口是 LiveNode builder**（［Adapter］[Adapter 整合：venue client trait、factory 生產線與 LiveNode 接線#1] 第 10-11 步的接線全在此例）。"
+  },
+  {
+   "file": "crates/live/src/node/mod.rs",
+   "line": 167,
+   "title": "雙軌結構：cfg_attr 附加的 Python 屬性",
+   "description": "struct 上方 :159-166 是 `#［cfg_attr(feature = \"python\", pyo3::pyclass(...))］` 與 stub-gen derive——**python feature 只在原 struct 上「附加」屬性，本體欄位（kernel/runner/exec_manager...）無 Python 依賴**；不帶該 feature 編譯時屬性完全消失。「純 Rust＝無縫」的結構證據。LiveNode 內部計時走 `dst::time`（:90 import）——節點超時/deadline 全經 DST 抽象，可被虛擬化（［DST］[DST：確定性模擬測試——seed、seam 與閘門#1]）。",
+   "pattern": "^[ \\t]*pub\\ struct\\ LiveNode\\ \\{[ \\t]*$"
+  },
+  {
+   "file": "crates/testkit/src/testers/exec/strategy.rs",
+   "line": 81,
+   "title": "testkit 的啟示：tester 就是普通 strategy",
+   "description": "`nautilus_strategy!(ExecTester, { fn external_order_claims(...) })`——**tester 不是特殊框架類型**：`core: StrategyCore` 欄位（:58）＋巨集帶 hook，用戶擴充樣板原封不動造測試工具（DataTester 對應地用 `nautilus_actor!(DataTester)`，testers/data/actor.rs:55）——**巨集樣板完備性的活證明**。testkit 預設 features 含 testers/datasets，`python` 是可選——純 Rust 用 testkit 完全不拉 PyO3。"
+  },
+  {
+   "file": "crates/model/src/instruments/stubs.rs",
+   "line": 431,
+   "title": "測試儀器：stubs feature",
+   "description": "`pub fn audusd_sim() -> CurrencyPair`——`#［fixture］` 標注的測試儀器工廠（同檔還有 gbpusd_sim/equity_aapl 等），模組由 `#［cfg(any(test, feature = \"stubs\"))］` gate（instruments/mod.rs:40）。**Python 側 `TestInstrumentProvider`（testkit/providers.py:98，純 Python）的 Rust 對應物**——兩者經不同機制達成同一目的；engine_ema_cross.rs 的 `audusd_sim()` 就是從這裡來。",
+   "pattern": "^[ \\t]*pub\\ fn\\ audusd_sim\\(\\)\\ \\->\\ CurrencyPair\\ \\{[ \\t]*$"
+  },
+  {
+   "file": "crates/live/src/node/mod.rs",
+   "line": 252,
+   "title": "縫點收尾：無縫但非無限（fail-loud）",
+   "description": "`#［cfg(not(feature = \"python\"))］` 反向 gate——:248 正向 gate 處理 `config.controller`（importable controller 是 Python 路徑專屬），本行反向分支直接 `anyhow::bail!(\"...requires the python feature\")`。**cfg 不對稱被顯式轉成 runtime 錯誤而非靜默退化**。另兩組縫：① `add_builtin_strategy`（python/node.rs:992）只存在 PyO3 wrapper 上——native 側一律泛型 `add_strategy(具體型別)`（:2540），字串註冊入口在 native API 不存在；② python testkit `__init__.py:17` 全來自 `_libnautilus.testkit`（crates/testkit 的 PyO3 再輸出）——**v2 的 Python testkit 不是獨立程式碼**。\n\n系列導航：kernel 同構 → ［Backtest 回測鏈］[Backtest 回測鏈：同一顆 kernel 的歷史資料驅動#1]；巨集樣板的 Python 側 → ［Strategy 生命週期］[Strategy 生命週期：一個 Python subclass 背後的 Rust 引擎#1]；builder 接線 → ［Adapter 整合］[Adapter 整合：venue client trait、factory 生產線與 LiveNode 接線#1]；dst 計時抽象 → ［DST］[DST：確定性模擬測試——seed、seam 與閘門#1]。系列完整索引見 `.tours/README.md`。"
+  }
+ ]
+}

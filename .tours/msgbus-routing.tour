@@ -1,0 +1,87 @@
+{
+ "title": "11 - MessageBus 路由：typed router、endpoint 與 topic 命名真相源",
+ "description": "NT v2 cold-start 導覽第 11 條：整個系統的解耦中樞。第一眼修正：`MessageBus` **不是字串匯流排**——它是持有約 20 個 per-type `TopicRouter<T>` 欄位的容器（typed dispatch 約 10x 快的效能動機）。兩種位址：**endpoint**（point-to-point 單 handler，`DataEngine.queue_execute` 元件.動作命名）與 **topic**（pub/sub，`data.bars.{bar_type}` 小寫樹）。最大陷阱：**typed 與 Any 路徑資料結構分離，混用 publish/subscribe API 會靜默丟訊息**（模組文檔明言）。底層是 `Rc` ＋ thread-local 的單線程設計，分派機器有 re-entrancy 防護。",
+ "steps": [
+  {
+   "file": "crates/common/src/msgbus/core.rs",
+   "line": 227,
+   "title": "pub struct MessageBus：路由表本體（雙軌）",
+   "description": "欄位群就是 bus 的解剖圖：untyped 側的 `subscriptions`/`topics`/`endpoints`（:237-239）＋ `correlation_index`（:240），以及 **約 20 個 typed router 欄位**（:241-259——`router_quotes`、`router_bars: TopicRouter<Bar>` :243、`router_deltas`…）與 typed endpoint maps（:274-283）。模組文檔（:20-84）載明 typed 與 Any-based 雙軌的效能動機——**「string bus」的錯覺在這裡消解**。",
+   "pattern": "^[ \\t]*pub\\ struct\\ MessageBus\\ \\{[ \\t]*$"
+  },
+  {
+   "file": "crates/common/src/msgbus/switchboard.rs",
+   "line": 363,
+   "title": "define_switchboard!：topic 命名的單一真相源",
+   "description": "巨集表逐行宣告動態 topic 的鍵與格式：bars 是 `\"data.bars.{}\"` 用 `BarType` 當 key（:396-398）、quotes/trades 用 `InstrumentId`（:388-394）、`events.order.{strategy_id}`（:464-466）。巨集為每個 topic 生成帶 cache 的 getter——**離開這裡沒有第二個地方手寫 topic 字串**（v1 的散落字串已收編）。"
+  },
+  {
+   "file": "crates/common/src/msgbus/switchboard.rs",
+   "line": 121,
+   "title": "MessagingSwitchboard：endpoint 常量（queue vs direct）",
+   "description": "`pub fn data_engine_queue_execute() -> MStr<Endpoint>` 回傳 `\"DataEngine.queue_execute\"`（:122）——鄰近還有 `data_engine_execute`（:128，direct dispatch）、`exec_engine_process`（:187）、`portfolio_update_order`（:231）。**endpoint 與 topic 是兩種位址**：p2p 單 handler（重複註冊會替換）vs pub/sub 多訂閱；`*.queue_execute`（排隊）與 `*.execute`（直達）兩級語義在檔首文檔（:18-28）——runner 排序 vs 內部直呼。",
+   "pattern": "^[ \\t]*pub\\ fn\\ data_engine_queue_execute\\(\\)\\ \\->\\ MStr<Endpoint>\\ \\{[ \\t]*$"
+  },
+  {
+   "file": "crates/common/src/msgbus/typed_handler.rs",
+   "line": 58,
+   "title": "TypedHandler<T>：handler 的通用貨幣",
+   "description": "`pub struct TypedHandler<T>(pub Rc<dyn Handler<T>>)`——doc 明言「Uses `Rc` intentionally (not `Arc`) for single-threaded use」：**thread-local 單線程設計的根基**，訊息以 `&T` 傳遞零克隆。同檔 :326 `TypedIntoHandler` 是 ownership 變體——command 類（`TradingCommand`/`DataCommand`）按值傳遞，資料 handler 用 borrow 版，**同檔兩種 handler 對應 `&T` vs `T` 介面**。",
+   "pattern": "^[ \\t]*pub\\ struct\\ TypedHandler<T:\\ 'static\\ \\+\\ \\?Sized>\\(pub\\ Rc<dyn\\ Handler<T>>\\);[ \\t]*$"
+  },
+  {
+   "file": "crates/common/src/msgbus/typed_router.rs",
+   "line": 118,
+   "title": "TopicRouter<T>：路由表＋匹配快取",
+   "description": "`subscriptions: Vec<TypedSubscription<T>>` ＋ `topic_cache: IndexMap<MStr<Topic>, SmallVec<［usize; 64］>>`（:120-122）——匹配結果快取是效能核心。`TypedSubscription`（:41）帶 `priority: u32`；`delivery_order`（:64-70）定義 **priority 降序、pattern 字典序、handler_id 升序**。subscribe 時全量重排序並清空整個 cache（:193-195）。",
+   "pattern": "^[ \\t]*pub\\ struct\\ TopicRouter<T:\\ 'static>\\ \\{[ \\t]*$"
+  },
+  {
+   "file": "crates/common/src/msgbus/api.rs",
+   "line": 358,
+   "title": "subscribe_bars：typed facade 的長相",
+   "description": "三行程式：`get_message_bus().borrow_mut().router_bars.subscribe(pattern, handler, priority.unwrap_or(0))`——**直接指進 MessageBus 的 `router_bars` 欄位**。同型 API 遍布整檔（subscribe_quotes :334、subscribe_order_events :439 等）：每種型別一對專用函式、沒有泛型對外暴露、沒有字串查表——這是「typed router」最具體的呼叫面。",
+   "pattern": "^[ \\t]*pub\\ fn\\ subscribe_bars\\(pattern:\\ MStr<Pattern>,\\ handler:\\ TypedHandler<Bar>,\\ priority:\\ Option<u32>\\)\\ \\{[ \\t]*$"
+  },
+  {
+   "file": "crates/common/src/msgbus/api.rs",
+   "line": 1084,
+   "title": "publish_bar：typed publish＋external egress 一條龍",
+   "description": "委派 `publish_typed` 填 buffer 經 `router_bars.fill_matching_handlers` 分派，隨後 :1092 `forward_to_external_egress(topic, BusPayloadType::Bar, bar)` 把可序列化型別**同步**送往外部 stream（Redis 等）——in-process 分派與跨節點 egress 在同一個 API 完成。對照 `publish_any`（:948）只有 downcast 成 `CustomData` 成功才轉發 egress。",
+   "pattern": "^[ \\t]*pub\\ fn\\ publish_bar\\(topic:\\ MStr<Topic>,\\ bar:\\ \\&Bar\\)\\ \\{[ \\t]*$"
+  },
+  {
+   "file": "crates/common/src/msgbus/api.rs",
+   "line": 1303,
+   "title": "publish_typed：re-entrancy 的分派機器",
+   "description": "核心骨架：:1312 `tls.with_borrow_mut(std::mem::take)` 取出 thread-local handler buffer → :1316-1320 **在 borrow scope 內**填 buffer → **scope 結束後才**逐一 `handler.handle(message)`（:1322）。註解明言「Borrow scope ends before dispatch to support re-entrant publishes」——**handler 內可以再 publish**（strategy 在 on_bar 裡下單就是靠這個）；TLS buffer 複用（cap 64）讓熱路徑零配置。invariants（:1298-1301）：fill 期間不可再 publish。",
+   "pattern": "^[ \\t]*fn\\ publish_typed<T:\\ 'static>\\([ \\t]*$"
+  },
+  {
+   "file": "crates/common/src/msgbus/matching.rs",
+   "line": 35,
+   "title": "is_matching：萬用字元的真實語義",
+   "description": "先走無萬用字元的 fast path（:37 bytes 比較），否則 :41 `is_matching_greedy` two-pointer 貪婪回溯（O(n+m) 典型）。測試表（:91-97）實證：**`*` 匹配零或多字元（字元級，非 segment 級——`data.*` 能匹配整個 `data.quotes.BINANCE`）、`?` 恰一字元、不支援 `［seq］` 字元集**。typed 的 `fill_matching_handlers`（typed_router.rs:348）與 untyped 的路徑都呼叫它。",
+   "pattern": "^[ \\t]*pub\\ fn\\ is_matching\\(topic:\\ \\&\\[u8\\],\\ pattern:\\ \\&\\[u8\\]\\)\\ \\->\\ bool\\ \\{[ \\t]*$"
+  },
+  {
+   "file": "crates/common/src/msgbus/api.rs",
+   "line": 948,
+   "title": "publish_any：untyped 逃生口（與最大陷阱）",
+   "description": "`pub fn publish_any(topic: MStr<Topic>, message: &dyn Any)`——走 MessageBus 的 `topics` map（**非任何 typed router**），custom data 與 Python interop 的唯一通道。**本 tour 最重要的陷阱**（core.rs:65-72 模組文檔）：typed publish 配 Any subscribe（或反之）**不會報錯，訊息直接消失**——「Mixing them causes silent message loss」。寫 custom data 時沿 ［資料流］[資料流：一個 Bar 的旅程（subscribe_bars → DataEngine → on_bar）#1] 第 12 步的 `handle_data` → `on_data` 路徑走才安全。",
+   "pattern": "^[ \\t]*pub\\ fn\\ publish_any\\(topic:\\ MStr<Topic>,\\ message:\\ \\&dyn\\ Any\\)\\ \\{[ \\t]*$"
+  },
+  {
+   "file": "crates/data/src/engine/mod.rs",
+   "line": 308,
+   "title": "引擎接線的標準形式：DataEngine 的 endpoint 註冊",
+   "description": "`msgbus::register_data_command_endpoint(` 把 `DataEngine.queue_execute` 綁到 sender（:308-313）；:299-306 把 `DataEngine.execute` 綁到 weak-ref 直呼；:317 起用 `register_any` 註冊多型的 `DataEngine.process`。**標準形式**：endpoint 名取自 `MessagingSwitchboard` 常量（不手寫字串）、handler 用 `TypedIntoHandler::from(closure)` 捕獲 `WeakCell`；一個引擎註冊多個 endpoint 各司 dispatch 語義。ExecutionEngine 同款在 engine/mod.rs:204（［訂單流］[訂單流：一張訂單的旅程（submit → risk → execution → fill 回報）#1] 第 10 步）。"
+  },
+  {
+   "file": "crates/portfolio/src/portfolio.rs",
+   "line": 360,
+   "title": "priority 10：內建元件先收事件＆縫點收尾",
+   "description": "`msgbus::subscribe_order_events(\"events.order.*\".into(), update_order_handler, Some(10))`——quotes/bars/position/account 全是 priority 10 萬用訂閱（:347-370），另 :342 註冊 endpoint 版。**priority 語義活例**：內建元件（DataEngine `msgbus_priority: 10` data/engine/mod.rs:277、RiskEngine 同）用高 priority 保證在一般訂閱者前收到事件先更新會計（higher first，tie-break 見第 5 步）。**縫點**：python/nautilus_trader/common/__init__.pyi:1226 的 `class MessageBus:` 是**字串位址＋Any handler** 合約（register/subscribe/publish 全字串）——只映射到 Rust 真身的 untyped `topics`/`endpoints` 兩個 map，**typed router 矩陣完全隱藏在 crates 層**：同一個 MessageBus 名字在兩側抽象高度不同。\n\n系列導航：publish_bar 的消費端 → ［資料流］[資料流：一個 Bar 的旅程（subscribe_bars → DataEngine → on_bar）#1]；handler 反查 → ［Actor 模式］[Actor 模式：DataActor、registry 與一個 bar 的 dispatch#1]；endpoint 治理 → ［訂單流］[訂單流：一張訂單的旅程（submit → risk → execution → fill 回報）#1]；bus tap → ［Event-store replay］[Event#1]。"
+  }
+ ]
+}

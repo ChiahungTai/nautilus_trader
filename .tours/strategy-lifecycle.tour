@@ -1,0 +1,89 @@
+{
+ "title": "05 - Strategy 生命週期：一個 Python subclass 背後的 Rust 引擎",
+ "description": "NT v2 cold-start 導覽第 5 條：策略從註冊到停止的時間軸縱切。核心身世：`from nautilus_trader.trading import Strategy` 拿到的不是 Python 類，是 `#[pyclass(subclass)]` 的 **PyStrategy**——`trait Strategy: DataActor`（Strategy = DataActor ＋訂單/持倉管理）的 PyO3 橋。生命週期走 Component 狀態機（Starting→on_start→StartCompleted），**Rust 預設 on_start 先跑、你的 Python override 後跑**；事件回流 specific→general 且只在 RUNNING dispatch；收尾是 stop→reset→dispose 三件組（**v2 已無 decompose**）。沿這條走完，你會知道 `self.subscribe_bars()` 與 `on_order_filled()` 背後的每一層。",
+ "steps": [
+  {
+   "file": "python/nautilus_trader/trading/__init__.pyi",
+   "line": 593,
+   "title": "你在 Python 看到的：on_start 合約（與整批 on_* 家族）",
+   "description": "`def on_start(self) -> None: ...`——pyo3_stub_gen 生成的 stub。同檔還有你要覆寫的整批合約：:610 `on_bar`、:639 `on_order_filled`、以及 `on_stop`/`on_event` 等。**這些方法體全是 `...`——真身與 dispatch 橋在 Rust**（本條 tour 的終點會回來對照）。"
+  },
+  {
+   "file": "crates/trading/src/strategy/config.rs",
+   "line": 45,
+   "title": "StrategyConfig：訂製點真身",
+   "description": "`pub struct StrategyConfig {`——`strategy_id`、`order_id_tag`（多策略唯一性）、`manage_gtd_expiry`、`manage_stop`、market-exit 系列欄位。帶 `#［pyclass(subclass, from_py_object)］`＋bon `Builder`＋`serde(deny_unknown_fields)`——**Python 的 `StrategyConfig(manage_stop=True)` 源頭就是這個 Rust struct**，未知欄位直接報錯（子類要 pop 自訂欄位）。",
+   "pattern": "^[ \\t]*pub\\ struct\\ StrategyConfig\\ \\{[ \\t]*$"
+  },
+  {
+   "file": "crates/trading/src/strategy/mod.rs",
+   "line": 105,
+   "title": "trait Strategy: DataActor——身世宣告",
+   "description": "`pub trait Strategy: DataActor {`——「Strategy 是加了訂單/持倉管理的 DataActor」這句文件的型別化。所有 `on_order_*` hook、`handle_order_event` dispatch、`stop` 都定義在這個 trait 的 default method；Rust 作者用 `nautilus_strategy!` 巨集生成實作。DataActor 底座本身 → ［Actor 模式］[Actor 模式：DataActor、registry 與一個 bar 的 dispatch#1]。",
+   "pattern": "^[ \\t]*pub\\ trait\\ Strategy:\\ DataActor\\ \\{[ \\t]*$"
+  },
+  {
+   "file": "crates/trading/src/python/strategy.rs",
+   "line": 1294,
+   "title": "PyStrategy：Python subclass 的橋接真身",
+   "description": ":1288-1292 `#［pyclass(name = \"Strategy\", unsendable, subclass, weakref)］`——內部是 `Rc<UnsafeCell<PyStrategyInner>>`，Inner 包 `StrategyCore` ＋ `py_self` **弱引用**（trader 持有 wrapper 時使用者實例仍可被 GC）。注意 :2127 有 `py_on_start(&mut self) {}` 這種 pyclass 上的**空 no-op**——讓 Python 端看得到可覆寫的基底方法，**別把它誤當實作**；真正 dispatch 走 Inner 的 `impl Strategy`/`impl DataActor`。",
+   "pattern": "^[ \\t]*pub\\ struct\\ PyStrategy\\ \\{[ \\t]*$"
+  },
+  {
+   "file": "crates/live/src/node/mod.rs",
+   "line": 2540,
+   "title": "LiveNode::add_strategy：live 註冊入口",
+   "description": "先 preflight external order claims / OMS override，:2578 委派 `self.kernel.trader.borrow_mut().add_strategy(strategy)`；Node 非 Idle 時拒絕新增——**註冊失敗不留半套 claims**。backtest 側同等入口在 `BacktestEngine::add_strategy`（見 ［Backtest 回測鏈］[Backtest 回測鏈：同一顆 kernel 的歷史資料驅動#1] 第 3 步的 kernel 結構）。",
+   "pattern": "^[ \\t]*pub\\ fn\\ add_strategy<T>\\(\\&mut\\ self,\\ mut\\ strategy:\\ T\\)\\ \\->\\ anyhow::Result<\\(\\)>[ \\t]*$"
+  },
+  {
+   "file": "crates/system/src/trader.rs",
+   "line": 738,
+   "title": "Trader::add_strategy：註冊即接線",
+   "description": "一次完成四件事：① `prepare_strategy_for_registration`（:679——order ID tag 從 strategy_id 最後一個 hyphen 段派生、無 tag 自動派 `000` 起算、重複直接 bail）；② 向 portfolio register core；③ clock 預設 TimeEvent handler；④ :774-795 `TypedHandler` 訂閱 `events.order.{strategy_id}`/`events.position.{strategy_id}` topic——**後面所有事件回流的接線起點**（［訂單流］[訂單流：一張訂單的旅程（submit → risk → execution → fill 回報）#1] 第 12 步的消費端）。",
+   "pattern": "^[ \\t]*pub\\ fn\\ add_strategy<T>\\(\\&mut\\ self,\\ mut\\ strategy:\\ T\\)\\ \\->\\ anyhow::Result<\\(\\)>[ \\t]*$"
+  },
+  {
+   "file": "crates/system/src/kernel.rs",
+   "line": 752,
+   "title": "Kernel::start_trader：啟動鏈源頭",
+   "description": "load_state → order_emulator.start() → :772 `Trader::start_with_component_callbacks`；失敗立即 `stop_trader_after_start_failure` 回滾並存狀態。**live 在 clients 連線、instruments 進 cache 後才呼叫**；對照 :651 `Kernel::start`——backtest 的同步路徑（［Backtest 回測鏈］[Backtest 回測鏈：同一顆 kernel 的歷史資料驅動#1] 第 3 步）。上游編排 → ［LiveNode 生命週期］[LiveNode 生命週期：從 Python 合約到 Rust 事件迴圈#1]。",
+   "pattern": "^[ \\t]*pub\\ fn\\ start_trader\\(\\&mut\\ self\\)\\ \\->\\ anyhow::Result<\\(\\)>\\ \\{[ \\t]*$"
+  },
+  {
+   "file": "crates/common/src/component.rs",
+   "line": 117,
+   "title": "Component::start：策略、actor、引擎共用的狀態機",
+   "description": "`transition_state(Start)` 進 `Starting` → :120 `self.on_start()` → 成功才 `StartCompleted`；`on_start` 失敗會 halt 轉移。Trader 的啟動迴圈（逐 strategy_id 經 component registry）最終落到這個泛用 trait 方法——**整個系統只有一套生命週期狀態機**（INITIALIZED/READY/RUNNING/…，［Actor 模式］[Actor 模式：DataActor、registry 與一個 bar 的 dispatch#1] 會再看它）。",
+   "pattern": "^[ \\t]*fn\\ start\\(\\&mut\\ self\\)\\ \\->\\ anyhow::Result<\\(\\)>\\ \\{[ \\t]*$"
+  },
+  {
+   "file": "crates/trading/src/python/strategy.rs",
+   "line": 1057,
+   "title": "縫點：雙層 on_start——Rust 家事先、Python 後",
+   "description": "`impl DataActor for PyStrategyInner` 的 `on_start`：先跑 `Strategy::on_start(self)?`（Rust 預設：log ＋ `manage_gtd_expiry` 時 reactivate GTD timers），**然後才** `dispatch_on_start()`（:334，:336 `py_self.call_method0(py, \"on_start\")` 用弱引用回呼你的 override）。分層契約：**Rust 家事在使用者程式碼之前完成**。工具箱方法（如 `subscribe_bars` :2589）入口都有 `ensure_registered()`——註冊前用 `clock`/`cache` 會 raise 的機制就在這。",
+   "pattern": "^[ \\t]*fn\\ on_start\\(\\&mut\\ self\\)\\ \\->\\ anyhow::Result<\\(\\)>\\ \\{[ \\t]*$"
+  },
+  {
+   "file": "crates/trading/src/strategy/mod.rs",
+   "line": 1285,
+   "title": "handle_order_event：specific → general 的 dispatch",
+   "description": "事件回流的閘門：無條件 log，但 :1336 `if state != ComponentState::Running { return; }` 擋掉停機後事件（GTD timer 清理例外地在 gate 前執行，避免 timer 洩漏）；:1369-1388 match **先叫 specific handler（:1569 `on_order_filled` 等）再叫 general 的 `on_order_event`**。Python 端經 :574 `dispatch_on_order_filled`（`call_method1`）回你的 override——與第 1 步的 .pyi 合約閉環。",
+   "pattern": "^[ \\t]*fn\\ handle_order_event\\(\\&mut\\ self,\\ event:\\ OrderEventAny\\)[ \\t]*$"
+  },
+  {
+   "file": "crates/trading/src/strategy/mod.rs",
+   "line": 1921,
+   "title": "Strategy::stop：停止不是單向開關",
+   "description": "`manage_stop=true` 時先 market exit 再停——**回傳 `false` 表示「延後停止直到出場完成」**（pending_stop / is_exiting 狀態在此維護）；Trader 停機時經 `strategy_stop_fns` 註冊的 closure 呼叫這裡（trader.rs:830-838）。config 訂製點（第 2 步）在停止路徑發揮作用——`Trader::stop_components`（:1376）尊重回傳值決定是否續走。",
+   "pattern": "^[ \\t]*fn\\ stop\\(\\&mut\\ self\\)\\ \\->\\ bool[ \\t]*$"
+  },
+  {
+   "file": "crates/system/src/trader.rs",
+   "line": 1483,
+   "title": "收尾三件組：reset → 對照 dispose",
+   "description": "`reset_components` 依序 reset actors、strategies、exec algorithms（經 `Component::reset` → `on_reset` → Python `dispatch_on_reset`）；對照 :1508 `dispose_components`（retire ＋清 clock）；系統層入口在 `Kernel::reset`（kernel.rs:903）/`Kernel::dispose`（:925）。**v2 已沒有 `decompose`**（rg 全 repo 零命中）——v1 語彙在這裡要更新。\n\n系列導航：DataActor 底座 → ［Actor 模式］[Actor 模式：DataActor、registry 與一個 bar 的 dispatch#1]；事件的生產端 → ［訂單流］[訂單流：一張訂單的旅程（submit → risk → execution → fill 回報）#1]；啟動的上游 → ［LiveNode 生命週期］[LiveNode 生命週期：從 Python 合約到 Rust 事件迴圈#1]。",
+   "pattern": "^[ \\t]*pub\\ fn\\ reset_components\\(\\&mut\\ self\\)\\ \\->\\ anyhow::Result<\\(\\)>\\ \\{[ \\t]*$"
+  }
+ ]
+}

@@ -1,0 +1,89 @@
+{
+ "title": "06 - Actor 模式：DataActor、registry 與一個 bar 的 dispatch",
+ "description": "NT v2 cold-start 導覽第 6 條：v2 一切資料驅動組件的底座。核心結構：`trait DataActor: Component` 是能力面，可重用的 `DataActorCore` 持有狀態（clock/cache 是 Option，**註冊時才接線**）；Strategy 不是繼承而是 **trait 子化＋core 組合**（StrategyCore 內嵌一顆 DataActorCore）。最深的機制：msgbus handler 手上只有 actor_id 字串，靠 **thread-local ACTOR_REGISTRY 反查**找回 `&mut actor`——`Rc` 而非 `Arc`（單線程設計）、aliasing 是文件自述的已知風險。Trader 只記 actor_ids、不持有 actor 本體。",
+ "steps": [
+  {
+   "file": "python/nautilus_trader/common/__init__.pyi",
+   "line": 667,
+   "title": "你在 Python 看到的：DataActor 合約",
+   "description": "`class DataActor:`——pyo3_stub_gen 生成的 stub。往下掃 :731 `def on_bar(...)`、:801 `def subscribe_bars(...)`、:711 `def register_indicator_for_bars(...)`——**全是空 stub**。Python 的 DataActor subclass 要能被回呼，靠的是 crates 側的轉發機制（下一站）。",
+   "pattern": "^[ \\t]*class\\ DataActor:[ \\t]*$"
+  },
+  {
+   "file": "crates/common/src/python/actor.rs",
+   "line": 783,
+   "title": "縫點：PyDataActor——subclass＋weakref 橋",
+   "description": ":775-781 `#［pyclass(module = \"nautilus_trader.common\", name = \"DataActor\", unsendable, subclass, weakref)］`——內部 `PyDataActorInner`（:200）持 `py_self: Option<Py<PyWeakrefReference>>`；`dispatch_on_bar`（:463）透過 weakref 呼回 Python instance。完整閉環：Rust `DataActor for PyDataActorInner` 的 `on_bar`（:1091）→ dispatch → Python 子類方法。**與 PyStrategy 同一款橋**（［Strategy 生命週期］[Strategy 生命週期：一個 Python subclass 背後的 Rust 引擎#1] 第 4 步）。",
+   "pattern": "^[ \\t]*pub\\ struct\\ PyDataActor\\ \\{[ \\t]*$"
+  },
+  {
+   "file": "crates/common/src/actor/data_actor.rs",
+   "line": 243,
+   "title": "trait DataActor: Component：能力面",
+   "description": "v2 一切資料型 actor/strategy 的能力面 trait（supertrait 是 `Component`）。:300 起可看到未 override 的 on_start/on_bar 等預設會 `log::warn`。對照 mod.rs:40 的最小 `Actor` trait（只管 id/handle/as_any）——「能力面」與「訊息最小介面」分層；`DataActorNative`（:171）則是 native-only 的 core 存取（過不了 PyO3 邊界）。",
+   "pattern": "^[ \\t]*pub\\ trait\\ DataActor:\\ Component\\ \\{[ \\t]*$"
+  },
+  {
+   "file": "crates/common/src/actor/data_actor.rs",
+   "line": 2986,
+   "title": "DataActorCore：可重用核心——註冊時才接線",
+   "description": "`pub struct DataActorCore {`——`actor_id`、`config`、`clock: Option<Rc<RefCell<dyn Clock>>>`（註解 \"Wired up on registration\"）、`state: ComponentState`、每種資料型別一個的 `*_handlers` map（unsubscribe 反查用）、`indicators: Indicators`。**clock/cache 是 Option——解釋了為什麼註冊前用 `self.clock` 會 raise**（［Strategy 生命週期］[Strategy 生命週期：一個 Python subclass 背後的 Rust 引擎#1] 第 9 步的 ensure_registered）。",
+   "pattern": "^[ \\t]*pub\\ struct\\ DataActorCore\\ \\{[ \\t]*$"
+  },
+  {
+   "file": "crates/common/src/enums.rs",
+   "line": 58,
+   "title": "ComponentState：14 變體的生命週期狀態機",
+   "description": "`PreInitialized = 0` 到 `Faulted = 13`，含 **7 個過渡態**（Starting/Stopping/Resuming/Resetting/Disposing/Degrading/Faulting）。docs actors 的 mermaid 圖只畫主流程並註明「到達目的地狀態是在 lifecycle handler 成功之後」——**過渡態就是這個語意的實作載體**；`Component::transition_state(ComponentTrigger)`（component.rs:42）驅動整台狀態機。",
+   "pattern": "^[ \\t]*pub\\ enum\\ ComponentState\\ \\{[ \\t]*$"
+  },
+  {
+   "file": "crates/common/src/actor/data_actor.rs",
+   "line": 1697,
+   "title": "subscribe_bars：閉包捕獲 actor_id 的接線術",
+   "description": "能力面典型長相：算 topic 後建 `TypedHandler::from(move |bar| { if let Some(mut actor) = try_get_actor_unchecked::<Self>(&actor_id) { actor.handle_bar(bar); } })`（:1710-1716）。注意 :1708 訂閱的是 `bar_type.standard()` 的 topic——**aggregator 以 standard type 發布**，自訂 bar type 訂閱後收不到資料時先查這裡（常見除錯盲點）。",
+   "pattern": "^[ \\t]*fn\\ subscribe_bars\\([ \\t]*$"
+  },
+  {
+   "file": "crates/common/src/msgbus/typed_handler.rs",
+   "line": 58,
+   "title": "TypedHandler<T>：Rc 而非 Arc 的告白",
+   "description": "`pub struct TypedHandler<T>(pub Rc<dyn Handler<T>>)`——檔頭註解明言「Uses `Rc` intentionally (not `Arc`) for single-threaded use within each async runtime」。**整個 actor/msgbus 體系是 thread-local 單線程設計**——理解下一步 registry 為何也是 thread-local 的鑰匙。",
+   "pattern": "^[ \\t]*pub\\ struct\\ TypedHandler<T:\\ 'static\\ \\+\\ \\?Sized>\\(pub\\ Rc<dyn\\ Handler<T>>\\);[ \\t]*$"
+  },
+  {
+   "file": "crates/common/src/actor/registry.rs",
+   "line": 228,
+   "title": "try_get_actor_unchecked：registry 反查的終點",
+   "description": "thread-local `ACTOR_REGISTRY`（:101-103）反查：拿 `Rc<UnsafeCell<dyn Actor>>` 驗 TypeId 後轉成 `ActorRef<T>` guard（DerefMut 直取 `&mut T`）。檔頭模組文件自述四條 invariant 與 **「Aliasing not prevented」的已知限制**——兩個 guard 可同時指向同一 actor，「guard 必須短命、不可跨 .await」是 v2 actor 系統最深的一層約定。",
+   "pattern": "^[ \\t]*pub\\ fn\\ try_get_actor_unchecked<T:\\ Actor>\\(id:\\ \\&Ustr\\)\\ \\->\\ Option<ActorRef<T>>\\ \\{[ \\t]*$"
+  },
+  {
+   "file": "crates/common/src/actor/data_actor.rs",
+   "line": 995,
+   "title": "handle_bar：on_bar 前面的兩道關卡（順序陷阱）",
+   "description": "`log_received` → :1001 `handle_indicators_for_bar(bar)`（錯誤即 return）→ `not_running` 檢查 → :1011 `self.on_bar(bar)`（錯誤只 log 不 crash）。**指標餵食在 not_running 檢查之前**——即使 actor 停止，指標仍先被餵；閱讀時容易誤判的行為細節。這是 ［資料流］[資料流：一個 Bar 的旅程（subscribe_bars → DataEngine → on_bar）#1] 終點站的内幕。",
+   "pattern": "^[ \\t]*fn\\ handle_bar\\(\\&mut\\ self,\\ bar:\\ \\&Bar\\)[ \\t]*$"
+  },
+  {
+   "file": "crates/common/src/actor/indicators.rs",
+   "line": 106,
+   "title": "Indicators：指標路由 registry",
+   "description": "`indicators_for_quotes/trades` 以 `InstrumentId` key、`indicators_for_bars` 以 `(InstrumentId, BarSpecification)` key（:107-110）；註冊入口是 `register_indicator_for_quote_ticks/_trade_ticks/_bars` 三兄弟（:151/:161/:171）——**v2 把 v1 的單一多載 `register_indicator` 拆成三個明確方法**，按資料流 key 去重。次錨：crates/indicators/src/indicator.rs:28 `pub trait Indicator`（handle_quote/trade/bar + reset）。Python indicator 物件經 `wrap_python_indicator`（python/actor.rs:1516）進入這張表——資料縫與回呼縫之外的第三種縫。",
+   "pattern": "^[ \\t]*pub\\ struct\\ Indicators\\ \\{[ \\t]*$"
+  },
+  {
+   "file": "crates/system/src/trader.rs",
+   "line": 316,
+   "title": "Trader::add_actor：Trader 不持有 actor",
+   "description": "註冊流程：查重 → `create_component_clock`（每 actor 一顆 clock）→ `actor.register(trader_id, clock, cache)`（接線 DataActorCore 的 Option 欄位）→ 入冊。關鍵在 :131-132 `actor_ids: Vec<ActorId>` 註解明寫 \"actors stored in global registry\"——**actor 真身住在全域 registry，Trader 只記 ID 驅動生命週期**；`register_component_actor`（component.rs:499）把同一個 `Rc<UnsafeCell<T>>` 同時插進 component 與 actor 兩個 registry，第 8 步的反查因此可用。",
+   "pattern": "^[ \\t]*pub\\ fn\\ add_actor<T>\\(\\&mut\\ self,\\ actor:\\ T\\)\\ \\->\\ anyhow::Result<\\(\\)>[ \\t]*$"
+  },
+  {
+   "file": "crates/trading/src/examples/actors/imbalance/actor.rs",
+   "line": 143,
+   "title": "收尾：nautilus_actor!——動手寫一個純 Rust actor",
+   "description": "完整配方就在這個檔：struct 持 `core: DataActorCore`（:78）→ :143 `nautilus_actor!(BookImbalanceActor);` 巨集生成 `DataActorNative` impl（真身在 crates/common/src/macros.rs:59）→ :154 `impl DataActor` override `on_start`（subscribe_book_deltas）與 `on_book_deltas`。對應 Strategy 側的 `nautilus_strategy!`——同一模式的兩個實例。**陷阱**：Rust actor 沒設 actor_id 時統一註冊為 \"DataActor\"（Python 以 class name 為 ID）——多個 Rust actor 必須顯式給 ID。\n\n系列導航：Strategy 疊加的訂單能力 → ［Strategy 生命週期］[Strategy 生命週期：一個 Python subclass 背後的 Rust 引擎#1]；handler 掛上的 msgbus → ［MessageBus 路由］[MessageBus 路由：typed router、endpoint 與 topic 命名真相源#1]；誰驅動生命週期 → ［LiveNode 生命週期］[LiveNode 生命週期：從 Python 合約到 Rust 事件迴圈#1]。"
+  }
+ ]
+}

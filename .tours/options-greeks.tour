@@ -1,0 +1,89 @@
+{
+ "title": "25 - Options 與 Greeks：venue 串流與本地 Black-Scholes 雙路徑",
+ "description": "NT v2 cold-start 導覽第 25 條：選擇權鏈與希臘字母的雙路徑縱切。**路徑一（venue 串流）**：`OptionGreeks` 事件從 msgbus topic 進 DataEngine → per-series 的 `OptionChainManager` → `StrikeRange`/`AtmTracker` 動態 strike 篩選 → `OptionChainAggregator` 聚合成 `OptionChainSlice` 快照（strategy `on_option_chain` 收到的型別）。**路徑二（本地計算）**：`GreeksCalculator` 用 Black-Scholes 從 cache 自算（shock scenarios、beta weighting），`portfolio_greeks` 把持倉聚合成 `PortfolioGreeks`。**檔名陷阱**：venue 的 `OptionGreeks` 在 `option_chain.rs`、本地計算型別在 `greeks.rs`——用檔名直覺會找錯。",
+ "steps": [
+  {
+   "file": "crates/model/src/instruments/option_contract.rs",
+   "line": 52,
+   "title": "OptionContract：strike 的資料來源",
+   "description": "傳統交易所選擇權 instrument 的完整欄位；:64 `option_kind: OptionKind` 與 :66 `strike_price: Price`——**這兩個欄位是後面整條鏈（strike 分類、chain 歸檔）的資料來源**。鏈的每個 entry 都對應一個 option instrument；沒有型別上的 strike_price/option_kind，`OptionChainManager` 無法把報價歸檔到 call/put buffer。",
+   "pattern": "^[ \\t]*pub\\ struct\\ OptionContract\\ \\{[ \\t]*$"
+  },
+  {
+   "file": "crates/model/src/instruments/any.rs",
+   "line": 33,
+   "title": "option 家族五變體（在 InstrumentAny 內）",
+   "description": "19 個變體中的五員：`BinaryOption`（:35）、`CryptoOption`（:40）、`CryptoOptionSpread`（:41）、`OptionContract`（:48）、`OptionSpread`（:49）。`DataEngine.handle_instrument` 收到的是 `InstrumentAny`，靠 `Instrument` trait 的 accessors 統一導出 series 資訊——**crypto 與傳統選擇權被同一套 enum_dispatch 機制抹平**（［Instruments］[Instruments 與 synthetics：可交易標的的定義層#1] 第 1 步）。",
+   "pattern": "^[ \\t]*pub\\ enum\\ InstrumentAny\\ \\{[ \\t]*$"
+  },
+  {
+   "file": "crates/model/src/data/option_chain.rs",
+   "line": 164,
+   "title": "pub struct OptionGreeks：venue 路徑的原子型別",
+   "description": "venue 提供的希臘字母：內嵌 `greeks: OptionGreekValues`（:170，五標準 sensitivities）＋`mark_iv`/`bid_iv`/`ask_iv`、`underlying_price`、`convention`；:193-198 `impl Deref` 直接轉發到 `OptionGreekValues`。**per-instrument 訂閱、catalog 持久化、chain 聚合、ATM 偵測全都消費它**。注意它定義在 `option_chain.rs` 而非 `greeks.rs`（見最終步 findings）。",
+   "pattern": "^[ \\t]*pub\\ struct\\ OptionGreeks\\ \\{[ \\t]*$"
+  },
+  {
+   "file": "crates/common/src/msgbus/switchboard.rs",
+   "line": 426,
+   "title": "兩個 topic：per-instrument vs per-series",
+   "description": "`\"data.option_greeks.{}.{}\", instrument_id.venue, instrument_id.symbol;`——per-instrument Greeks 的 topic 樣板；緊鄰的 :428-430 是 per-series 的 `data.option_chain.{series_id}`。**兩個 topic 對應兩種訂閱層級**：per-instrument 的原始 Greeks vs 聚合後的 chain slice——`handle_option_greeks_pipeline`（engine/mod.rs:2920-2927）快取後往前者 publish、manager 的 `publish_slice`（manager.rs:775）往後者發（［MessageBus］[MessageBus 路由：typed router、endpoint 與 topic 命名真相源#1] 的 topic 家族成員）。"
+  },
+  {
+   "file": "crates/data/src/engine/mod.rs",
+   "line": 2430,
+   "title": "update_option_chains：新 strike 的動態入口",
+   "description": "由 `handle_instrument`（:2411）在每個 instrument 進 cache 後呼叫；依序取 `underlying()`/`expiration_ns()`/`strike_price()`/`option_kind()`（**缺任一即早退**——OptionSpread/BinaryOption 因此進不了 chain 檔案），組出 `OptionSeriesId`（:2446，venue+underlying+settlement+expiry）後委派 manager 的 `add_instrument`。**`OptionSeriesId` 是整個 per-series 隔離的 key**。",
+   "pattern": "^[ \\t]*fn\\ update_option_chains\\(\\&mut\\ self,\\ instrument:\\ \\&InstrumentAny\\)\\ \\{[ \\t]*$"
+  },
+  {
+   "file": "crates/data/src/option_chains/manager.rs",
+   "line": 61,
+   "title": "OptionChainManager：per-series 管理者",
+   "description": "欄位：一個 `OptionChainAggregator`、msgbus handlers、snapshot timer、`bootstrapped` 旗標、`raw_mode`（`snapshot_interval_ms=None` 時**每次更新立即 publish**）；`create_and_setup`（:86）是工廠入口。**DataEngine 持有 `AHashMap<OptionSeriesId, Rc<RefCell<OptionChainManager>>>`**（engine/mod.rs:181）——所有生命週期（bootstrap、rebalance、teardown）都由這裡協調。",
+   "pattern": "^[ \\t]*pub\\ struct\\ OptionChainManager\\ \\{[ \\t]*$"
+  },
+  {
+   "file": "crates/data/src/option_chains/manager.rs",
+   "line": 374,
+   "title": "handle_greeks：事件旅程的心臟",
+   "description": "一條 venue Greeks 的完整路由：過期檢查（過期推 `ExpireInstrument` deferred command——**chain 的 teardown 是事件驅動不是輪詢**，由 DataEngine 的 `drain_deferred_commands` engine/mod.rs:2943 統一執行）→ 餵 `AtmTracker` 更新 forward price → `aggregator.update_greeks` → `maybe_bootstrap`（**首次 ATM 到達時才啟動 active set**）→ raw mode 立即 `publish_slice`。",
+   "pattern": "^[ \\t]*pub\\ fn\\ handle_greeks\\(\\&mut\\ self,\\ greeks:\\ \\&OptionGreeks\\)\\ \\{[ \\t]*$"
+  },
+  {
+   "file": "crates/model/src/data/option_chain.rs",
+   "line": 45,
+   "title": "StrikeRange：宣告式意圖（兩層解析）",
+   "description": "四 variant：`Fixed(Vec<Price>)`、`AtmRelative`、`AtmPercent`、`Delta { target, tolerance }`。**兩層解析陷阱**：model 層 `resolve`（:77）沒有 Greeks——`Delta` 只能 fallback 到 ATM±5（:41 `DEFAULT_DELTA_FALLBACK_STRIKES`）；**真正的 delta 解析發生在 aggregator 的 `check_rebalance`**（aggregator.rs:551，且切換前會等 fallback window 全部 legs 有 Greeks）。ATM 未知時回空 vec 代表訂閱延後。",
+   "pattern": "^[ \\t]*pub\\ enum\\ StrikeRange\\ \\{[ \\t]*$"
+  },
+  {
+   "file": "crates/data/src/option_chains/atm_tracker.rs",
+   "line": 29,
+   "title": "AtmTracker：ATM 由 forward price 反推",
+   "description": "模組 doc（:16-19）明說「ATM 永遠由 Greeks 內的 exchange forward price 反推」；`try_update_from_option_greeks`（:77）取 `underlying_price` 轉 `Price`，`set_initial_price`（:59）供 HTTP forward price 預播。**ATM 是 AtmRelative/AtmPercent/Delta 三種 range 的共同依賴**——這個小 tracker 是「instant bootstrap（HTTP 預播）vs deferred bootstrap（等 WS tick）」兩條路徑的交會點。",
+   "pattern": "^[ \\t]*pub\\ struct\\ AtmTracker\\ \\{[ \\t]*$"
+  },
+  {
+   "file": "crates/data/src/option_chains/aggregator.rs",
+   "line": 484,
+   "title": "snapshot：OptionChainSlice 的成品時刻",
+   "description": "從 `call_buffer`/`put_buffer`（`BTreeMap<Price, OptionStrikeData>`）依 active strikes 過濾後克隆出**不可變 `OptionChainSlice`**（option_chain.rs:268——strategy `on_option_chain` handler 收到的型別）；keep-latest 語意（未更新的 instrument 留在快照）。回頭看 :445-474 `update_greeks` 的 `pending_greeks` 機制——**Greeks 先到 quote 未到時先停泊，首 quote 到達才 attach**；`check_rebalance`（:551）的 hysteresis/cooldown 防 strike 邊界抖動。",
+   "pattern": "^[ \\t]*pub\\ fn\\ snapshot\\(\\&self,\\ ts_init:\\ UnixNanos\\)\\ \\->\\ OptionChainSlice\\ \\{[ \\t]*$"
+  },
+  {
+   "file": "crates/common/src/greeks.rs",
+   "line": 315,
+   "title": "GreeksCalculator：本地 Black-Scholes（第二條路）",
+   "description": "本地計算器只持 `cache`＋`clock` 兩個依賴；`instrument_greeks`（:352）的參數即 docs 語彙的實體化——`spot_shock`/`vol_shock`/`time_to_expiry_shock`（**shock scenarios**）、`index_instrument_id`+`beta_weights`（**beta weighting**）、`percent_greeks`、`vega_time_weight_base`。**venue 不提供 Greeks 時**：從 cache 取 MID/LAST 價，用 `imply_vol_and_greeks`（model/data/greeks.rs:239，底層 `black_scholes_greeks` :211）解出 IV 再算；非 option instrument 走 delta=1 分支（:390 起）。",
+   "pattern": "^[ \\t]*pub\\ struct\\ GreeksCalculator\\ \\{[ \\t]*$"
+  },
+  {
+   "file": "crates/common/src/greeks.rs",
+   "line": 936,
+   "title": "portfolio_greeks：聚合終點＆縫點",
+   "description": "從 cache 取 open positions（:977），依 `underlyings`（symbol 前綴比對，:990-999）/`venue`/`strategy_id`/`side` 過濾，逐倉 `instrument_greeks` 後以 signed quantity 加總成 `PortfolioGreeks`（model/data/greeks.rs:507）。**兩條路徑的分工**：venue 路徑要手動迭代 `OptionChainSlice`、本地路徑在此一次完成；`PortfolioGreeks` 的 `rho` 恆為 0（本地計算器已知限制）。**縫點**：① model .pyi:3641 `class OptionGreeks` 的 Python 建構子把 Rust 內嵌的 `greeks: OptionGreekValues` **攤平成 delta/gamma/vega/theta/rho 五個獨立 float 參數**——閱讀 .pyi 不能反推 Rust 欄位形狀；② common .pyi:1136 `class GreeksCalculator` 的 `instrument_greeks` 回 `GreeksData | None`（warm-up 缺價走 None）且**沒有 Rust 版的 `publish_greeks` 參數**——Python surface 刻意收窄。\n\n系列導航：instrument 定義層 → ［Instruments 與 synthetics］[Instruments 與 synthetics：可交易標的的定義層#1]；topic 家族 → ［MessageBus 路由］[MessageBus 路由：typed router、endpoint 與 topic 命名真相源#1]；positions 過濾 → ［Portfolio 與會計］[Portfolio 與會計：成交如何變成損益#1]。",
+   "pattern": "^[ \\t]*pub\\ fn\\ portfolio_greeks\\([ \\t]*$"
+  }
+ ]
+}

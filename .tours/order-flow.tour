@@ -1,0 +1,86 @@
+{
+ "title": "04 - 訂單流：一張訂單的旅程（submit → risk → execution → fill 回報）",
+ "description": "NT v2 cold-start 導覽第 4 條：下單迴路的縱切。結構是**command 去程、事件回程**的對稱迴路：Strategy 組 `SubmitOrder` command 上 msgbus → RiskEngine 本地驗證（deny 就地產生 `OrderDenied`）→ ExecutionEngine 路由給 `ExecutionClient` → 分岔兩種下游（live adapter 非同步發 HTTP / backtest 交 SimulatedExchange 撮合）→ `OrderFilled` 事件沿 endpoint 回流套用（order/position/cache/portfolio）→ 以 `events.order.{strategy_id}` topic 回到 strategy 的 `on_order_filled`。核心語彙：**deny=本地證實未送出、rejected=進入執行後被證實失敗、未知結果保持 in-flight 不發明事件**。",
+ "steps": [
+  {
+   "file": "python/nautilus_trader/trading/__init__.pyi",
+   "line": 510,
+   "title": "縫點：.pyi 合約——submit_order 與 on_order_filled",
+   "description": ":510-516 `def submit_order(self, order, position_id, client_id, params) -> None: ...`——pyo3_stub_gen 生成的純 stub。回程端合約 :639 `def on_order_filled(self, event) -> None: ...`。兩個簽名與 Rust 真身同參數序——**Python 側是薄殼，行為查證必須回 crates**（下一站起點）。"
+  },
+  {
+   "file": "crates/trading/src/strategy/mod.rs",
+   "line": 143,
+   "title": "Strategy::submit_order：真身與三路分岔",
+   "description": "trait 預設方法（非 Python 類）：:159 檢查 `OrderStatus::Initialized`、:189 `cache.add_order(...)`、:194 組 `SubmitOrder` command。**關鍵分岔在 :209-215**：emulation trigger → OrderEmulator、帶 `exec_algorithm_id` → `{id}.execute` endpoint、預設 → `send_risk_command`——三條前置路由。cancel/query 不經 RiskEngine。",
+   "pattern": "^[ \\t]*fn\\ submit_order\\([ \\t]*$"
+  },
+  {
+   "file": "crates/risk/src/engine/mod.rs",
+   "line": 580,
+   "title": "RiskEngine::handle_submit_order：本地驗證鏈",
+   "description": ":581 `bypass` 直送 execution；之後依序檢查：reduce-only 是否會加倉（:598-624）、instrument 存在（:626-640）、`check_order`/`check_orders_risk`（:642-648）、:651 `execution_gateway`（TradingState 與節流）。deny 時走 `deny_order`——:2097 `OrderDenied::new(...)` 直接送到 `exec_engine_process` endpoint（:2108-2109），**所以 deny 也會回流到 strategy 的 `on_order_denied`**。",
+   "pattern": "^[ \\t]*fn\\ handle_submit_order\\(\\&mut\\ self,\\ command:\\ SubmitOrder\\)\\ \\{[ \\t]*$"
+  },
+  {
+   "file": "crates/execution/src/engine/mod.rs",
+   "line": 1909,
+   "title": "ExecutionEngine::execute_command：路由與交接",
+   "description": "command 總入口：:1916-1926 外部 client 轉發 `commands.trading.{cid}` topic；:1928 `find_client_for_command` 按 client_id → account issuer → venue routing map **三層 fallback** 找 client；找不到 :1938 以 `NoExecutionClient` deny（與 risk 層同一個 `OrderDenied` 語彙）。:1972 match 分派到 `handle_submit_order`，經 :2097 venue 檢查、:2109 OMS position_id 檢查後，:2142 `client.submit_order(cmd)` 交接下游。",
+   "pattern": "^[ \\t]*fn\\ execute_command\\(\\&self,\\ command:\\ TradingCommand\\)\\ \\{[ \\t]*$"
+  },
+  {
+   "file": "crates/common/src/clients/execution.rs",
+   "line": 55,
+   "title": "trait ExecutionClient：下游共同介面（又在 common！）",
+   "description": "`pub trait ExecutionClient` 定義在 **crates/common**——所有下游（live adapter、backtest、sandbox）的共同介面；:166-169 `submit_order` 預設實作只 `log_not_implemented`，每個實作端必須覆寫；:78 `handles_order_venue` 決定路由語義。**v2 陷阱**：`crates/execution/src/client/` 只有 `ExecutionClientAdapter`（生命週期 wrapper）與 `ExecutionClientCore`（身份 base）——找介面定義別在 execution crate 裡翻。",
+   "pattern": "^[ \\t]*pub\\ trait\\ ExecutionClient\\ \\{[ \\t]*$"
+  },
+  {
+   "file": "crates/adapters/bybit/src/execution.rs",
+   "line": 1140,
+   "title": "下游一（live）：Bybit adapter 的 submit_order",
+   "description": "live 下游代表性寫法：先做 venue 端驗證（side/order type/TP-SL 參數，失敗就 `emit_order_denied`）→ :1199 同步 `emit_order_submitted` → :1256 `spawn_task(\"submit_order_http\", ...)` **非同步**發 HTTP → :1281-1291 可證實的失敗才 `emit_order_rejected_event`。對應 docs「Command outcomes」：**未知結果保持 in-flight，不發明 rejection**。",
+   "pattern": "^[ \\t]*fn\\ submit_order\\(\\&self,\\ cmd:\\ SubmitOrder\\)\\ \\->\\ anyhow::Result<\\(\\)>\\ \\{[ \\t]*$"
+  },
+  {
+   "file": "crates/backtest/src/execution_client.rs",
+   "line": 191,
+   "title": "下游二（backtest）：補事件後轉交 SimulatedExchange",
+   "description": "backtest client 本身不撮合：:194-197 從 cache 取單、生成 `OrderSubmitted` 放進 `queued_events`（註解明說避免 RefCell re-entrancy），:199-200 `exchange.borrow_mut().send(TradingCommand::SubmitOrder(cmd))` 轉交 `SimulatedExchange`——中間可插入 latency model 模擬在途延遲（見 ［Backtest 回測鏈］[Backtest 回測鏈：同一顆 kernel 的歷史資料驅動#1] 第 6 步）。",
+   "pattern": "^[ \\t]*fn\\ submit_order\\(\\&self,\\ cmd:\\ SubmitOrder\\)\\ \\->\\ anyhow::Result<\\(\\)>\\ \\{[ \\t]*$"
+  },
+  {
+   "file": "crates/execution/src/matching_engine/mod.rs",
+   "line": 2657,
+   "title": "撮合真相（一）：process_order——交易所視角",
+   "description": "冪等檢查（:2659）、市場狀態/合約到期/contingent 驗證（:2672 起 `'validate:` 區塊），通過才 acceptance（沿途 `generate_order_submitted`/`generate_order_accepted`）。**matching engine 真身在 crates/execution**（不在 backtest crate）——backtest venue 只是 per-instrument 持有並轉發。通過與否在這裡變成**事件**而非 exception。",
+   "pattern": "^[ \\t]*pub\\ fn\\ process_order\\(\\&mut\\ self,\\ order:\\ \\&mut\\ OrderAny,\\ account_id:\\ AccountId\\)\\ \\{[ \\t]*$"
+  },
+  {
+   "file": "crates/execution/src/matching_engine/mod.rs",
+   "line": 6213,
+   "title": "撮合真相（二）：OrderFilled 誕生地",
+   "description": "`let event = OrderEventAny::Filled(OrderFilled::new(`——帶 `venue_order_id`、`venue_position_id`、`last_qty/last_px`、commission、liquidity side；:6236 `dispatch_order_event(event)` 出口——預設送到 `MessagingSwitchboard::exec_engine_process()` endpoint，**事件從這裡回頭流向 ExecutionEngine**。這是「fill 回報」在回測側的誕生地（live 側則由 adapter 收 venue 回覆後 emit）。"
+  },
+  {
+   "file": "crates/execution/src/engine/mod.rs",
+   "line": 2579,
+   "title": "回程：Filled 分支——套用、驗證、發布一次完成",
+   "description": "engine 初始化時把 `process` 綁到 `exec_engine_process` endpoint（:204-211；:1817 的 `process` 是所有 order 事件——含 `OrderDenied`/`OrderRejected`——進 engine 的共同閘門）。此分支先 `determine_position_id`（**engine 可覆寫 fill 的 position_id**，OMS 語彙：strategy 與 venue OMS 不一致時由 engine 決定 virtual position）、驗證 overfill/duplicate，然後 :2605-2619 `update_cached_order` → `handle_order_fill` → `publish_order_event`。"
+  },
+  {
+   "file": "crates/execution/src/engine/mod.rs",
+   "line": 3370,
+   "title": "分流點：fill 的兩個下游——portfolio 與 position",
+   "description": "`handle_order_fill`：:3402-3404 非 spread 且 margin account 時把 fill 直接 send 到 `portfolio_update_order` endpoint（保證金會計優先路徑）；:3410 `handle_position_update` 更新 position 並回傳 PositionEvent，之後 `publish_position_events` 發到 `events.position.{strategy_id}`。portfolio 另外還以 priority 10 訂閱 `events.position.*`/`events.order.*` topic（crates/portfolio/src/portfolio.rs:360-370）做第二條追蹤路徑——**兩個更新入口並存**。",
+   "pattern": "^[ \\t]*fn\\ handle_order_fill\\([ \\t]*$"
+  },
+  {
+   "file": "crates/system/src/trader.rs",
+   "line": 597,
+   "title": "閉環：events.order.{strategy_id} → on_order_filled",
+   "description": "Trader 為每個 strategy 訂閱 `events.order.{strategy_id}`：:599-605 `TypedHandler` 閉包反查 strategy 呼叫 `handle_order_event`，最終在 crates/trading/src/strategy/mod.rs:1385 `OrderEventAny::Filled(e) => self.on_order_filled(e)` 分派——那是 strategy trait 的空預設方法（:1569），也就是你在 Python 裡 override 的 callback。**訂單旅程在此閉環**（不論成交、deny、reject 都走這條回流）。\n\n系列導航：資料驅動撮合 → ［資料流］[資料流：一個 Bar 的旅程（subscribe_bars → DataEngine → on_bar）#1]；SimulatedExchange 與三階段 → ［Backtest 回測鏈］[Backtest 回測鏈：同一顆 kernel 的歷史資料驅動#1]；fill 的會計下游 → ［Portfolio 與會計］[Portfolio 與會計：成交如何變成損益#1]；adapter 寫法 → ［Adapter 整合］[Adapter 整合：venue client trait、factory 生產線與 LiveNode 接線#1]。"
+  }
+ ]
+}

@@ -1,0 +1,89 @@
+{
+ "title": "29 - Clock 與時間系統：TestClock、LiveClock 與 timer 生命週期",
+ "description": "NT v2 cold-start 導覽第 29 條：時間系統的縱切——「同一套 timer 程式碼在回測與實盤都成立」的機制。契約是 `trait Clock`（時間讀取＋timer 生命週期 API）；實作根基是 `AtomicTime` 一個 struct 兩種模式（realtime/static）。**TestClock** 內嵌 static 模式、以 BinaryHeap 收割虛擬時間事件（`advance_time` 是唯一推進入口）；**LiveClock** 拿全域 AtomicTime 單例（CAS 保證全進程時間戳唯一且嚴格遞增）＋tokio interval task。kernel 側 `clock_factory` 依 Environment 分流、Trader 給每個 component 一顆獨立 clock（共享時間、隔離 callback）。v2 修正：**沒有 `stop_timer`（是 `cancel_timer`）、Clock 無時區參數（一切 UTC ns）、Python 面無 TestClock/LiveClock 之分**。",
+ "steps": [
+  {
+   "file": "crates/common/src/clock.rs",
+   "line": 49,
+   "title": "trait Clock：時間系統的契約面",
+   "description": "`timestamp_ns/us/ms`、`timer_names/count/exists`、`register_default_handler`、`set_time_alert_ns`、`set_timer_ns`、`cancel_timer`、`reset`——全部在此宣告。**TestClock 與 LiveClock 都實作這個 trait，backtest/live 共用代碼的基礎就是這一份契約**；`dyn Clock`＋`as_any` downcast（:251-260）是引擎分流的伏筆（［Backtest］[Backtest 回測鏈：同一顆 kernel 的歷史資料驅動#1] 第 10 步的 `expect` downcast）。",
+   "pattern": "^[ \\t]*pub\\ trait\\ Clock:\\ Debug\\ \\+\\ Any\\ \\{[ \\t]*$"
+  },
+  {
+   "file": "crates/common/src/clock.rs",
+   "line": 225,
+   "title": "set_timer_ns：timer 語意的權威定義",
+   "description": "上方 :207-212 的 `allow_past` × `fire_immediately` 行為矩陣；doc 明言「**Any existing timer registered under the same `name` is cancelled**」——同名即取代（not error，`replace_existing_timer` :1217 cancel 舊的並 warn）。**v2 修正**：沒有 `stop_timer`——API 是 `cancel_timer(name)`/`cancel_timers()`（:242/:245）；crates/data 的 `stop_timer` 是聚合器自己的方法（內部調 cancel_timer）。"
+  },
+  {
+   "file": "crates/common/src/timer.rs",
+   "line": 56,
+   "title": "TimeEvent：時間系統的最小事件單位",
+   "description": "純資料結構：`name: Ustr`、`event_id: UUID4`、`ts_event`、`ts_init`——**沒有 payload、沒有 handler 引用**。`ScheduledTimeEvent`（:101）以 reverse-order 包裝進 BinaryHeap，決定 backtest 事件的優先序（［Events］[Events：一筆 OrderFilled 的因果鏈之旅#1] 第 7 步的主角）。",
+   "pattern": "^[ \\t]*pub\\ struct\\ TimeEvent\\ \\{[ \\t]*$"
+  },
+  {
+   "file": "crates/common/src/timer.rs",
+   "line": 200,
+   "title": "TimeEventCallback：一個 enum 服務兩個世界",
+   "description": "三 variant：`Python(Arc<PythonTimeEventCallback>)`、`Rust(Arc<dyn Fn...>)`、`RustLocal(Rc<dyn Fn...>)`——doc 詳述 Send/Sync 取捨；**Python variant 的 exception 是 log error 不 panic**（:160）。bar aggregator 等內部消費者用 `RustLocal`（零跨線程開銷），Python 使用者的 callback 走 `Python` variant。",
+   "pattern": "^[ \\t]*pub\\ enum\\ TimeEventCallback\\ \\{[ \\t]*$"
+  },
+  {
+   "file": "crates/common/src/clock.rs",
+   "line": 678,
+   "title": "CallbackRegistry：default fallback 與 panic 哲學",
+   "description": "`default_callback`＋per-name `callbacks` 兩層；`get_handler`（:729）找不到任何 callback 時**直接 panic**——crash-only 哲學。對應 docs actors 的契約：不傳 callback 就走 default handler 接到 `on_time_event()`。**記憶體安全設計**：`cancel_default_handler`/`cancel_callbacks`（:80-92 doc）是為打斷 Python `Py<PyAny>` 與 clock 的 reference cycle（Python GC 無法 trace 進 Rust）——component dispose 時必經。",
+   "pattern": "^[ \\t]*pub\\ struct\\ CallbackRegistry\\ \\{[ \\t]*$"
+  },
+  {
+   "file": "crates/core/src/time.rs",
+   "line": 154,
+   "title": "AtomicTime：一個 struct 兩種模式（雙模根基）",
+   "description": "只有 `realtime: AtomicBool`＋`timestamp_ns: AtomicU64` 兩欄位；**realtime 模式用 CAS 保證跨執行緒嚴格遞增、static 模式可 set/increment**；:53 `ATOMIC_CLOCK_REALTIME: OnceLock<AtomicTime>` 是全域單例（:65 `get_atomic_clock_realtime()`）。TestClock 內嵌一顆 static 模式、LiveClock 引用全域 realtime 模式——對照 :108 `wall_clock_now()`（madsim seam，［DST］[DST：確定性模擬測試——seed、seam 與閘門#1] 的 wall-clock 接縫）。",
+   "pattern": "^[ \\t]*pub\\ struct\\ AtomicTime\\ \\{[ \\t]*$"
+  },
+  {
+   "file": "crates/common/src/clock.rs",
+   "line": 898,
+   "title": "TestClock::advance_time：虛擬時間的唯一推進入口",
+   "description": "struct 在 :857（`time: AtomicTime`＋`timers: BTreeMap`＋`timer_queue: BinaryHeap`）；此方法先 **assert 時間非遞減**（非單調輸入直接 panic），再迴圈收割 queue 中 `ts_event <= to_time_ns` 的項回傳事件向量。**backtest 確定性的事件產生器**；queue 超過 timers 兩倍時 compact 重建（:1006-1014）。",
+   "pattern": "^[ \\t]*pub\\ fn\\ advance_time\\(\\&mut\\ self,\\ to_time_ns:\\ UnixNanos,\\ set_time:\\ bool\\)\\ \\->\\ Vec<TimeEvent>\\ \\{[ \\t]*$"
+  },
+  {
+   "file": "crates/common/src/live/clock.rs",
+   "line": 43,
+   "title": "LiveClock：時間來源是全域單例",
+   "description": "`time: &'static AtomicTime`（:55 由 `get_atomic_clock_realtime()` 取得）＋`timers: BTreeMap<Ustr, LiveTimer>`＋`sender`。**LiveClock 不自己讀系統時鐘**——拿全域 AtomicTime 保證全系統時間戳唯一且單調（monotonic 保證由此繼承，而非自行取時間）；`set_timer_ns`（:202）建立 LiveTimer 後交給 tokio。thread-local：必須留在原 thread（:41 doc）。",
+   "pattern": "^[ \\t]*pub\\ struct\\ LiveClock\\ \\{[ \\t]*$"
+  },
+  {
+   "file": "crates/common/src/live/timer.rs",
+   "line": 263,
+   "title": "LiveTimer::start：tokio interval task 的真實觸發",
+   "description": "spawn 一個 async task（:341 起，`dst::time::interval_at` 對齊排程、扣除 `TIMER_STARTUP_OVERHEAD` 1ms 啟動補償），fire 時經 `sender` 送出 `TimeEventMessage`（runner.rs:271）**跨執行緒回到原 thread dispatch**。**不是輪詢而是 tokio interval task**；token/lease 設計讓 `RustLocal`（Rc）callback 也能安全跨執行緒傳遞（［LiveNode］[LiveNode 生命週期：從 Python 合約到 Rust 事件迴圈#1] runner 迴路的時間臂）。",
+   "pattern": "^[ \\t]*pub\\ fn\\ start\\(\\&mut\\ self\\)\\ \\{[ \\t]*$"
+  },
+  {
+   "file": "crates/system/src/clock_factory.rs",
+   "line": 60,
+   "title": "kernel 分流點：ClockFactory::for_environment",
+   "description": ":61-64 的 match——`Backtest => TestClock::new()`、`Live | Sandbox => LiveClock::default()`；primary clock 用 `OnceCell` memoize（:70），`create_component_clock`（:75）每次新建。**環境決定時間本質**；memoize primary 但 component clock 各自新建——「共享時間、隔離 callback」的設計核心。",
+   "pattern": "^[ \\t]*pub\\ fn\\ for_environment\\(environment:\\ Environment\\)\\ \\->\\ Self\\ \\{[ \\t]*$"
+  },
+  {
+   "file": "crates/system/src/trader.rs",
+   "line": 303,
+   "title": "create_component_clock：每 actor 一顆獨立 clock",
+   "description": "從 factory 取新 clock 存入 `self.clocks: IndexMap<ComponentId, ...>`（:150）；doc（:298-302）說明**每 component 獨立 clock 使 default callback 互不干擾**、backtest 引擎靠這批 clocks 做確定性推進。`add_actor`/`add_strategy` 都經此（［Strategy］[Strategy 生命週期：一個 Python subclass 背後的 Rust 引擎#1] 第 6 步、［Actor］[Actor 模式：DataActor、registry 與一個 bar 的 dispatch#1] 第 11 步的接線）。**注意 clock 本身無 name 欄位**——命名空間是 per-clock 的 timer-name 層級（跨 component 同名 timer 不衝突）。",
+   "pattern": "^[ \\t]*pub\\ fn\\ create_component_clock\\(\\&mut\\ self,\\ component_id:\\ ComponentId\\)\\ \\->\\ Rc<RefCell<dyn\\ Clock>>\\ \\{[ \\t]*$"
+  },
+  {
+   "file": "crates/backtest/src/engine.rs",
+   "line": 1417,
+   "title": "主循環閉環：advance_time_impl＆縫點",
+   "description": "對每顆 component clock 呼叫 `accumulator.advance_clock(clock, ts_now, false)`（:1423，經 :1887 downcast `expect(\"BacktestEngine requires TestClock\")` :1897），再由 accumulator heap 依序 `run_timer_handlers_at`（:1551，**先把所有 clock set_time 到事件時刻再跑 handler**——handler 內 `clock.timestamp_ns()` 看到的正是事件時間）。heap 順序鍵 ts_event → name → ts_init → **monotonic sequence**（accumulator.rs:44-52，取代隨機 UUID 作 tie-break——回測可重現的事件層保證）。**縫點**：python/nautilus_trader/common/__init__.pyi:615 **Python 面只有一個 `Clock` class**（`new_test()` static method、`set_timer_ns` 等）↔ crates/common/src/python/clock.rs:48 `PyClock(Rc<RefCell<dyn Clock>>)` 單一 class 統一包裝兩種實作（doc 明言 eliminating duplicated glue code；`set_time` 在 live clock 上呼叫會得到 \"only supported by test clocks\"，:92-93）——**v1 的 `TestClock()`/`LiveClock()` 直接建構慣例在 v2 消失**，且 PyClock 刻意不暴露 `__new__`（clocks 應從 Rust 建立）。TimeEvent 的 Python 面在 pyi:1601（歸屬 common，［Events］[Events：一筆 OrderFilled 的因果鏈之旅#1] 縫點）。\n\n系列導航：資料驅動 → ［Backtest 回測鏈］[Backtest 回測鏈：同一顆 kernel 的歷史資料驅動#1]；timer 消費者 → ［Bar 聚合器］[Bar 聚合器：從 tick 到 bar 的內部生成線#1]；wall-clock seam → ［DST］[DST：確定性模擬測試——seed、seam 與閘門#1]；component clock 接線 → ［Actor 模式］[Actor 模式：DataActor、registry 與一個 bar 的 dispatch#1]。",
+   "pattern": "^[ \\t]*fn\\ advance_time_impl\\([ \\t]*$"
+  }
+ ]
+}

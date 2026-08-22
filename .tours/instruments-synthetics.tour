@@ -1,0 +1,87 @@
+{
+ "title": "16 - Instruments 與 synthetics：可交易標的的定義層",
+ "description": "NT v2 cold-start 導覽第 16 條：定義層的縱切——「定義即約束」。`InstrumentAny` 是 18 變體的 enum（`enum_dispatch` 到共同 `Instrument` trait），precision/increment 是**欄位不是裝飾**：RiskEngine 用 precision 擋單（不自動 rounding）、matching engine 用 fixed-point 取模驗 tick 格點。兩種「本地合成標的」：`SyntheticInstrument`（**空間維度**——多 component 公式即時合成報價，不在 InstrumentAny enum 內、判定靠 `venue == SYNTH`）與 continuous futures（**時間維度**——滾動換約＋累積調整，v2 不是 instrument 型別而是 params 驅動的 bar 資料工程）。縫點看 Python 層**沒有** InstrumentAny——enum 在 PyO3 邊界拆成 18 個具體 class。",
+ "steps": [
+  {
+   "file": "crates/model/src/instruments/any.rs",
+   "line": 33,
+   "title": "pub enum InstrumentAny：18 個資產類別",
+   "description": "從 Betting 到 TokenizedAsset 的 18 變體；上一行 :32 `#［enum_dispatch(Instrument)］` 把 enum 動態派發到共同 trait。**v2「任何 instrument」的統一型別**——Cache/DataEngine/OrderEmulator 全部以 `InstrumentAny` 持有異質標的。注意 `SyntheticInstrument` **不在**這個 enum 裡（平行型別，見第 8 步）。",
+   "pattern": "^[ \\t]*pub\\ enum\\ InstrumentAny\\ \\{[ \\t]*$"
+  },
+  {
+   "file": "crates/model/src/instruments/mod.rs",
+   "line": 197,
+   "title": "trait Instrument：共同契約",
+   "description": "存取器群：:275-278 依序 `price_precision / size_precision / price_increment / size_increment`；:347 起的 `make_price`（round 到 increment precision）是**唯一的 rounding 入口**。所有 18 個 struct 都實作此 trait——文件宣告的「identity, precision, increments, currencies, limits, margins, fees」合約就在這裡。",
+   "pattern": "^[ \\t]*pub\\ trait\\ Instrument:\\ 'static\\ \\+\\ Send\\ \\{[ \\t]*$"
+  },
+  {
+   "file": "crates/model/src/instruments/equity.rs",
+   "line": 52,
+   "title": "具體欄位形狀：Equity",
+   "description": "`price_precision: u8`（:62）與 `price_increment: Price`（:63-64）相鄰，加上 margin/fee/lot_size/max_price 等可選約束欄位。**trait 是契約、struct 是實體——共同欄位在每個資產類別重複出現（非繼承）**；構造時 `new_checked` 驗證 precision 與 increment 一致（:128-133）。",
+   "pattern": "^[ \\t]*pub\\ struct\\ Equity\\ \\{[ \\t]*$"
+  },
+  {
+   "file": "crates/model/src/identifiers/instrument_id.rs",
+   "line": 51,
+   "title": "InstrumentId：全系統的 join key",
+   "description": "兩個欄位 `symbol` 與 `venue`（Copy 型別）——`{symbol}.{venue}` 是市場資料、訂單、持倉、cache map 的共同鍵。:103-104 `is_synthetic()` 委派 `venue.is_synthetic()`——**synthetic 的判定不是型別標記而是 venue == `SYNTH`**（venue.rs:127-133）。",
+   "pattern": "^[ \\t]*pub\\ struct\\ InstrumentId\\ \\{[ \\t]*$"
+  },
+  {
+   "file": "crates/data/src/engine/mod.rs",
+   "line": 2411,
+   "title": "instrument 的入庫與廣播：handle_instrument",
+   "description": "三步：`cache.add_instrument` → msgbus publish 到 `data.instrument.{venue}` topic → `update_option_chains`（option 類 instrument 餵選擇權鏈管理器）。**adapter 交付定義後的引擎側落點**——下單前「定義必須存在中央 cache」的契約由這條路徑餵養（［Cache］[Cache 與 persistence：狀態的中心與落地#1] 的 instruments map）。"
+  },
+  {
+   "file": "crates/risk/src/engine/mod.rs",
+   "line": 1980,
+   "title": "定義即約束（一）：RiskEngine 的 precision 檢查",
+   "description": "`if price_val.precision > instrument.price_precision()` 即回 `PricePrecisionExceedsMaximum` 拒單；:1989 另檢查負價。**docs 明言 RiskEngine 不自動 rounding**——`Price` 精度超標直接 deny：instrument 定義錯了，live 會拒單而 backtest 可能默默接受（［訂單流］[訂單流：一張訂單的旅程（submit → risk → execution → fill 回報）#1] 第 3 步的檢查鏈一環）。"
+  },
+  {
+   "file": "crates/execution/src/matching_engine/mod.rs",
+   "line": 1289,
+   "title": "定義即約束（二）：tick 格點驗證",
+   "description": "`fn price_matches_tick(price: Price, increment: Price) -> bool`——fixed-point 原始整數取模：`price.raw % increment_raw == 0`（:1291）；:1278-1281 組合 precision＋tick 兩檢查。**RiskEngine 只驗位數、matching engine 驗「是否在 tick 格點上」——兩層各自獨立的雙保險**；`price_increment` 也用來建 `OrderMatchingCore`（:172）。",
+   "pattern": "^[ \\t]*fn\\ price_matches_tick\\(price:\\ Price,\\ increment:\\ Price\\)\\ \\->\\ bool\\ \\{[ \\t]*$"
+  },
+  {
+   "file": "crates/model/src/instruments/synthetic.rs",
+   "line": 82,
+   "title": "SyntheticInstrument：空間維度的合成標的",
+   "description": "`components: Vec<InstrumentId>`（:90）、`formula: String`（:92）、私有欄位 `compiled_formula: CompiledExpression`（:100，**建構時編譯一次**——compile-once/eval-many；expression engine 在 crates/model/src/expressions/，bytecode＋f64 stack）；:193 id 固定掛 `Venue::synthetic()`。**不可下單、只有價格衍生**；Cache 分開兩個 map 持有（instruments 與 synthetics，cache/mod.rs:2172-2173）。",
+   "pattern": "^[ \\t]*pub\\ struct\\ SyntheticInstrument\\ \\{[ \\t]*$"
+  },
+  {
+   "file": "crates/data/src/engine/mod.rs",
+   "line": 3123,
+   "title": "synthetic 運行（一）：反向索引註冊",
+   "description": "`subscribe_synthetic_quotes`——從 cache `try_synthetic` 取定義後，為每個 component id 在 `synthetic_quote_feeds: AHashMap<InstrumentId, Vec<SyntheticInstrument>>`（:185）註冊反向索引——**把「synthetic → components」翻轉成「component → 關心它的 synthetics」**，行情到達時 O(1) 找到要重算的清單。註冊入口：actor 的 `add_synthetic`（data_actor.rs:3956，已存在則 bail）。",
+   "pattern": "^[ \\t]*fn\\ subscribe_synthetic_quotes\\(\\&mut\\ self,\\ instrument_id:\\ InstrumentId\\)\\ \\{[ \\t]*$"
+  },
+  {
+   "file": "crates/data/src/engine/mod.rs",
+   "line": 2576,
+   "title": "synthetic 運行（二）：計算與 republish",
+   "description": "`synthetic_quote_from_update`——觸發的 component 用最新 update、其餘從 cache 撈最後一檔 quote（:2589，**缺就 warn＋靜默 skip**）；bid/ask 各自組 inputs 呼 `synthetic.calculate(&inputs)`（:2605）後組 size=1 的 QuoteTick。`handle_quote`（:2537）在 publish 原始報價**之前**先發衍生報價到 `data.quotes.{synthetic_id}`（:2542-2545）；**pipeline 路徑刻意不做 synthetic republish**（:1825-1830 文檔註明 live-only side effect）。synthetic 可觸發模擬單（［Emulated orders］[Emulated orders：本地觸發、釋放轉正與 OTO/OUO 依附鏈#1] 的 `trigger_instrument_id`）但 Instrument 訂閱直接 bail（:1077-1088）。",
+   "pattern": "^[ \\t]*fn\\ synthetic_quote_from_update\\([ \\t]*$"
+  },
+  {
+   "file": "crates/data/src/engine/requests.rs",
+   "line": 110,
+   "title": "continuous futures：時間維度的調整公式",
+   "description": "`adjustment_for_segment`——依 `ContinuousFutureAdjustmentType`（enums.rs:651 四變體：backward/forward × spread/ratio，default BackwardSpread）對 transitions 做 cumulative 加總或連乘（:150-162），以 `first_pre/last_post` 邊界夾範圍。**v2 的 continuous futures 不是 instrument 型別**——roll 表由呼叫端以 `params［\"continuous_future_transitions\"］` 供給，引擎不做 roll discovery；目標 root id 的 instrument 是自動合成的（clone 首段 FuturesContract 只 override id/raw_symbol，engine/mod.rs:1444-1447）。"
+  },
+  {
+   "file": "crates/data/src/aggregation.rs",
+   "line": 215,
+   "title": "mid-bar roll 邊界＆縫點：enum 在邊界被拆開",
+   "description": "`BarBuilder::set_adjustment`——spread 模式把 Decimal offset 預縮放到 fixed-point `PriceRaw`（熱路徑直接加）、**ratio 模式走 f64**（docs「Limitations」明言高精度標的在 ratio 模式可能偏離 Decimal）；調整在 ingress 的 `update()` 套用且 `reset()` 不清——segment 邊界跨多根 bar 有效；換約落在未完成 bar 內時**舊 OHLC 保留、僅後續 update 用新 offset**。訂閱路換約狀態機是 `ContinuousFutureRoller`（engine/mod.rs:5205）。**縫點**：python/nautilus_trader/model/__init__.pyi:6693 `class SyntheticInstrument` ↔ synthetic.rs:166 `new_checked` 逐參數對應（無 `price_increment` 參數——由 precision 推導 10^-n）；而 **Python 層沒有 `InstrumentAny`**（全目錄 rg 零命中）——Rust enum 的動態性在 PyO3 邊界被拆成 18 個具體 class（crates/model/src/python/instruments/mod.rs:481 `instrument_any_to_pyobject` 逐一 match 轉型）。\n\n系列導航：tick 驗證的下游 → ［訂單流］[訂單流：一張訂單的旅程（submit → risk → execution → fill 回報）#1]；synthetic 觸發模擬單 → ［Emulated orders］[Emulated orders：本地觸發、釋放轉正與 OTO/OUO 依附鏈#1]；bars 主流程 → ［Bar 聚合器］[Bar 聚合器：從 tick 到 bar 的內部生成線#1]。",
+   "pattern": "^[ \\t]*pub\\ fn\\ set_adjustment\\(\\&mut\\ self,\\ adjustment:\\ Decimal,\\ mode:\\ ContinuousFutureAdjustmentType\\)\\ \\{[ \\t]*$"
+  }
+ ]
+}

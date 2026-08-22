@@ -1,0 +1,78 @@
+{
+ "title": "12 - PyO3 建置鏈：Rust 如何長出 Python API",
+ "description": "NT v2 cold-start 導覽第 12 條（系列收尾）：v2 跨語言薄層的完整機制——**宣告 → 註冊 → 聚合 → 建置 → 掛載 → 型別提示**。對其他專案的 Rust 遷移是最直接的參考樣板：單一 `_libnautilus` ext module 如何偽裝成 package（`sys.modules` 別名是 pyo3#2644 的手工 workaround）、Python 側每個 domain 只有「star-import ＋ fixup」三行、`.pyi` 由 `generate_stubs.py` 指揮 cargo bin 生成後還要跑一條**後處理補丁管線**（enum rename、getter 語義重建、簽名預設值翻譯）——這層生成後工程是遷移者最容易低估的部分。",
+ "steps": [
+  {
+   "file": "crates/live/src/node/mod.rs",
+   "line": 161,
+   "title": "宣告單位：pyclass attribute",
+   "description": "`pyo3::pyclass(module = \"nautilus_trader.live\", unsendable)`——LiveNode struct（:167）上 `#［cfg_attr(feature = \"python\", ...)］` 區塊內的 PyO3 宣告。`module=` 決定這個型別在 Python 端的**戶籍**（.pyi 會寫到哪個 domain）；`unsendable` 因核心持非 Send 狀態；`cfg_attr` 表示同一份 Rust 可純 native 建置不帶 Python。這是整條鏈的起點，也是 tour 1 第 2 步的舊識。"
+  },
+  {
+   "file": "crates/backtest/src/python/engine.rs",
+   "line": 87,
+   "title": "標準三層範本：本體＋wrapper＋改名曝光",
+   "description": ":87-94 完整一組：`pyclass(module, name = \"BacktestEngine\", unsendable)` ＋ :92 `gen_stub_pyclass` ＋ :94 `pub struct PyBacktestEngine(BacktestEngine);`（newtype wrapper）；方法層 :116-118 `gen_stub_pymethods` ＋ `#［pymethods］`。**Rust 本體＋薄 wrapper＋改名曝光**——Rust 叫 `PyBacktestEngine`、Python 只看到 `BacktestEngine`（wrapper 隔離 PyO3 型別污染，wrapper 名不洩漏到 stub）。遷移者 copy-paste 的起點。"
+  },
+  {
+   "file": "crates/live/src/python/mod.rs",
+   "line": 35,
+   "title": "crate 綁定層入口：#[pymodule] fn live",
+   "description": "單一 crate 的註冊慣例：`live()` 函式內 :37-49 逐個 `m.add_class::<...>()` 註冊 LiveNode、LiveNodeBuilderPy、各 Config 型別。**型別在 domain 程式碼宣告、在 `src/python/` 子模組集中註冊**——這個 `live` fn 就是下一步聚合器要抓的單位。特例：`PyController` 不在自己 crate 註冊（依賴方向不允許），由聚合器 lib.rs:171-176 手動 `add_class`。"
+  },
+  {
+   "file": "crates/pyo3/src/lib.rs",
+   "line": 75,
+   "title": "聚合器：#[pymodule] fn _libnautilus",
+   "description": "註解明言「The name of the function must match `lib.name` in `Cargo.toml`」——maturin 據函式名命名 ext module。整個 workspace 的 Python 面（20+ 個 submodule）都從這一個函式長出來——**「多 crate 綁定 → 單一 .so」的樞紐**。頂層 `python/nautilus_trader/__init__.py:26` 也 `from nautilus_trader._libnautilus import *`。"
+  },
+  {
+   "file": "crates/pyo3/src/lib.rs",
+   "line": 84,
+   "title": "縫的關鍵手工：sys.modules 別名",
+   "description": "`sys_modules.set_item(module_name, m)?`（:81 `\"nautilus_trader._libnautilus\"` 先註冊自身）——之後每個 submodule 重複此模式：:88 `wrap_pymodule!(nautilus_analysis::python::analysis)` → `m.add_wrapped` → :90 `sys_modules.set_item(format!(\"{module_name}.{n}\", ...))`。**沒有這個別名，`from nautilus_trader._libnautilus.live import *` 無法解析**——單一 ext module 偽裝成 package 的必要縫，:72-74 註明是 pyo3 issue #2644 的 workaround。"
+  },
+  {
+   "file": "crates/pyo3/Cargo.toml",
+   "line": 21,
+   "title": "Cargo 側前提：lib name 與雙 crate-type",
+   "description": "`name = \"nautilus_pyo3\"`、:22 `crate-type = ［\"rlib\", \"cdylib\"］`——**cdylib 成為 Python ext module、rlib 供 :178-181 的 `[[bin]] name = \"python-stub-gen\"` 重用**（同一份聚合程式碼跑兩種角色）。:37-75 的 `extension-module` feature 級聯打開全部依賴 crate 的 python feature。「lib 名 = pymodule 函式名」是 maturin 建置能成立的前提。macOS 特調：:164-170 mimalloc 用 `local_dynamic_tls`＋`v2`（避 TLS 耗盡與 PyArrow 衝突）。"
+  },
+  {
+   "file": "python/pyproject.toml",
+   "line": 48,
+   "title": "maturin 接點：module-name",
+   "description": "`module-name = \"nautilus_trader._libnautilus\"`——`［tool.maturin］` 區塊：:47 `manifest-path = \"../crates/pyo3/Cargo.toml\"` 指向聚合 crate、:49 `python-source = \".\"`、:50-61 feature 清單（extension-module/arrow/high-precision/redis/postgres/defi…）。**這一行是 Rust 產物與 Python 命名空間的接點**——maturin 把 cdylib 命名成 `nautilus_trader._libnautilus` 埋進 package。"
+  },
+  {
+   "file": "python/nautilus_trader/live/__init__.py",
+   "line": 17,
+   "title": "Python 側掛載：三行的薄殼",
+   "description": "`from nautilus_trader._libnautilus.live import *  # noqa: F403`——整個 `__init__.py` 只有：:16 import fixup、:17 star-import、:20-21 呼叫後 `del`。**每個 domain 都是這三行**——「薄殼」的實體；能 import 是因為第 5 步的 sys.modules 別名。其他專案遷移時最直接的模板。"
+  },
+  {
+   "file": "python/nautilus_trader/_fixup.py",
+   "line": 40,
+   "title": "最後一哩：__module__ 重指（pickle 相容）",
+   "description": "`obj.__module__ = target_module`——`fixup_module_names(globals(), __name__)`（:17 定義）把 star-import 進來的 PyO3 型別 `__module__` 從內部路徑重指到當前 domain；:45-61 `_should_fixup_module_name` 守衛只動 `nautilus_trader._` 開頭且名稱吻合的物件。**不重指的話 pickle 無法解析內部路徑**——跨語言薄層的執行期修補，python/nautilus_trader/ 下少數真正的 Python 邏輯。"
+  },
+  {
+   "file": "python/generate_stubs.py",
+   "line": 368,
+   "title": "stub 生成指揮中心（含後處理補丁管線）",
+   "description": "`cmd = ［\"cargo\", \"run\", \"--bin\", \"python-stub-gen\"］`——`generate_stubs()`（:293）先跑 generate_docstrings.py（Rust doc comment 轉寫到 wrapper），再跑此命令，然後 :330-340＋:458-520 **後處理管線**：修 header、enum PascalCase→SCREAMING_SNAKE_CASE、`py_new`→`__init__`、掃 Rust 源碼重建 getter/setter/staticmethod 語義（pyo3-stub-gen 會丟失）、`#［pyo3(signature)］` 預設值翻譯（`true`→`True`、`Decimal::ZERO`→`decimal.Decimal(0)`）、對 `subclass` 移除 `@typing.final`、注入手寫 re-export。**pyo3-stub-gen 裸輸出不夠用——這層生成後工程是遷移者最易低估的部分**。Makefile:337-342 的 stamp 規則呼叫它（`build` :310 依賴 `py-stubs`）。"
+  },
+  {
+   "file": "crates/pyo3/bin/stub_gen.rs",
+   "line": 21,
+   "title": "Rust 端：stub_info() registry 寫出 .pyi",
+   "description": "`let stub_info = nautilus_pyo3::stub_info()?;`——`python-stub-gen` bin 的 main：呼叫 lib.rs:316-325 的 `stub_info()`（從 `python/pyproject.toml` 讀 `［tool.maturin］` 決定輸出佈局）後 `stub_info.generate()?` 寫出 .pyi。**所有 `gen_stub_pyclass`/`gen_stub_pymethods` attribute 註冊的資訊由 StubInfo 收集**——輸出位置由 pyproject 決定，Rust 與 Python 兩側共用同一份設定。"
+  },
+  {
+   "file": "AGENTS.md",
+   "line": 24,
+   "title": "治理收尾：生成物禁手改（＋縫點總對照）",
+   "description": "`- Change generated artifacts through their source and generator. Never edit them by hand.`——整條鏈的**單向性**（Rust 源 → 生成 Python 面）靠這條規則維持；CI 另有 `check-generated-drift`（Makefile:347-349 跑 `scripts/ci/check-generated-drift.bash`）機械把關。三組縫點總對照：① `pyclass(module=)` mod.rs:161 ↔ .pyi `class LiveNode`（pyi:229-230）；② `name=\"BacktestEngine\"` wrapper ↔ pyi:367-368（wrapper 名不洩漏）；③ `reexport_module_members!`（crates/live/src/python/mod.rs:24，把 portfolio 的 `PortfolioConfig` 補進 live 的 .pyi import 行）——**跨 crate 型別歸屬與 stub 路徑的第三種縫**。\n\n系列導航：pyclass 樣本 → ［LiveNode 生命週期］[LiveNode 生命週期：從 Python 合約到 Rust 事件迴圈#1]；wrapper 樣本 → ［Backtest 回測鏈］[Backtest 回測鏈：同一顆 kernel 的歷史資料驅動#1]；adapter 綁定 → ［Adapter 整合］[Adapter 整合：venue client trait、factory 生產線與 LiveNode 接線#1]。系列完整索引見 `.tours/README.md`。"
+  }
+ ]
+}

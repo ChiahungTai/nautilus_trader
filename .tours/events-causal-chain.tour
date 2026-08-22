@@ -1,0 +1,85 @@
+{
+ "title": "27 - Events：一筆 OrderFilled 的因果鏈之旅",
+ "description": "NT v2 cold-start 導覽第 27 條：以**事件為主角**（而非下單流程）的縱切。四類事件（Order/Position/Account/Time）有共同結構：`event_id: UUID4`＋`ts_event`（事件發生）＋`ts_init`（物件建立）。因果鏈三段：ExecutionEngine 的 Filled 分支（determine_position_id → 三路結局 open/flip/update）→ position 事件上 msgbus → Portfolio 重算後發 `AccountState`（鏈的終點）。v2 語彙重點：**`PositionAdjusted` 不進 strategy handler**（fill 外的調整：手續費/funding）；**FillVoid 修正不是反向 fill**——用 `causation_id` 從 replay 歷史重建 position；tracing 靠 Cache 的 order↔position 雙向索引＋position 自身的四條歷史。",
+ "steps": [
+  {
+   "file": "docs/concepts/events/index.md",
+   "line": 7,
+   "title": "四類事件表（契約權威，例外錨 docs）",
+   "description": "`## Event categories`——Order/Position/Account/Time 四類與其來源（Execution pipeline / Fills and accounting / ExecutionClient＋Portfolio / Clock）的總表，以及 handler dispatch 契約（**specific handler 先、aggregate `on_*_event` 後**）；:120-142 有 sequence diagram。整條 tour 的行為契約權威——後續每個程式碼錨點都能回照這頁。"
+  },
+  {
+   "file": "crates/model/src/events/order/any.rs",
+   "line": 39,
+   "title": "OrderEventAny：17 變體的 closed sum",
+   "description": "從 `Initialized`、`Denied`、`Emulated`、`Released` 一路到 `Filled` 與 `FillVoided`——**order 狀態機的完整事件語彙**；impl 區的 `event_type()`/`ts_event()` 等用 match 統一轉發。**Rust 側所有 order 事件的多型載體**（engine/msgbus/trader 全用它）——但**不暴露給 Python**（最終步縫點）。注意 batch 事件（accepted_batch.rs 等）不在這個 enum 裡——走獨立路徑，事件族總覽時容易漏的分支。",
+   "pattern": "^[ \\t]*pub\\ enum\\ OrderEventAny\\ \\{[ \\t]*$"
+  },
+  {
+   "file": "crates/model/src/events/order/filled.rs",
+   "line": 48,
+   "title": "OrderFilled：因果鏈的起點事件",
+   "description": "共同結構具體化：`event_id: UUID4`（:75）、`ts_event`/`ts_init`（:77-79，ns 時間戳）、`reconciliation: bool`（:81，［Reconciliation］[Reconciliation：live 啟動對帳與差異處理#1] 的旗標在此）；型別特有欄位 `trade_id`/`last_qty`/`last_px`/`commission`，以及 :83 `position_id: Option<PositionId>`（**engine 補寫的位置**——fill 進來時未必有）與 :90 `causation_id`（**v2 因果追蹤鍵**，第 11 步兌現）。",
+   "pattern": "^[ \\t]*pub\\ struct\\ OrderFilled\\ \\{[ \\t]*$"
+  },
+  {
+   "file": "crates/execution/src/engine/mod.rs",
+   "line": 2579,
+   "title": "因果鏈編排：Filled 分支的全貌",
+   "description": "`determine_position_id(fill, configured_oms_type, ...)`（:2588，OMS 分流在 :2927——cache 優先，再依 Hedging/Netting）→ 把 position_id **寫回 fill**（:2597）→ `update_cached_order`（:2608）→ `handle_order_fill` 產出 position events（:2614）→ publish（:2618-2619）。**先算 ID、先改 cache、再發事件**——handler 收到事件時 cache 已是修正後狀態（［訂單流］[訂單流：一張訂單的旅程（submit → risk → execution → fill 回報）#1] 第 10 步的內行視角）。"
+  },
+  {
+   "file": "crates/execution/src/engine/mod.rs",
+   "line": 3716,
+   "title": "三路結局：handle_position_update",
+   "description": "`None` 或已關閉 → `open_position`（含 reduce-only 拒絕防護 :3733）、開放中且會反轉 → `flip_position`（**一筆 fill 拆成 close＋open 兩個事件**）、否則 → `update_position`。`PositionOpened::create` 直接繼承 `fill.ts_event` 作為事件時間（opened.rs:102）——docs「三種結局＋flip 拆分」的實作真身。",
+   "pattern": "^[ \\t]*fn\\ handle_position_update\\([ \\t]*$"
+  },
+  {
+   "file": "crates/model/src/events/position/mod.rs",
+   "line": 29,
+   "title": "PositionEvent：四變體與 Adjusted 例外",
+   "description": "`PositionOpened`/`PositionChanged`/`PositionClosed`/`PositionAdjusted`——比 order 族小得多。**v1 的 `PositionUpdated` 在 v2 拆成兩個語意**：`Changed`（fill 驅動、進 strategy handler）與 `Adjusted`（fill 外調整：base-幣別手續費、funding——**strategy dispatch 直接 early-return**，trading/strategy/mod.rs:1415-1417，只能從 `position.adjustments()` 查歷史）。",
+   "pattern": "^[ \\t]*pub\\ enum\\ PositionEvent\\ \\{[ \\t]*$"
+  },
+  {
+   "file": "crates/common/src/timer.rs",
+   "line": 56,
+   "title": "TimeEvent：唯一源於 Clock 的事件族",
+   "description": "`name`/`event_id`/`ts_event`/`ts_init` 四欄位——比交易事件精簡；:304 `TimeEventHandler`（event＋callback 配對）與 :333 `run()`（先 `dispatch_tap_time_event` 再呼叫 callback）。**backtest 側的 `TimeEventAccumulator`（backtest/accumulator.rs:31）用 heap＋monotonic sequence 取代隨機 event_id 作 tie-break**（:39-41 註解明言）——回測可重現鐵律的事件層實作（［Clock］[Clock 與時間系統：TestClock、LiveClock 與 timer 生命週期#1] 的主角之一）。",
+   "pattern": "^[ \\t]*pub\\ struct\\ TimeEvent\\ \\{[ \\t]*$"
+  },
+  {
+   "file": "crates/system/src/trader.rs",
+   "line": 611,
+   "title": "送達端點：Trader 替 strategy 訂閱 position 事件",
+   "description": "`TypedHandler::from(move |event: &PositionEvent| ...)` 訂閱 `events.position.{strategy_id}`（:610，switchboard.rs:468-470），收到後轉呼 `strategy.handle_position_event`；strategy 側 dispatch（strategy/mod.rs:1411-1419）先叫 specific handler（`on_position_opened` 等）再叫 aggregate `on_position_event`，**`PositionAdjusted` 直接 return 跳過兩者**。**position 事件的消費邊界就是 strategy**——topic 以 strategy_id 為界（［Strategy］[Strategy 生命週期：一個 Python subclass 背後的 Rust 引擎#1] 第 6 步的接線）。"
+  },
+  {
+   "file": "crates/portfolio/src/portfolio.rs",
+   "line": 360,
+   "title": "第二段主角：Portfolio 三連訂閱",
+   "description": ":360-370 連續三個 priority 10 訂閱——`events.order.*`、`events.position.*`、`events.account.*`——**Portfolio 作為「事件消費者＋帳務權威」的進入點**。position/order 事件不只給 strategy 看，更是 Portfolio 重算 exposure 與帳戶的觸發器；`events.account.*` 的自訂自閱預告了下一步的終點（［Portfolio］[Portfolio 與會計：成交如何變成損益#1] 第 9 步的消費側）。"
+  },
+  {
+   "file": "crates/portfolio/src/portfolio.rs",
+   "line": 3801,
+   "title": "鏈的終點：AccountState",
+   "description": "position 事件進來後重算 net position、unrealized/realized PnL（:3728-3771），margin 帳戶若啟 `calculate_account_state` 走 `recompute_margin_account`（:3788），最後 `publish_account_state` 發到 `events.account.{account_id}`（:3802）。**AccountState 有兩個來源**（venue 回報 via ExecutionClient 與 Portfolio 重算）——這裡是後者；至此 OrderFilled→position 事件→AccountState 的三段因果鏈走完。`AccountState` 結構在 model/events/account/state.rs:43（balances/margins/is_reported＋三個共同欄位）。"
+  },
+  {
+   "file": "crates/execution/src/engine/mod.rs",
+   "line": 3470,
+   "title": "FillVoid：用 replay 歷史重建（不是反向 fill）",
+   "description": "`prepare_order_fill_void_positions`——從受影響 position 的 `replay_events`（`PositionReplayEvent`：Filled/Adjusted）找 fragment，匹配優先序：`fill.event_id == source_event_id`（rank 0）→ **`fill.causation_id == Some(source_event_id)`**（rank 1，:3512-3517），再依 voided_qty 反向分配到各 position 重建。**v2 的修正語意**：不是補一筆反向 fill（保留原 trade_id、`VOIDED` 是 terminal 不 reopen）；order 層另有 `DuplicateFillVoid` 去重（:2651）。第 3 步埋的 `causation_id` 在此兌現。",
+   "pattern": "^[ \\t]*fn\\ prepare_order_fill_void_positions\\([ \\t]*$"
+  },
+  {
+   "file": "crates/common/src/cache/mod.rs",
+   "line": 1069,
+   "title": "tracing 工具：order↔position 雙向反查＆縫點",
+   "description": "`position_for_order`（order→position）與反向 `orders_for_position`（:596，position→所有貢獻 fill 的 orders），底層是 `index.order_position: AHashMap<ClientOrderId, PositionId>`（:2461，**會持久化到後端** :2350 並在載入時 sanitize）；配合 `position.opening_order_id`（position.rs:160）與 position 自身的四條歷史（`events`/`adjustments`/`replay_events`/`fill_voids`，position.rs:147-150）——**position 本身就是可重放的 event-sourced 狀態**。**縫點**：① model .pyi:4360 `class OrderFilled`——pyclass 直接掛在 domain struct 上（filled.rs:40-43 `from_py_object`）；**Python 面沒有 `OrderEventAny`**（rg 零命中）——closed enum 是 Rust 內部機制，Python 使用者拿到 28 個離散的 `class Order*`；② common .pyi:1601 `class TimeEvent` 掛在 `nautilus_trader.common` 而非 model——**TimeEvent 歸屬 clock 所在的 common crate**，與交易事件（model）分層。\n\n系列導航：因果鏈上游 → ［訂單流］[訂單流：一張訂單的旅程（submit → risk → execution → fill 回報）#1]；Portfolio 重算 → ［Portfolio 與會計］[Portfolio 與會計：成交如何變成損益#1]；TimeEvent 的時鐘 → ［Clock 與時間］[Clock 與時間系統：TestClock、LiveClock 與 timer 生命週期#1]；FillVoid 的兄弟 → ［Event-store replay］[Event#1]。",
+   "pattern": "^[ \\t]*pub\\ fn\\ position_for_order\\(\\&self,\\ client_order_id:\\ \\&ClientOrderId\\)\\ \\->\\ Option<Position>\\ \\{[ \\t]*$"
+  }
+ ]
+}
