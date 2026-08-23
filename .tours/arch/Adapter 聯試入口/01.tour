@@ -1,0 +1,104 @@
+{
+ "title": "01 - 場景 1：tester 啟動鏈（main→argparse→builder→build→掛 tester actor）",
+ "description": "14 幀 → 14 步；0 幀跳過（無——例：無）。\ngraph 重錨分佈：same:14",
+ "steps": [
+  {
+   "file": "examples/live/binance/data_tester.py",
+   "line": 43,
+   "title": "main",
+   "description": "graph ✓ 行號一致\n文檔錨 examples/live/binance/data_tester.py:43\n註：v2 tester 標準形：argparse→builder→build→掛 DataTester",
+   "pattern": "^[ \\t]*def\\ main\\(\\)\\ \\->\\ None:[ \\t]*$"
+  },
+  {
+   "file": "examples/live/binance/data_tester.py",
+   "line": 79,
+   "title": "├── parse_args()",
+   "description": "graph ✓ 行號一致\n文檔錨 examples/live/binance/data_tester.py:79\n註：--trader-id/--instrument/--book-interval-ms/--run",
+   "pattern": "^[ \\t]*def\\ parse_args\\(\\)\\ \\->\\ argparse\\.Namespace:[ \\t]*$"
+  },
+  {
+   "file": "crates/live/src/python/node.rs",
+   "line": 114,
+   "title": "├── py_builder()",
+   "description": "graph ✓ 行號一致\n文檔錨 crates/live/src/python/node.rs:114\n註：跨縫點①：Python LiveNode.builder()→LiveNodeBuilderPy",
+   "pattern": "^[ \\t]*fn\\ py_builder\\([ \\t]*$"
+  },
+  {
+   "file": "crates/live/src/python/node.rs",
+   "line": 1442,
+   "title": "├── py_add_data_client()",
+   "description": "graph ✓ 行號一致\n文檔錨 crates/live/src/python/node.rs:1442\n註：跨縫點②：factory/config 經 pyo3 registry 裝箱；client 名預設 factory.name",
+   "pattern": "^[ \\t]*fn\\ py_add_data_client\\([ \\t]*$"
+  },
+  {
+   "file": "crates/live/src/python/node.rs",
+   "line": 1583,
+   "title": "├── py_build()",
+   "description": "graph ✓ 行號一致\n文檔錨 crates/live/src/python/node.rs:1583\n註：消費 builder→LiveNode；重複 build 報 \"Builder already consumed\"",
+   "pattern": "^[ \\t]*fn\\ py_build\\(\\&self\\)\\ \\->\\ PyResult<LiveNode>\\ \\{[ \\t]*$"
+  },
+  {
+   "file": "crates/live/src/node/builder.rs",
+   "line": 556,
+   "title": "│   └── LiveNodeBuilder::build()",
+   "description": "graph ✓ 行號一致\n文檔錨 crates/live/src/node/builder.rs:556\n註：建構總入口（深鏈見 ops-2 場景 2）：kernel＋factory create＋engine 註冊",
+   "pattern": "^[ \\t]*pub\\ fn\\ build\\(mut\\ self\\)\\ \\->\\ anyhow::Result<LiveNode>\\ \\{[ \\t]*$"
+  },
+  {
+   "file": "crates/system/src/kernel.rs",
+   "line": 239,
+   "title": "│       ├── NautilusKernel::new_with_dependencies()",
+   "description": "graph ✓ 行號一致\n文檔錨 crates/system/src/kernel.rs:239\n註：kernel 組裝（msgbus/cache/四引擎）",
+   "pattern": "^[ \\t]*pub\\ fn\\ new_with_dependencies<T:\\ NautilusKernelConfig\\ \\+\\ 'static>\\([ \\t]*$"
+  },
+  {
+   "file": "crates/adapters/binance/src/factories.rs",
+   "line": 69,
+   "title": "│       ├── DataClientFactory::create()",
+   "description": "graph ✓ 行號一致\n文檔錨 crates/adapters/binance/src/factories.rs:69\n註：adapter 邊界：config downcast＋validate→Spot/Futures 分流",
+   "pattern": "^[ \\t]*fn\\ create\\([ \\t]*$"
+  },
+  {
+   "file": "crates/adapters/binance/src/spot/data.rs",
+   "line": 242,
+   "title": "│       │   └── BinanceSpotDataClient::new()",
+   "description": "graph ✓ 行號一致\n文檔錨 crates/adapters/binance/src/spot/data.rs:242\n註：venue data client 真身（HTTP/WS 內部見 network-clients 鏈）",
+   "pattern": "^[ \\t]*pub\\ fn\\ new\\(client_id:\\ ClientId,\\ config:\\ BinanceDataClientConfig\\)\\ \\->\\ anyhow::Result<Self>\\ \\{[ \\t]*$"
+  },
+  {
+   "file": "crates/adapters/binance/src/common/credential.rs",
+   "line": 51,
+   "title": "│       │       └── resolve_credentials()",
+   "description": "graph ✓ 行號一致\n文檔錨 crates/adapters/binance/src/common/credential.rs:51\n註：config→env→deprecated 三級；缺失報環境變數名",
+   "pattern": "^[ \\t]*pub\\ fn\\ resolve_credentials\\([ \\t]*$"
+  },
+  {
+   "file": "crates/adapters/binance/src/factories.rs",
+   "line": 144,
+   "title": "│       ├── ExecutionClientFactory::create()",
+   "description": "graph ✓ 行號一致\n文檔錨 crates/adapters/binance/src/factories.rs:144\n註：exec_tester 走此枝（credential 同鏈：spot/execution.rs:154）",
+   "pattern": "^[ \\t]*fn\\ create\\([ \\t]*$"
+  },
+  {
+   "file": "crates/live/src/execution/client.rs",
+   "line": 71,
+   "title": "│       └── LiveExecutionClient::new()",
+   "description": "graph ✓ 行號一致\n文檔錨 crates/live/src/execution/client.rs:71\n註：包 adapter client；client_id/account_id/oms_type 在此快取",
+   "pattern": "^[ \\t]*pub\\(crate\\)\\ fn\\ new\\(client:\\ Box<dyn\\ ExecutionClient>\\)\\ \\->\\ Self\\ \\{[ \\t]*$"
+  },
+  {
+   "file": "crates/live/src/python/node.rs",
+   "line": 979,
+   "title": "└── py_add_builtin_actor()",
+   "description": "graph ✓ 行號一致\n文檔錨 crates/live/src/python/node.rs:979\n註：跨縫點③：\"DataTester\" 字串→register 查表（cfg feature examples）",
+   "pattern": "^[ \\t]*fn\\ py_add_builtin_actor\\(\\&mut\\ self,\\ type_name:\\ \\&str,\\ config:\\ \\&Bound<'_,\\ PyAny>\\)\\ \\->\\ PyResult<\\(\\)>\\ \\{[ \\t]*$"
+  },
+  {
+   "file": "crates/live/src/python/node.rs",
+   "line": 1143,
+   "title": "    └── register_data_tester()",
+   "description": "graph ✓ 行號一致\n文檔錨 crates/live/src/python/node.rs:1143\n註：config extract→node.add_actor(DataTester::new)",
+   "pattern": "^[ \\t]*fn\\ register_data_tester\\(node:\\ \\&mut\\ LiveNode,\\ config:\\ \\&Bound<'_,\\ PyAny>\\)\\ \\->\\ PyResult<\\(\\)>\\ \\{[ \\t]*$"
+  }
+ ]
+}

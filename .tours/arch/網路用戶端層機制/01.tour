@@ -1,0 +1,97 @@
+{
+ "title": "01 - 場景 1：HTTP 請求鏈（GCRA 等待式限流 → reqwest 單次執行——無 retry）",
+ "description": "13 幀 → 13 步；0 幀跳過（無——例：無）。\ngraph 重錨分佈：same:13",
+ "steps": [
+  {
+   "file": "crates/network/src/http/client.rs",
+   "line": 199,
+   "title": "HttpClient::request()",
+   "description": "graph ✓ 行號一致\n文檔錨 crates/network/src/http/client.rs:199\n註：公開請求入口（get/post/patch/delete 全收斂於此）",
+   "pattern": "^[ \\t]*pub\\ async\\ fn\\ request\\([ \\t]*$"
+  },
+  {
+   "file": "crates/network/src/http/client.rs",
+   "line": 275,
+   "title": "└── request_with_ustr_keys()",
+   "description": "graph ✓ 行號一致\n文檔錨 crates/network/src/http/client.rs:275\n註：String keys→Ustr 後的實體路徑",
+   "pattern": "^[ \\t]*pub\\ async\\ fn\\ request_with_ustr_keys\\([ \\t]*$"
+  },
+  {
+   "file": "crates/network/src/http/client.rs",
+   "line": 292,
+   "title": "    ├── await_rate_limits()",
+   "description": "graph ✓ 行號一致\n文檔錨 crates/network/src/http/client.rs:292\n註：等待式限流：逐一 await 所有共享 limiter 的 keys",
+   "pattern": "^[ \\t]*pub\\(crate\\)\\ async\\ fn\\ await_rate_limits\\(\\&self,\\ keys:\\ Option<\\&\\[Ustr\\]>\\)\\ \\{[ \\t]*$"
+  },
+  {
+   "file": "crates/network/src/ratelimiter/mod.rs",
+   "line": 262,
+   "title": "    │   └── await_keys_ready()",
+   "description": "graph ✓ 行號一致\n文檔錨 crates/network/src/ratelimiter/mod.rs:262\n註：0-2 keys fast path；>2 併發等待",
+   "pattern": "^[ \\t]*pub\\ async\\ fn\\ await_keys_ready\\(\\&self,\\ keys:\\ Option<\\&\\[K\\]>\\)\\ \\{[ \\t]*$"
+  },
+  {
+   "file": "crates/network/src/ratelimiter/mod.rs",
+   "line": 245,
+   "title": "    │       └── until_key_ready()",
+   "description": "graph ✓ 行號一致\n文檔錨 crates/network/src/ratelimiter/mod.rs:245\n註：check→NotUntil→sleep(wait_time) 迴圈",
+   "pattern": "^[ \\t]*pub\\ async\\ fn\\ until_key_ready\\(\\&self,\\ key:\\ \\&K\\)\\ \\{[ \\t]*$"
+  },
+  {
+   "file": "crates/network/src/ratelimiter/mod.rs",
+   "line": 235,
+   "title": "    │           ├── check_key()",
+   "description": "graph ✓ 行號一致\n文檔錨 crates/network/src/ratelimiter/mod.rs:235\n註：keyed GCRA 優先，無 key quota 落 default GCRA",
+   "pattern": "^[ \\t]*pub\\ fn\\ check_key\\(\\&self,\\ key:\\ \\&K\\)\\ \\->\\ Result<\\(\\),\\ NotUntil<C::Instant>>\\ \\{[ \\t]*$"
+  },
+  {
+   "file": "crates/network/src/ratelimiter/gcra.rs",
+   "line": 126,
+   "title": "    │           │   └── test_and_update()",
+   "description": "graph ✓ 行號一致\n文檔錨 crates/network/src/ratelimiter/gcra.rs:126\n註：GCRA TAT 比較：t0<earliest 拒絕，否則前進 TAT",
+   "pattern": "^[ \\t]*pub\\(crate\\)\\ fn\\ test_and_update<K,\\ S:\\ StateStore<Key\\ =\\ K>,\\ P:\\ clock::Reference>\\([ \\t]*$"
+  },
+  {
+   "file": "crates/network/src/ratelimiter/mod.rs",
+   "line": 116,
+   "title": "    │           │       └── measure_and_replace()",
+   "description": "graph ✓ 行號一致\n文檔錨 crates/network/src/ratelimiter/mod.rs:116\n註：state store 原子更新（CAS 重試）",
+   "pattern": "^[ \\t]*fn\\ measure_and_replace<T,\\ F,\\ E>\\(\\&self,\\ key:\\ \\&Self::Key,\\ f:\\ F\\)\\ \\->\\ Result<T,\\ E>[ \\t]*$"
+  },
+  {
+   "file": "crates/network/src/ratelimiter/gcra.rs",
+   "line": 77,
+   "title": "    │           └── wait_time_from()",
+   "description": "graph ✓ 行號一致\n文檔錨 crates/network/src/ratelimiter/gcra.rs:77\n註：拒絕時計算最早可送時間（等待的長度）",
+   "pattern": "^[ \\t]*pub\\ fn\\ wait_time_from\\(\\&self,\\ from:\\ P\\)\\ \\->\\ Duration\\ \\{[ \\t]*$"
+  },
+  {
+   "file": "crates/network/src/http/client.rs",
+   "line": 402,
+   "title": "    └── send_request()",
+   "description": "graph ✓ 行號一致\n文檔錨 crates/network/src/http/client.rs:402\n註：進 InnerHttpClient（URL redaction wrapper 在 :429 轉發）",
+   "pattern": "^[ \\t]*pub\\ async\\ fn\\ send_request\\([ \\t]*$"
+  },
+  {
+   "file": "crates/network/src/http/client.rs",
+   "line": 479,
+   "title": "        └── send_request_internal()",
+   "description": "graph ✓ 行號一致\n文檔錨 crates/network/src/http/client.rs:479\n註：reqwest 組裝＋execute——單次執行，無 retry 迴圈",
+   "pattern": "^[ \\t]*async\\ fn\\ send_request_internal<Q:\\ serde::Serialize>\\([ \\t]*$"
+  },
+  {
+   "file": "crates/network/src/http/client.rs",
+   "line": 562,
+   "title": "            └── to_response_internal()",
+   "description": "graph ✓ 行號一致\n文檔錨 crates/network/src/http/client.rs:562\n註：reqwest Response→HttpResponse（只保留配置的 header keys）",
+   "pattern": "^[ \\t]*async\\ fn\\ to_response_internal\\([ \\t]*$"
+  },
+  {
+   "file": "crates/network/src/http/client.rs",
+   "line": 609,
+   "title": "                └── read_body_capped()",
+   "description": "graph ✓ 行號一致\n文檔錨 crates/network/src/http/client.rs:609\n註：100 MiB 上限流式讀 body（Content-Length 超額先擋）",
+   "pattern": "^[ \\t]*async\\ fn\\ read_body_capped\\([ \\t]*$"
+  }
+ ]
+}

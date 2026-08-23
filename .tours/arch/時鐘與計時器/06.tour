@@ -1,0 +1,34 @@
+{
+ "title": "06 - 場景 6：bar aggregator 註冊 timer（allow_past 消費者）",
+ "description": "4 幀 → 4 步；0 幀跳過（無——例：無）。\ngraph 重錨分佈：same:4",
+ "steps": [
+  {
+   "file": "crates/data/src/aggregation.rs",
+   "line": 1853,
+   "title": "start_timer_internal()",
+   "description": "graph ✓ 行號一致\n文檔錨 crates/data/src/aggregation.rs:1853\n註：aggregator 對 clock 排程 bar 收盤（allow_past=Some(true) :1899）",
+   "pattern": "^[ \\t]*pub\\ fn\\ start_timer_internal\\([ \\t]*$"
+  },
+  {
+   "file": "crates/common/src/clock.rs",
+   "line": 1138,
+   "title": "├── set_timer_ns()",
+   "description": "graph ✓ 行號一致\n文檔錨 crates/common/src/clock.rs:1138\n註：TestClock impl（backtest 路徑；live 動態分派 LiveClock 同名）",
+   "pattern": "^[ \\t]*fn\\ set_timer_ns\\([ \\t]*$"
+  },
+  {
+   "file": "crates/common/src/clock.rs",
+   "line": 976,
+   "title": "│   └── insert_timer()",
+   "description": "graph ✓ 行號一致\n文檔錨 crates/common/src/clock.rs:976\n註：入 timers map＋timer_queue（scheduled_event 幀）",
+   "pattern": "^[ \\t]*fn\\ insert_timer\\(\\&mut\\ self,\\ timer:\\ TestTimer\\)\\ \\{[ \\t]*$"
+  },
+  {
+   "file": "crates/common/src/clock.rs",
+   "line": 1100,
+   "title": "└── set_time_alert_ns()",
+   "description": "graph ✓ 行號一致\n文檔錨 crates/common/src/clock.rs:1100\n註：Month／Year 無固定 interval——逐次 alert（aggregation.rs:1924）",
+   "pattern": "^[ \\t]*fn\\ set_time_alert_ns\\([ \\t]*$"
+  }
+ ]
+}

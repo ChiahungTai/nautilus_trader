@@ -1,0 +1,34 @@
+{
+ "title": "02 - 場景 2：市場資料寫入（add 家族與 save_market_data gate）",
+ "description": "4 幀 → 4 步；0 幀跳過（無——例：無）。\ngraph 重錨分佈：same:4",
+ "steps": [
+  {
+   "file": "crates/data/src/engine/mod.rs",
+   "line": 2537,
+   "title": "DataEngine::handle_quote()",
+   "description": "graph ✓ 行號一致\n文檔錨 crates/data/src/engine/mod.rs:2537\n註：quote 入口：cache 寫→synthetic 衍生→msgbus 發布",
+   "pattern": "^[ \\t]*fn\\ handle_quote\\(\\&self,\\ quote:\\ QuoteTick\\)\\ \\{[ \\t]*$"
+  },
+  {
+   "file": "crates/common/src/cache/mod.rs",
+   "line": 4123,
+   "title": "└── Cache::add_quote()",
+   "description": "graph ✓ 行號一致\n文檔錨 crates/common/src/cache/mod.rs:4123\n註：save_market_data gate→記憶體 BoundedVecDeque push_front（capacity 截斷）",
+   "pattern": "^[ \\t]*pub\\ fn\\ add_quote\\(\\&mut\\ self,\\ quote:\\ QuoteTick\\)\\ \\->\\ anyhow::Result<\\(\\)>\\ \\{[ \\t]*$"
+  },
+  {
+   "file": "crates/infrastructure/src/redis/cache.rs",
+   "line": 1710,
+   "title": "    ├── RedisCacheDatabaseAdapter::add_quote()",
+   "description": "graph ✓ 行號一致\n文檔錨 crates/infrastructure/src/redis/cache.rs:1710\n註：Redis backing：一律 bail「not supported」",
+   "pattern": "^[ \\t]*fn\\ add_quote\\(\\&self,\\ _quote:\\ \\&QuoteTick\\)\\ \\->\\ anyhow::Result<\\(\\)>\\ \\{[ \\t]*$"
+  },
+  {
+   "file": "crates/infrastructure/src/sql/cache.rs",
+   "line": 898,
+   "title": "    └── PostgresCacheDatabase::add_quote()",
+   "description": "graph ✓ 行號一致\n文檔錨 crates/infrastructure/src/sql/cache.rs:898\n註：Postgres backing：AddQuote 查詢入 channel（支援）",
+   "pattern": "^[ \\t]*fn\\ add_quote\\(\\&self,\\ quote:\\ \\&QuoteTick\\)\\ \\->\\ anyhow::Result<\\(\\)>\\ \\{[ \\t]*$"
+  }
+ ]
+}

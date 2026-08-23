@@ -1,0 +1,41 @@
+{
+ "title": "07 - 場景 7：Arrow decode 修正——歷史 catalog 浮點誤差防腐",
+ "description": "5 幀 → 5 步；0 幀跳過（無——例：無）。\ngraph 重錨分佈：same:5",
+ "steps": [
+  {
+   "file": "crates/serialization/src/arrow/mod.rs",
+   "line": 186,
+   "title": "decode_price()",
+   "description": "graph ✓ 行號一致\n文檔錨 crates/serialization/src/arrow/mod.rs:186\n註：Arrow bytes→Price（EncodingError Err 面）",
+   "pattern": "^[ \\t]*pub\\ fn\\ decode_price\\([ \\t]*$"
+  },
+  {
+   "file": "crates/serialization/src/arrow/mod.rs",
+   "line": 148,
+   "title": "├── get_corrected_raw_price()",
+   "description": "graph ✓ 行號一致\n文檔錨 crates/serialization/src/arrow/mod.rs:148\n註：sentinel（UNDEF/ERROR）原樣保留",
+   "pattern": "^[ \\t]*fn\\ get_corrected_raw_price\\(bytes:\\ \\&\\[u8\\],\\ precision:\\ u8\\)\\ \\->\\ PriceRaw\\ \\{[ \\t]*$"
+  },
+  {
+   "file": "crates/model/src/types/fixed.rs",
+   "line": 623,
+   "title": "│   └── correct_price_raw()",
+   "description": "graph ✓ 行號一致\n文檔錨 crates/model/src/types/fixed.rs:623\n註：PriceRaw 型別 wrapper（cfg 分派 i128/i64）",
+   "pattern": "^[ \\t]*pub\\ fn\\ correct_price_raw\\(raw:\\ PriceRaw,\\ precision:\\ u8\\)\\ \\->\\ PriceRaw\\ \\{[ \\t]*$"
+  },
+  {
+   "file": "crates/model/src/types/fixed.rs",
+   "line": 588,
+   "title": "│       └── correct_raw_i64()",
+   "description": "graph ✓ 行號一致\n文檔錨 crates/model/src/types/fixed.rs:588\n註：修至最近合法倍數（half-away-from-zero）",
+   "pattern": "^[ \\t]*pub\\ fn\\ correct_raw_i64\\(raw:\\ i64,\\ precision:\\ u8\\)\\ \\->\\ i64\\ \\{[ \\t]*$"
+  },
+  {
+   "file": "crates/model/src/types/price.rs",
+   "line": 266,
+   "title": "└── Price::from_raw_checked()",
+   "description": "graph ✓ 行號一致\n文檔錨 crates/model/src/types/price.rs:266\n註：修後 raw 的 bounds 檢查（Err 非 panic）",
+   "pattern": "^[ \\t]*pub\\ fn\\ from_raw_checked\\(raw:\\ PriceRaw,\\ precision:\\ u8\\)\\ \\->\\ CorrectnessResult<Self>\\ \\{[ \\t]*$"
+  }
+ ]
+}

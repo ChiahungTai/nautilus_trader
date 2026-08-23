@@ -1,0 +1,41 @@
+{
+ "title": "09 - 場景 9：線格式 ingress——capnp decode＋republish 回內部 bus",
+ "description": "5 幀 → 5 步；0 幀跳過（無——例：無）。\ngraph 重錨分佈：not-in-graph:1 same:4",
+ "steps": [
+  {
+   "file": "crates/live/src/node/mod.rs",
+   "line": 1843,
+   "title": "republish_external_msgbus_message",
+   "description": "graph ✓ 行號一致\n文檔錨 crates/live/src/node/mod.rs:1843\n註：live node ingress 收到 BusMessage",
+   "pattern": "^[ \\t]*fn\\ republish_external_msgbus_message\\(message:\\ \\&BusMessage\\)\\ \\{[ \\t]*$"
+  },
+  {
+   "file": "crates/common/src/msgbus/external/mod.rs",
+   "line": 110,
+   "title": "└── republish_external_message",
+   "description": "graph ✓ 行號一致\n文檔錨 crates/common/src/msgbus/external/mod.rs:110\n註：用訊息自帶 encoding 分派（producer 端決定）",
+   "pattern": "^[ \\t]*pub\\ fn\\ republish_external_message\\(message:\\ \\&BusMessage\\)\\ \\->\\ anyhow::Result<\\(\\)>\\ \\{[ \\t]*$"
+  },
+  {
+   "file": "crates/common/src/msgbus/external/codec/capnp.rs",
+   "line": 79,
+   "title": "    └── deserialize_bar",
+   "description": "文檔錨 crates/common/src/msgbus/external/codec/capnp.rs:79\n註：read_message→root reader（macro 生成）",
+   "pattern": "^[ \\t]*define_deserializer!\\(deserialize_bar,\\ Bar,\\ \"Bar\",\\ market_capnp::bar::Reader\\);[ \\t]*$"
+  },
+  {
+   "file": "crates/serialization/src/capnp/conversions.rs",
+   "line": 2098,
+   "title": "        └── Bar::from_capnp()",
+   "description": "graph ✓ 行號一致\n文檔錨 crates/serialization/src/capnp/conversions.rs:2098\n註：子 reader 逐欄取",
+   "pattern": "^[ \\t]*fn\\ from_capnp\\(reader:\\ Self::Reader\\)\\ \\->\\ Result<Self,\\ Box<dyn\\ Error>>\\ \\{[ \\t]*$"
+  },
+  {
+   "file": "crates/serialization/src/capnp/conversions.rs",
+   "line": 465,
+   "title": "            └── Price::from_capnp()",
+   "description": "graph ✓ 行號一致\n文檔錨 crates/serialization/src/capnp/conversions.rs:465\n註：lo/hi→i128 符號擴展+溢位即錯",
+   "pattern": "^[ \\t]*fn\\ from_capnp\\(reader:\\ Self::Reader\\)\\ \\->\\ Result<Self,\\ Box<dyn\\ Error>>\\ \\{[ \\t]*$"
+  }
+ ]
+}

@@ -1,0 +1,55 @@
+{
+ "title": "06 - 場景 6：線格式 codec——SBE 手寫 encode（精度隨值旅行）",
+ "description": "7 幀 → 7 步；0 幀跳過（無——例：無）。\ngraph 重錨分佈：same:7",
+ "steps": [
+  {
+   "file": "crates/common/src/msgbus/external/codec/sbe.rs",
+   "line": 69,
+   "title": "serialize_payload",
+   "description": "graph ✓ 行號一致\n文檔錨 crates/common/src/msgbus/external/codec/sbe.rs:69\n註：SBE 枝分派（僅 market data 九型，其餘 Dropped）",
+   "pattern": "^[ \\t]*pub\\(super\\)\\ fn\\ serialize_payload\\([ \\t]*$"
+  },
+  {
+   "file": "crates/common/src/msgbus/external/codec/sbe.rs",
+   "line": 100,
+   "title": "└── serialize_payload_as",
+   "description": "graph ✓ 行號一致\n文檔錨 crates/common/src/msgbus/external/codec/sbe.rs:100\n註：downcast+to_sbe（泛型共用人字）",
+   "pattern": "^[ \\t]*fn\\ serialize_payload_as<T>\\(type_name:\\ \\&str,\\ message:\\ \\&dyn\\ Any\\)\\ \\->\\ Result<Bytes,\\ PayloadCodecError>[ \\t]*$"
+  },
+  {
+   "file": "crates/serialization/src/sbe/market.rs",
+   "line": 157,
+   "title": "    └── QuoteTick::to_sbe()",
+   "description": "graph ✓ 行號一致\n文檔錨 crates/serialization/src/sbe/market.rs:157\n註：blanket impl：HEADER+body 一次編成",
+   "pattern": "^[ \\t]*fn\\ to_sbe\\(\\&self\\)\\ \\->\\ Result<Vec<u8>,\\ SbeEncodeError>\\ \\{[ \\t]*$"
+  },
+  {
+   "file": "crates/serialization/src/sbe/market.rs",
+   "line": 198,
+   "title": "        └── encode_into_uninit",
+   "description": "graph ✓ 行號一致\n文檔錨 crates/serialization/src/sbe/market.rs:198\n註：uninit 寫入+尺寸 assert（load-bearing）",
+   "pattern": "^[ \\t]*fn\\ encode_into_uninit<T>\\([ \\t]*$"
+  },
+  {
+   "file": "crates/serialization/src/sbe/market/common.rs",
+   "line": 60,
+   "title": "            ├── encode_header",
+   "description": "graph ✓ 行號一致\n文檔錨 crates/serialization/src/sbe/market/common.rs:60\n註：blockLength/templateId/schemaId/version 各 u16 LE",
+   "pattern": "^[ \\t]*pub\\(super\\)\\ fn\\ encode_header\\([ \\t]*$"
+  },
+  {
+   "file": "crates/serialization/src/sbe/market/ticks.rs",
+   "line": 43,
+   "title": "            └── QuoteTick::encode_body()",
+   "description": "graph ✓ 行號一致\n文檔錨 crates/serialization/src/sbe/market/ticks.rs:43\n註：欄位逐一手寫編碼",
+   "pattern": "^[ \\t]*fn\\ encode_body\\(\\&self,\\ writer:\\ \\&mut\\ SbeWriter<'_>\\)\\ \\->\\ Result<\\(\\),\\ SbeEncodeError>\\ \\{[ \\t]*$"
+  },
+  {
+   "file": "crates/serialization/src/sbe/market/common.rs",
+   "line": 119,
+   "title": "                └── encode_price",
+   "description": "graph ✓ 行號一致\n文檔錨 crates/serialization/src/sbe/market/common.rs:119\n註：raw i128 LE+precision u8——精度隨值",
+   "pattern": "^[ \\t]*pub\\(super\\)\\ fn\\ encode_price\\(writer:\\ \\&mut\\ SbeWriter<'_>,\\ price:\\ \\&Price\\)\\ \\{[ \\t]*$"
+  }
+ ]
+}

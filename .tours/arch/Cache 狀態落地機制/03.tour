@@ -1,0 +1,62 @@
+{
+ "title": "03 - 場景 3：Redis backing 寫入鏈（buffered 語意與 flush 時點）",
+ "description": "8 幀 → 8 步；0 幀跳過（無——例：無）。\ngraph 重錨分佈：same:8",
+ "steps": [
+  {
+   "file": "crates/infrastructure/src/redis/cache.rs",
+   "line": 1808,
+   "title": "RedisCacheDatabaseAdapter::update_order()",
+   "description": "graph ✓ 行號一致\n文檔錨 crates/infrastructure/src/redis/cache.rs:1808\n註：trait 進入點：序列化→UpdateOrder 命令",
+   "pattern": "^[ \\t]*fn\\ update_order\\(\\&self,\\ order_event:\\ \\&OrderEventAny\\)\\ \\->\\ anyhow::Result<\\(\\)>\\ \\{[ \\t]*$"
+  },
+  {
+   "file": "crates/infrastructure/src/redis/queries.rs",
+   "line": 77,
+   "title": "├── DatabaseQueries::serialize_payload()",
+   "description": "graph ✓ 行號一致\n文檔錨 crates/infrastructure/src/redis/queries.rs:77\n註：JSON/MsgPack 序列化（時間戳轉換；SBE/Capnp bail）",
+   "pattern": "^[ \\t]*pub\\ fn\\ serialize_payload<T:\\ Serialize>\\([ \\t]*$"
+  },
+  {
+   "file": "crates/infrastructure/src/redis/cache.rs",
+   "line": 651,
+   "title": "└── process_commands",
+   "description": "graph ✓ 行號一致\n文檔錨 crates/infrastructure/src/redis/cache.rs:651\n註：背景 WRITE task（channel 對岸）：buffer＋flush_timer select 迴圈",
+   "pattern": "^[ \\t]*async\\ fn\\ process_commands\\([ \\t]*$"
+  },
+  {
+   "file": "crates/infrastructure/src/redis/cache.rs",
+   "line": 710,
+   "title": "    ├── handle_command",
+   "description": "graph ✓ 行號一致\n文檔錨 crates/infrastructure/src/redis/cache.rs:710\n註：buffer_interval=0 即時 drain；Close/Flush 是僅有的同步回覆分支",
+   "pattern": "^[ \\t]*async\\ fn\\ handle_command\\([ \\t]*$"
+  },
+  {
+   "file": "crates/infrastructure/src/redis/cache.rs",
+   "line": 771,
+   "title": "    ├── drain_buffer",
+   "description": "graph ✓ 行號一致\n文檔錨 crates/infrastructure/src/redis/cache.rs:771\n註：命令→atomic pipeline 組裝（Insert/Update/Delete/ReplaceList）",
+   "pattern": "^[ \\t]*async\\ fn\\ drain_buffer\\([ \\t]*$"
+  },
+  {
+   "file": "crates/infrastructure/src/redis/cache.rs",
+   "line": 935,
+   "title": "    │   ├── insert",
+   "description": "graph ✓ 行號一致\n文檔錨 crates/infrastructure/src/redis/cache.rs:935\n註：collection 分派→SET/SADD/HSET/RPUSH（:975-:989）",
+   "pattern": "^[ \\t]*fn\\ insert\\(pipe:\\ \\&mut\\ Pipeline,\\ collection:\\ \\&str,\\ key:\\ \\&str,\\ value:\\ \\&\\[Bytes\\]\\)\\ \\->\\ anyhow::Result<\\(\\)>\\ \\{[ \\t]*$"
+  },
+  {
+   "file": "crates/infrastructure/src/redis/cache.rs",
+   "line": 887,
+   "title": "    │   └── update_order_event_log",
+   "description": "graph ✓ 行號一致\n文檔錨 crates/infrastructure/src/redis/cache.rs:887\n註：UpdateOrder 專路：LRANGE 全歷史→重建→索引更新（非 pipeline）",
+   "pattern": "^[ \\t]*async\\ fn\\ update_order_event_log\\([ \\t]*$"
+  },
+  {
+   "file": "crates/infrastructure/src/redis/cache.rs",
+   "line": 869,
+   "title": "    └── flush_pending_pipeline",
+   "description": "graph ✓ 行號一致\n文檔錨 crates/infrastructure/src/redis/cache.rs:869\n註：pipeline.query_async——真正打 Redis 的那一行",
+   "pattern": "^[ \\t]*async\\ fn\\ flush_pending_pipeline\\([ \\t]*$"
+  }
+ ]
+}

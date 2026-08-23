@@ -1,0 +1,34 @@
+{
+ "title": "05 - 場景 5：TLS 邊界（socket client 的 rustls 包裹與 certs dir 載入）",
+ "description": "4 幀 → 4 步；0 幀跳過（無——例：無）。\ngraph 重錨分佈：same:4",
+ "steps": [
+  {
+   "file": "crates/network/src/tls.rs",
+   "line": 33,
+   "title": "tcp_tls()",
+   "description": "graph ✓ 行號一致\n文檔錨 crates/network/src/tls.rs:33\n註：socket client TLS 包裹入口（socket/client.rs:347 消費）；WS tungstenite 路徑的 TLS 在其 connector 內",
+   "pattern": "^[ \\t]*pub\\(crate\\)\\ async\\ fn\\ tcp_tls<S>\\([ \\t]*$"
+  },
+  {
+   "file": "crates/network/src/tls.rs",
+   "line": 48,
+   "title": "└── wrap_stream()",
+   "description": "graph ✓ 行號一致\n文檔錨 crates/network/src/tls.rs:48\n註：Mode::Plain 直通；Mode::Tls→rustls TlsConnector 握手（ServerName 驗證）",
+   "pattern": "^[ \\t]*async\\ fn\\ wrap_stream<S>\\([ \\t]*$"
+  },
+  {
+   "file": "crates/network/src/tls.rs",
+   "line": 87,
+   "title": "create_tls_config_from_certs_dir()",
+   "description": "graph ✓ 行號一致\n文檔錨 crates/network/src/tls.rs:87\n註：certs 目錄→rustls ClientConfig：webpki roots＋排序後首把 private key＋可選 client auth",
+   "pattern": "^[ \\t]*pub\\(crate\\)\\ fn\\ create_tls_config_from_certs_dir\\([ \\t]*$"
+  },
+  {
+   "file": "crates/network/src/tls.rs",
+   "line": 186,
+   "title": "└── load_private_key()",
+   "description": "graph ✓ 行號一致\n文檔錨 crates/network/src/tls.rs:186\n註：PEM key 載入（combined PEM 同檔含 cert 會繼續往下掃）",
+   "pattern": "^[ \\t]*fn\\ load_private_key\\(path:\\ \\&Path\\)\\ \\->\\ anyhow::Result<PrivateKeyDer<'static>>\\ \\{[ \\t]*$"
+  }
+ ]
+}

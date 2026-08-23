@@ -1,0 +1,97 @@
+{
+ "title": "01 - 場景 1：BacktestNode／Engine 建構（config→kernel→venue／instrument 注入）",
+ "description": "13 幀 → 13 步；0 幀跳過（無——例：無）。\ngraph 重錨分佈：same:13",
+ "steps": [
+  {
+   "file": "crates/backtest/src/python/node.rs",
+   "line": 57,
+   "title": "BacktestNode::py_new()",
+   "description": "graph ✓ 行號一致\n文檔錨 crates/backtest/src/python/node.rs:57\n註：Python `BacktestNode(configs)` 進入點（PyO3）",
+   "pattern": "^[ \\t]*fn\\ py_new\\(configs:\\ Vec<BacktestRunConfig>\\)\\ \\->\\ PyResult<Self>\\ \\{[ \\t]*$"
+  },
+  {
+   "file": "crates/backtest/src/node.rs",
+   "line": 70,
+   "title": "└── BacktestNode::new()",
+   "description": "graph ✓ 行號一致\n文檔錨 crates/backtest/src/node.rs:70\n註：空 configs 防護＋一致性驗證",
+   "pattern": "^[ \\t]*pub\\ fn\\ new\\(configs:\\ Vec<BacktestRunConfig>\\)\\ \\->\\ anyhow::Result<Self>\\ \\{[ \\t]*$"
+  },
+  {
+   "file": "crates/backtest/src/node.rs",
+   "line": 327,
+   "title": "    └── validate_configs()",
+   "description": "graph ✓ 行號一致\n文檔錨 crates/backtest/src/node.rs:327\n註：單 config 限制／重複 ID／venue 對映／L2-L3 需 book data／start<=end",
+   "pattern": "^[ \\t]*fn\\ validate_configs\\(configs:\\ \\&\\[BacktestRunConfig\\]\\)\\ \\->\\ anyhow::Result<\\(\\)>\\ \\{[ \\t]*$"
+  },
+  {
+   "file": "crates/backtest/src/node.rs",
+   "line": 96,
+   "title": "BacktestNode::build()",
+   "description": "graph ✓ 行號一致\n文檔錨 crates/backtest/src/node.rs:96\n註：逐 config 建 engine（raise_exception=false 時失敗僅 log skip）",
+   "pattern": "^[ \\t]*pub\\ fn\\ build\\(\\&mut\\ self\\)\\ \\->\\ anyhow::Result<\\(\\)>\\ \\{[ \\t]*$"
+  },
+  {
+   "file": "crates/backtest/src/node.rs",
+   "line": 218,
+   "title": "└── build_engine()",
+   "description": "graph ✓ 行號一致\n文檔錨 crates/backtest/src/node.rs:218\n註：venue config→SimulatedVenueConfig；data config→catalog instrument 載入",
+   "pattern": "^[ \\t]*fn\\ build_engine\\(config:\\ \\&BacktestRunConfig\\)\\ \\->\\ anyhow::Result<BacktestEngine>\\ \\{[ \\t]*$"
+  },
+  {
+   "file": "crates/backtest/src/engine.rs",
+   "line": 142,
+   "title": "    ├── BacktestEngine::new()",
+   "description": "graph ✓ 行號一致\n文檔錨 crates/backtest/src/engine.rs:142\n註：強制 drop_instruments_on_reset=false＋建 NautilusKernel",
+   "pattern": "^[ \\t]*pub\\ fn\\ new\\(mut\\ config:\\ BacktestEngineConfig\\)\\ \\->\\ anyhow::Result<Self>\\ \\{[ \\t]*$"
+  },
+  {
+   "file": "crates/system/src/kernel.rs",
+   "line": 186,
+   "title": "    │   └── NautilusKernel::new()",
+   "description": "graph ✓ 行號一致\n文檔錨 crates/system/src/kernel.rs:186\n註：kernel 組裝（cache／data-risk-exec 三引擎／trader）",
+   "pattern": "^[ \\t]*pub\\ fn\\ new<T:\\ NautilusKernelConfig\\ \\+\\ 'static>\\(name:\\ String,\\ config:\\ T\\)\\ \\->\\ anyhow::Result<Self>\\ \\{[ \\t]*$"
+  },
+  {
+   "file": "crates/system/src/clock_factory.rs",
+   "line": 60,
+   "title": "    │       └── ClockFactory::for_environment()",
+   "description": "graph ✓ 行號一致\n文檔錨 crates/system/src/clock_factory.rs:60\n註：Environment::Backtest→TestClock（live 替換點）",
+   "pattern": "^[ \\t]*pub\\ fn\\ for_environment\\(environment:\\ Environment\\)\\ \\->\\ Self\\ \\{[ \\t]*$"
+  },
+  {
+   "file": "crates/backtest/src/engine.rs",
+   "line": 275,
+   "title": "    ├── BacktestEngine::add_venue()",
+   "description": "graph ✓ 行號一致\n文檔錨 crates/backtest/src/engine.rs:275\n註：venue 註冊（重複 bail）；exchange＋exec client 接線",
+   "pattern": "^[ \\t]*pub\\ fn\\ add_venue\\(\\&mut\\ self,\\ config:\\ SimulatedVenueConfig\\)\\ \\->\\ anyhow::Result<\\(\\)>\\ \\{[ \\t]*$"
+  },
+  {
+   "file": "crates/backtest/src/exchange.rs",
+   "line": 193,
+   "title": "    │   ├── SimulatedExchange::new()",
+   "description": "graph ✓ 行號一致\n文檔錨 crates/backtest/src/exchange.rs:193\n註：模擬交易所本體（掛 kernel cache／clock）",
+   "pattern": "^[ \\t]*pub\\ fn\\ new\\([ \\t]*$"
+  },
+  {
+   "file": "crates/backtest/src/execution_client.rs",
+   "line": 81,
+   "title": "    │   └── BacktestExecutionClient::new()",
+   "description": "graph ✓ 行號一致\n文檔錨 crates/backtest/src/execution_client.rs:81\n註：exec_engine↔exchange 橋接（註冊進 exec engine）",
+   "pattern": "^[ \\t]*pub\\ fn\\ new\\([ \\t]*$"
+  },
+  {
+   "file": "crates/backtest/src/node.rs",
+   "line": 538,
+   "title": "    ├── create_catalog()",
+   "description": "graph ✓ 行號一致\n文檔錨 crates/backtest/src/node.rs:538\n註：catalog URI（fs protocol 前綴）→ParquetDataCatalog",
+   "pattern": "^[ \\t]*fn\\ create_catalog\\(config:\\ \\&BacktestDataConfig\\)\\ \\->\\ anyhow::Result<ParquetDataCatalog>\\ \\{[ \\t]*$"
+  },
+  {
+   "file": "crates/backtest/src/engine.rs",
+   "line": 360,
+   "title": "    └── BacktestEngine::add_instrument()",
+   "description": "graph ✓ 行號一致\n文檔錨 crates/backtest/src/engine.rs:360\n註：exchange 內 matching engine 建立＋market data client",
+   "pattern": "^[ \\t]*pub\\ fn\\ add_instrument\\(\\&mut\\ self,\\ instrument:\\ \\&InstrumentAny\\)\\ \\->\\ anyhow::Result<\\(\\)>\\ \\{[ \\t]*$"
+  }
+ ]
+}

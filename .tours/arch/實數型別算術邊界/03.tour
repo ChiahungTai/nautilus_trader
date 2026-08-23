@@ -1,0 +1,34 @@
+{
+ "title": "03 - 場景 3：帳戶層的 normalized 防禦——上游補償驗證缺口",
+ "description": "4 幀 → 4 步；0 幀跳過（無——例：無）。\ngraph 重錨分佈：same:4",
+ "steps": [
+  {
+   "file": "crates/model/src/accounts/base.rs",
+   "line": 193,
+   "title": "Account::try_update_commissions()",
+   "description": "graph ✓ 行號一致\n文檔錨 crates/model/src/accounts/base.rs:193\n註：commission 累加——因 from_raw 不強制 canonical 而防禦",
+   "pattern": "^[ \\t]*pub\\ fn\\ try_update_commissions\\(\\&mut\\ self,\\ commission:\\ Money\\)\\ \\->\\ anyhow::Result<\\(\\)>\\ \\{[ \\t]*$"
+  },
+  {
+   "file": "crates/model/src/types/money.rs",
+   "line": 301,
+   "title": "├── Money::normalized()",
+   "description": "graph ✓ 行號一致\n文檔錨 crates/model/src/types/money.rs:301\n註：剝 sub-scale bits 回合法倍數（TODO 明言 v2 才移除）",
+   "pattern": "^[ \\t]*pub\\ fn\\ normalized\\(\\&self\\)\\ \\->\\ Self\\ \\{[ \\t]*$"
+  },
+  {
+   "file": "crates/model/src/types/fixed.rs",
+   "line": 588,
+   "title": "│   └── correct_raw_i64()",
+   "description": "graph ✓ 行號一致\n文檔錨 crates/model/src/types/fixed.rs:588\n註：修至最近合法倍數（half-away-from-zero）",
+   "pattern": "^[ \\t]*pub\\ fn\\ correct_raw_i64\\(raw:\\ i64,\\ precision:\\ u8\\)\\ \\->\\ i64\\ \\{[ \\t]*$"
+  },
+  {
+   "file": "crates/model/src/types/money.rs",
+   "line": 336,
+   "title": "└── Money::checked_add()",
+   "description": "graph ✓ 行號一致\n文檔錨 crates/model/src/types/money.rs:336\n註：Option 面（None=溢位／混 scale）；currency 不合走 assert panic",
+   "pattern": "^[ \\t]*pub\\ fn\\ checked_add\\(self,\\ rhs:\\ Self\\)\\ \\->\\ Option<Self>\\ \\{[ \\t]*$"
+  }
+ ]
+}

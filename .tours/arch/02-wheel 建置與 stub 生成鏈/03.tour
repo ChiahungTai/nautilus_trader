@@ -1,0 +1,19 @@
+{
+ "title": "03 - 場景 3：wheel 編譯與可 import 終點",
+ "description": "2 幀 → 2 步；0 幀跳過（無——例：無）。\ngraph 重錨分佈：not-in-graph:1 same:1",
+ "steps": [
+  {
+   "file": "python/nautilus_trader/__init__.py",
+   "line": 27,
+   "title": "import _libnautilus",
+   "description": "graph 未索引；substring 判定 drift\n文檔錨 python/nautilus_trader/__init__.py:27\n註：薄 PyO3 shell：star-import 觸發 cdylib 載入"
+  },
+  {
+   "file": "crates/pyo3/src/lib.rs",
+   "line": 76,
+   "title": "└── _libnautilus",
+   "description": "graph ✓ 行號一致\n文檔錨 crates/pyo3/src/lib.rs:76\n註：#[pymodule] init：各子模組逐一註冊進 sys.modules",
+   "pattern": "^[ \\t]*fn\\ _libnautilus\\(py:\\ Python<'_>,\\ m:\\ \\&Bound<'_,\\ PyModule>\\)\\ \\->\\ PyResult<\\(\\)>\\ \\{[ \\t]*$"
+  }
+ ]
+}

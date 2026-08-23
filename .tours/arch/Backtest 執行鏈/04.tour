@@ -1,0 +1,62 @@
+{
+ "title": "04 - 場景 4：收尾與結果（end_with_result→get_result→CanonicalBacktestResult）",
+ "description": "8 幀 → 8 步；0 幀跳過（無——例：無）。\ngraph 重錨分佈：same:8",
+ "steps": [
+  {
+   "file": "crates/backtest/src/engine.rs",
+   "line": 919,
+   "title": "BacktestEngine::end_with_result()",
+   "description": "graph ✓ 行號一致\n文檔錨 crates/backtest/src/engine.rs:919\n註：尾段 timer flush→stop trader→settle→save state→停三引擎",
+   "pattern": "^[ \\t]*pub\\(crate\\)\\ fn\\ end_with_result\\(\\&mut\\ self\\)\\ \\->\\ anyhow::Result<\\(\\)>\\ \\{[ \\t]*$"
+  },
+  {
+   "file": "crates/backtest/src/engine.rs",
+   "line": 1473,
+   "title": "├── BacktestEngine::flush_accumulator_events()",
+   "description": "graph ✓ 行號一致\n文檔錨 crates/backtest/src/engine.rs:1473\n註：尾部 timer 結算（shutdown 時 cap 在 last_ns）",
+   "pattern": "^[ \\t]*fn\\ flush_accumulator_events\\([ \\t]*$"
+  },
+  {
+   "file": "crates/system/src/kernel.rs",
+   "line": 797,
+   "title": "├── NautilusKernel::stop_trader()",
+   "description": "graph ✓ 行號一致\n文檔錨 crates/system/src/kernel.rs:797\n註：trader 停止（on_stop 殘留命令隨後 settle）",
+   "pattern": "^[ \\t]*pub\\ fn\\ stop_trader\\(\\&mut\\ self\\)\\ \\{[ \\t]*$"
+  },
+  {
+   "file": "crates/backtest/src/engine.rs",
+   "line": 1783,
+   "title": "├── BacktestEngine::settle_venues()",
+   "description": "graph ✓ 行號一致\n文檔錨 crates/backtest/src/engine.rs:1783\n註：推進至 inflight 最遠時刻＋殘留命令結算",
+   "pattern": "^[ \\t]*fn\\ settle_venues\\(\\&self,\\ ts_now:\\ UnixNanos\\)\\ \\{[ \\t]*$"
+  },
+  {
+   "file": "crates/system/src/kernel.rs",
+   "line": 870,
+   "title": "└── NautilusKernel::save_trader_state()",
+   "description": "graph ✓ 行號一致\n文檔錨 crates/system/src/kernel.rs:870\n註：trader 狀態持久化（save_state 配置時才有 IO）",
+   "pattern": "^[ \\t]*pub\\ fn\\ save_trader_state\\(\\&mut\\ self\\)\\ \\->\\ anyhow::Result<\\(\\)>\\ \\{[ \\t]*$"
+  },
+  {
+   "file": "crates/backtest/src/engine.rs",
+   "line": 1106,
+   "title": "BacktestEngine::get_result()",
+   "description": "graph ✓ 行號一致\n文檔錨 crates/backtest/src/engine.rs:1106\n註：cache/orders/portfolio 統計→BacktestResult（node.run 逐 config 收集）",
+   "pattern": "^[ \\t]*pub\\ fn\\ get_result\\(\\&self\\)\\ \\->\\ BacktestResult\\ \\{[ \\t]*$"
+  },
+  {
+   "file": "crates/backtest/src/engine.rs",
+   "line": 1262,
+   "title": "└── BacktestEngine::build_result_summary()",
+   "description": "graph ✓ 行號一致\n文檔錨 crates/backtest/src/engine.rs:1262\n註：orders/positions/account 餘額文字摘要",
+   "pattern": "^[ \\t]*fn\\ build_result_summary\\([ \\t]*$"
+  },
+  {
+   "file": "crates/backtest/src/engine.rs",
+   "line": 1170,
+   "title": "BacktestEngine::get_canonical_result()",
+   "description": "graph ✓ 行號一致\n文檔錨 crates/backtest/src/engine.rs:1170\n註：版本化確定性投影（排除 host/隨機 ID/wall-clock 噪音）",
+   "pattern": "^[ \\t]*pub\\ fn\\ get_canonical_result\\(\\&self\\)\\ \\->\\ anyhow::Result<CanonicalBacktestResult>\\ \\{[ \\t]*$"
+  }
+ ]
+}

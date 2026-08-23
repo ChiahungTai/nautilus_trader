@@ -1,0 +1,41 @@
+{
+ "title": "06 - 場景 6：Position 的 f64 裡世界——PnL 計算邊界",
+ "description": "5 幀 → 5 步；0 幀跳過（無——例：無）。\ngraph 重錨分佈：same:5",
+ "steps": [
+  {
+   "file": "crates/model/src/position.rs",
+   "line": 503,
+   "title": "Position::handle_buy_order_fill()",
+   "description": "graph ✓ 行號一致\n文檔錨 crates/model/src/position.rs:503\n註：fill 進場：fixed→f64→fixed 完整穿越",
+   "pattern": "^[ \\t]*fn\\ handle_buy_order_fill\\(\\&mut\\ self,\\ fill:\\ \\&OrderFilled\\)\\ \\{[ \\t]*$"
+  },
+  {
+   "file": "crates/model/src/types/price.rs",
+   "line": 428,
+   "title": "├── Price::as_f64()",
+   "description": "graph ✓ 行號一致\n文檔錨 crates/model/src/types/price.rs:428\n註：raw/FIXED_SCALAR（標準版 428；high-precision 雙胞胎 411；defi 精度>16 panic）",
+   "pattern": "^[ \\t]*pub\\ fn\\ as_f64\\(\\&self\\)\\ \\->\\ f64\\ \\{[ \\t]*$"
+  },
+  {
+   "file": "crates/model/src/position.rs",
+   "line": 1081,
+   "title": "├── Position::calculate_pnl_raw()",
+   "description": "graph ✓ 行號一致\n文檔錨 crates/model/src/position.rs:1081\n註：qty×multiplier×points——純 f64（無精確保證層）",
+   "pattern": "^[ \\t]*fn\\ calculate_pnl_raw\\([ \\t]*$"
+  },
+  {
+   "file": "crates/model/src/position.rs",
+   "line": 1120,
+   "title": "├── Position::calculate_pnl()",
+   "description": "graph ✓ 行號一致\n文檔錨 crates/model/src/position.rs:1120\n註：Err→log::error＋Money::zero（靜默 fallback）",
+   "pattern": "^[ \\t]*pub\\ fn\\ calculate_pnl\\(\\&self,\\ avg_px_open:\\ f64,\\ avg_px_close:\\ f64,\\ quantity:\\ Quantity\\)\\ \\->\\ Money\\ \\{[ \\t]*$"
+  },
+  {
+   "file": "crates/model/src/types/money.rs",
+   "line": 207,
+   "title": "└── Money::new()",
+   "description": "graph ✓ 行號一致\n文檔錨 crates/model/src/types/money.rs:207\n註：f64 PnL 包回 fixed-point——重入邊界",
+   "pattern": "^[ \\t]*pub\\ fn\\ new\\(amount:\\ f64,\\ currency:\\ Currency\\)\\ \\->\\ Self\\ \\{[ \\t]*$"
+  }
+ ]
+}

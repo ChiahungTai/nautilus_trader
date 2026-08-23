@@ -1,0 +1,41 @@
+{
+ "title": "01 - 場景 1：madsim facade cfg 替換機制（Layer 1——runtime shim 鏈與 signal 枝）",
+ "description": "5 幀 → 5 步；0 幀跳過（無——例：無）。\ngraph 重錨分佈：same:5",
+ "steps": [
+  {
+   "file": "crates/common/src/live/dst.rs",
+   "line": 111,
+   "title": "new_multi_thread()",
+   "description": "graph ✓ 行號一致\n文檔錨 crates/common/src/live/dst.rs:111\n註：runtime shim 鏈起點：multi_thread 宣告被接受但與 new_current_thread 等價",
+   "pattern": "^[ \\t]*pub\\ fn\\ new_multi_thread\\(\\)\\ \\->\\ Self\\ \\{[ \\t]*$"
+  },
+  {
+   "file": "crates/common/src/live/dst.rs",
+   "line": 116,
+   "title": "├── worker_threads()",
+   "description": "graph ✓ 行號一致\n文檔錨 crates/common/src/live/dst.rs:116\n註：no-op：回 &mut self——執行緒數被靜默丟棄",
+   "pattern": "^[ \\t]*pub\\ fn\\ worker_threads\\(\\&mut\\ self,\\ _val:\\ usize\\)\\ \\->\\ \\&mut\\ Self\\ \\{[ \\t]*$"
+  },
+  {
+   "file": "crates/common/src/live/dst.rs",
+   "line": 126,
+   "title": "├── enable_all()",
+   "description": "graph ✓ 行號一致\n文檔錨 crates/common/src/live/dst.rs:126\n註：no-op：madsim 單執行緒 scheduler 無獨立 IO/time driver",
+   "pattern": "^[ \\t]*pub\\ fn\\ enable_all\\(\\&mut\\ self\\)\\ \\->\\ \\&mut\\ Self\\ \\{[ \\t]*$"
+  },
+  {
+   "file": "crates/common/src/live/dst.rs",
+   "line": 133,
+   "title": "└── build()",
+   "description": "graph ✓ 行號一致\n文檔錨 crates/common/src/live/dst.rs:133\n註：終點：任何 Builder 組合都產 madsim::runtime::Runtime（deterministic scheduler）",
+   "pattern": "^[ \\t]*pub\\ fn\\ build\\(\\&mut\\ self\\)\\ \\->\\ io::Result<madsim::runtime::Runtime>\\ \\{[ \\t]*$"
+  },
+  {
+   "file": "crates/common/src/live/dst.rs",
+   "line": 176,
+   "title": "terminate()",
+   "description": "graph ✓ 行號一致\n文檔錨 crates/common/src/live/dst.rs:176\n註：signal sim 枝：std::future::pending 永不完成——SIGTERM 分支在 sim 內只能靠 Handle::send_ctrl_c／stop handle 觸發",
+   "pattern": "^[ \\t]*pub\\ async\\ fn\\ terminate\\(\\)\\ \\->\\ std::io::Result<\\(\\)>\\ \\{[ \\t]*$"
+  }
+ ]
+}

@@ -1,0 +1,20 @@
+{
+ "title": "03 - 場景 3：Arrow 讀回——wrangler 建構（精度凍結點）",
+ "description": "2 幀 → 2 步；0 幀跳過（無——例：無）。\ngraph 重錨分佈：same:2",
+ "steps": [
+  {
+   "file": "crates/persistence/src/python/wranglers/bar.rs",
+   "line": 37,
+   "title": "BarDataWrangler::py_new()",
+   "description": "graph ✓ 行號一致\n文檔錨 crates/persistence/src/python/wranglers/bar.rs:37\n註：bar_type+雙精度參數→metadata 一次性凍結",
+   "pattern": "^[ \\t]*fn\\ py_new\\(bar_type:\\ \\&str,\\ price_precision:\\ u8,\\ size_precision:\\ u8\\)\\ \\->\\ PyResult<Self>\\ \\{[ \\t]*$"
+  },
+  {
+   "file": "crates/model/src/data/bar.rs",
+   "line": 1134,
+   "title": "└── Bar::get_metadata()",
+   "description": "graph ✓ 行號一致\n文檔錨 crates/model/src/data/bar.rs:1134\n註：精度來源=建構參數（Quote/Trade/Delta/Depth wrangler 同型）",
+   "pattern": "^[ \\t]*pub\\ fn\\ get_metadata\\([ \\t]*$"
+  }
+ ]
+}

@@ -1,0 +1,48 @@
+{
+ "title": "03 - 場景 3：streaming chunk 模式（chunk_size 設定時）",
+ "description": "6 幀 → 6 步；0 幀跳過（無——例：無）。\ngraph 重錨分佈：same:6",
+ "steps": [
+  {
+   "file": "crates/backtest/src/node.rs",
+   "line": 420,
+   "title": "run_streaming()",
+   "description": "graph ✓ 行號一致\n文檔錨 crates/backtest/src/node.rs:420\n註：chunk_size=Some 路徑：單 config 串流／多 config 合併",
+   "pattern": "^[ \\t]*fn\\ run_streaming\\([ \\t]*$"
+  },
+  {
+   "file": "crates/backtest/src/node.rs",
+   "line": 560,
+   "title": "├── dispatch_query()",
+   "description": "graph ✓ 行號一致\n文檔錨 crates/backtest/src/node.rs:560\n註：單 config：QueryResult 串流迭代（不物化全量）",
+   "pattern": "^[ \\t]*fn\\ dispatch_query\\([ \\t]*$"
+  },
+  {
+   "file": "crates/backtest/src/node.rs",
+   "line": 523,
+   "title": "├── load_and_merge_data()",
+   "description": "graph ✓ 行號一致\n文檔錨 crates/backtest/src/node.rs:523\n註：多 config：全載＋跨型別 merge-sort",
+   "pattern": "^[ \\t]*fn\\ load_and_merge_data\\(config:\\ \\&BacktestRunConfig\\)\\ \\->\\ anyhow::Result<Vec<Data>>\\ \\{[ \\t]*$"
+  },
+  {
+   "file": "crates/backtest/src/node.rs",
+   "line": 452,
+   "title": "└── stream_chunks()",
+   "description": "graph ✓ 行號一致\n文檔錨 crates/backtest/src/node.rs:452\n註：chunk 迴圈：run(streaming=true)→clear_data→下一批",
+   "pattern": "^[ \\t]*fn\\ stream_chunks<I:\\ Iterator<Item\\ =\\ anyhow::Result<Data>>>\\([ \\t]*$"
+  },
+  {
+   "file": "crates/backtest/src/node.rs",
+   "line": 497,
+   "title": "    ├── take_aligned_chunk()",
+   "description": "graph ✓ 行號一致\n文檔錨 crates/backtest/src/node.rs:497\n註：chunk_size 取量＋同 ts 邊界擴展（timer flush 正確性）",
+   "pattern": "^[ \\t]*fn\\ take_aligned_chunk<I:\\ Iterator<Item\\ =\\ anyhow::Result<Data>>>\\([ \\t]*$"
+  },
+  {
+   "file": "crates/backtest/src/engine.rs",
+   "line": 664,
+   "title": "    └── BacktestEngine::run()",
+   "description": "graph ✓ 行號一致\n文檔錨 crates/backtest/src/engine.rs:664\n註：streaming=true 不收尾；shutdown 請求即止（不進下一 chunk）",
+   "pattern": "^[ \\t]*pub\\ fn\\ run\\([ \\t]*$"
+  }
+ ]
+}

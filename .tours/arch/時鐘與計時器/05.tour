@@ -1,0 +1,41 @@
+{
+ "title": "05 - 場景 5：live timer 生命週期（set_timer→tokio task→cancel_timer）",
+ "description": "5 幀 → 5 步；0 幀跳過（無——例：無）。\ngraph 重錨分佈：same:5",
+ "steps": [
+  {
+   "file": "crates/common/src/live/clock.rs",
+   "line": 202,
+   "title": "set_timer_ns()",
+   "description": "graph ✓ 行號一致\n文檔錨 crates/common/src/live/clock.rs:202\n註：LiveClock 排程入口（callback 註冊＋同名取代＋LazyClear expired）",
+   "pattern": "^[ \\t]*fn\\ set_timer_ns\\([ \\t]*$"
+  },
+  {
+   "file": "crates/common/src/clock.rs",
+   "line": 787,
+   "title": "├── validate_and_prepare_timer()",
+   "description": "graph ✓ 行號一致\n文檔錨 crates/common/src/clock.rs:787\n註：名稱／interval>0／start=0→now／stop 邊界驗證",
+   "pattern": "^[ \\t]*pub\\ fn\\ validate_and_prepare_timer\\([ \\t]*$"
+  },
+  {
+   "file": "crates/common/src/clock.rs",
+   "line": 1217,
+   "title": "├── replace_existing_timer()",
+   "description": "graph ✓ 行號一致\n文檔錨 crates/common/src/clock.rs:1217\n註：同名 timer 先 cancel——名稱即 identity",
+   "pattern": "^[ \\t]*pub\\(crate\\)\\ fn\\ replace_existing_timer<T:\\ Timer>\\(timers:\\ \\&mut\\ BTreeMap<Ustr,\\ T>,\\ name:\\ \\&Ustr\\)\\ \\{[ \\t]*$"
+  },
+  {
+   "file": "crates/common/src/live/timer.rs",
+   "line": 263,
+   "title": "└── start()",
+   "description": "graph ✓ 行號一致\n文檔錨 crates/common/src/live/timer.rs:263\n註：過去時間調整→floor 至 μs→get_runtime().spawn 非同步 task（:433）",
+   "pattern": "^[ \\t]*pub\\ fn\\ start\\(\\&mut\\ self\\)\\ \\{[ \\t]*$"
+  },
+  {
+   "file": "crates/common/src/live/clock.rs",
+   "line": 266,
+   "title": "cancel_timer()",
+   "description": "graph ✓ 行號一致\n文檔錨 crates/common/src/live/clock.rs:266\n註：API 是 cancel_timer（沒有 stop_timer）→ LiveTimer::cancel abort task",
+   "pattern": "^[ \\t]*fn\\ cancel_timer\\(\\&mut\\ self,\\ name:\\ \\&str\\)\\ \\{[ \\t]*$"
+  }
+ ]
+}

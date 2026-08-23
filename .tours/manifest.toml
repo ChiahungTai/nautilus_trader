@@ -1,152 +1,532 @@
 version = 1
 audience = "newcomer"
 
-[tour."actor-model.tour"]
+[tour."arch/主幹導讀/actor-model.tour"]
 generator = "manual"
 sources = []
 anchored_commit = "61590e4867c0278abd08a1046525f32f5b6f5ec0"
 
-[tour."adapter-integration.tour"]
+[tour."arch/主幹導讀/adapter-integration.tour"]
 generator = "manual"
 sources = []
 anchored_commit = "61590e4867c0278abd08a1046525f32f5b6f5ec0"
 
-[tour."backtest-engine.tour"]
+[tour."arch/01-nautilus CLI 營運入口/01.tour"]
+generator = "chain_tour"
+sources = ["ai-analysis/blueprint/callstack/nautilus-cli.md"]
+anchored_commit = "f96b9d44e39d2e39e39adff253c3377863adb039"
+
+[tour."arch/01-nautilus CLI 營運入口/02.tour"]
+generator = "chain_tour"
+sources = ["ai-analysis/blueprint/callstack/nautilus-cli.md"]
+anchored_commit = "f96b9d44e39d2e39e39adff253c3377863adb039"
+
+[tour."arch/01-nautilus CLI 營運入口/03.tour"]
+generator = "chain_tour"
+sources = ["ai-analysis/blueprint/callstack/nautilus-cli.md"]
+anchored_commit = "f96b9d44e39d2e39e39adff253c3377863adb039"
+
+[tour."arch/01-nautilus CLI 營運入口/04.tour"]
+generator = "chain_tour"
+sources = ["ai-analysis/blueprint/callstack/nautilus-cli.md"]
+anchored_commit = "f96b9d44e39d2e39e39adff253c3377863adb039"
+
+[tour."arch/01-nautilus CLI 營運入口/05.tour"]
+generator = "chain_tour"
+sources = ["ai-analysis/blueprint/callstack/nautilus-cli.md"]
+anchored_commit = "f96b9d44e39d2e39e39adff253c3377863adb039"
+
+[tour."arch/02-wheel 建置與 stub 生成鏈/01.tour"]
+generator = "chain_tour"
+sources = ["ai-analysis/blueprint/callstack/wheel-build-chain.md"]
+anchored_commit = "f96b9d44e39d2e39e39adff253c3377863adb039"
+
+[tour."arch/02-wheel 建置與 stub 生成鏈/02.tour"]
+generator = "chain_tour"
+sources = ["ai-analysis/blueprint/callstack/wheel-build-chain.md"]
+anchored_commit = "f96b9d44e39d2e39e39adff253c3377863adb039"
+
+[tour."arch/02-wheel 建置與 stub 生成鏈/03.tour"]
+generator = "chain_tour"
+sources = ["ai-analysis/blueprint/callstack/wheel-build-chain.md"]
+anchored_commit = "f96b9d44e39d2e39e39adff253c3377863adb039"
+
+[tour."arch/02-wheel 建置與 stub 生成鏈/04.tour"]
+generator = "chain_tour"
+sources = ["ai-analysis/blueprint/callstack/wheel-build-chain.md"]
+anchored_commit = "f96b9d44e39d2e39e39adff253c3377863adb039"
+
+[tour."arch/03-風控擋單判定鏈/01.tour"]
+generator = "chain_tour"
+sources = ["ai-analysis/blueprint/callstack/risk-engine.md"]
+anchored_commit = "f96b9d44e39d2e39e39adff253c3377863adb039"
+
+[tour."arch/03-風控擋單判定鏈/02.tour"]
+generator = "chain_tour"
+sources = ["ai-analysis/blueprint/callstack/risk-engine.md"]
+anchored_commit = "f96b9d44e39d2e39e39adff253c3377863adb039"
+
+[tour."arch/03-風控擋單判定鏈/03.tour"]
+generator = "chain_tour"
+sources = ["ai-analysis/blueprint/callstack/risk-engine.md"]
+anchored_commit = "f96b9d44e39d2e39e39adff253c3377863adb039"
+
+[tour."arch/03-風控擋單判定鏈/04.tour"]
+generator = "chain_tour"
+sources = ["ai-analysis/blueprint/callstack/risk-engine.md"]
+anchored_commit = "f96b9d44e39d2e39e39adff253c3377863adb039"
+
+[tour."arch/04-MessageBus 路由機制/01.tour"]
+generator = "chain_tour"
+sources = ["ai-analysis/blueprint/callstack/msgbus-routing.md"]
+anchored_commit = "f96b9d44e39d2e39e39adff253c3377863adb039"
+
+[tour."arch/04-MessageBus 路由機制/02.tour"]
+generator = "chain_tour"
+sources = ["ai-analysis/blueprint/callstack/msgbus-routing.md"]
+anchored_commit = "f96b9d44e39d2e39e39adff253c3377863adb039"
+
+[tour."arch/04-MessageBus 路由機制/03.tour"]
+generator = "chain_tour"
+sources = ["ai-analysis/blueprint/callstack/msgbus-routing.md"]
+anchored_commit = "f96b9d44e39d2e39e39adff253c3377863adb039"
+
+[tour."arch/04-MessageBus 路由機制/04.tour"]
+generator = "chain_tour"
+sources = ["ai-analysis/blueprint/callstack/msgbus-routing.md"]
+anchored_commit = "f96b9d44e39d2e39e39adff253c3377863adb039"
+
+[tour."arch/04-MessageBus 路由機制/05.tour"]
+generator = "chain_tour"
+sources = ["ai-analysis/blueprint/callstack/msgbus-routing.md"]
+anchored_commit = "f96b9d44e39d2e39e39adff253c3377863adb039"
+
+[tour."arch/Adapter 聯試入口/01.tour"]
+generator = "chain_tour"
+sources = ["ai-analysis/blueprint/callstack/adapter-tester-entry.md"]
+anchored_commit = "f96b9d44e39d2e39e39adff253c3377863adb039"
+
+[tour."arch/Adapter 聯試入口/02.tour"]
+generator = "chain_tour"
+sources = ["ai-analysis/blueprint/callstack/adapter-tester-entry.md"]
+anchored_commit = "f96b9d44e39d2e39e39adff253c3377863adb039"
+
+[tour."arch/Adapter 聯試入口/03.tour"]
+generator = "chain_tour"
+sources = ["ai-analysis/blueprint/callstack/adapter-tester-entry.md"]
+anchored_commit = "f96b9d44e39d2e39e39adff253c3377863adb039"
+
+[tour."arch/Adapter 聯試入口/04.tour"]
+generator = "chain_tour"
+sources = ["ai-analysis/blueprint/callstack/adapter-tester-entry.md"]
+anchored_commit = "f96b9d44e39d2e39e39adff253c3377863adb039"
+
+[tour."arch/Backtest 執行鏈/01.tour"]
+generator = "chain_tour"
+sources = ["ai-analysis/blueprint/callstack/backtest-execution.md"]
+anchored_commit = "f96b9d44e39d2e39e39adff253c3377863adb039"
+
+[tour."arch/Backtest 執行鏈/02.tour"]
+generator = "chain_tour"
+sources = ["ai-analysis/blueprint/callstack/backtest-execution.md"]
+anchored_commit = "f96b9d44e39d2e39e39adff253c3377863adb039"
+
+[tour."arch/Backtest 執行鏈/03.tour"]
+generator = "chain_tour"
+sources = ["ai-analysis/blueprint/callstack/backtest-execution.md"]
+anchored_commit = "f96b9d44e39d2e39e39adff253c3377863adb039"
+
+[tour."arch/Backtest 執行鏈/04.tour"]
+generator = "chain_tour"
+sources = ["ai-analysis/blueprint/callstack/backtest-execution.md"]
+anchored_commit = "f96b9d44e39d2e39e39adff253c3377863adb039"
+
+[tour."arch/Cache 狀態落地機制/01.tour"]
+generator = "chain_tour"
+sources = ["ai-analysis/blueprint/callstack/cache-state-persistence.md"]
+anchored_commit = "f96b9d44e39d2e39e39adff253c3377863adb039"
+
+[tour."arch/Cache 狀態落地機制/02.tour"]
+generator = "chain_tour"
+sources = ["ai-analysis/blueprint/callstack/cache-state-persistence.md"]
+anchored_commit = "f96b9d44e39d2e39e39adff253c3377863adb039"
+
+[tour."arch/Cache 狀態落地機制/03.tour"]
+generator = "chain_tour"
+sources = ["ai-analysis/blueprint/callstack/cache-state-persistence.md"]
+anchored_commit = "f96b9d44e39d2e39e39adff253c3377863adb039"
+
+[tour."arch/Cache 狀態落地機制/04.tour"]
+generator = "chain_tour"
+sources = ["ai-analysis/blueprint/callstack/cache-state-persistence.md"]
+anchored_commit = "f96b9d44e39d2e39e39adff253c3377863adb039"
+
+[tour."arch/Cache 狀態落地機制/05.tour"]
+generator = "chain_tour"
+sources = ["ai-analysis/blueprint/callstack/cache-state-persistence.md"]
+anchored_commit = "f96b9d44e39d2e39e39adff253c3377863adb039"
+
+[tour."arch/Cache 狀態落地機制/06.tour"]
+generator = "chain_tour"
+sources = ["ai-analysis/blueprint/callstack/cache-state-persistence.md"]
+anchored_commit = "f96b9d44e39d2e39e39adff253c3377863adb039"
+
+[tour."arch/DST 模擬測試入口/01.tour"]
+generator = "chain_tour"
+sources = ["ai-analysis/blueprint/callstack/dst-madsim-testing.md"]
+anchored_commit = "f96b9d44e39d2e39e39adff253c3377863adb039"
+
+[tour."arch/DST 模擬測試入口/02.tour"]
+generator = "chain_tour"
+sources = ["ai-analysis/blueprint/callstack/dst-madsim-testing.md"]
+anchored_commit = "f96b9d44e39d2e39e39adff253c3377863adb039"
+
+[tour."arch/DST 模擬測試入口/03.tour"]
+generator = "chain_tour"
+sources = ["ai-analysis/blueprint/callstack/dst-madsim-testing.md"]
+anchored_commit = "f96b9d44e39d2e39e39adff253c3377863adb039"
+
+[tour."arch/DST 模擬測試入口/04.tour"]
+generator = "chain_tour"
+sources = ["ai-analysis/blueprint/callstack/dst-madsim-testing.md"]
+anchored_commit = "f96b9d44e39d2e39e39adff253c3377863adb039"
+
+[tour."arch/LiveNode 啟動與狀態機/01.tour"]
+generator = "chain_tour"
+sources = ["ai-analysis/blueprint/callstack/livenode-startup.md"]
+anchored_commit = "f96b9d44e39d2e39e39adff253c3377863adb039"
+
+[tour."arch/LiveNode 啟動與狀態機/02.tour"]
+generator = "chain_tour"
+sources = ["ai-analysis/blueprint/callstack/livenode-startup.md"]
+anchored_commit = "f96b9d44e39d2e39e39adff253c3377863adb039"
+
+[tour."arch/LiveNode 啟動與狀態機/03.tour"]
+generator = "chain_tour"
+sources = ["ai-analysis/blueprint/callstack/livenode-startup.md"]
+anchored_commit = "f96b9d44e39d2e39e39adff253c3377863adb039"
+
+[tour."arch/LiveNode 啟動與狀態機/04.tour"]
+generator = "chain_tour"
+sources = ["ai-analysis/blueprint/callstack/livenode-startup.md"]
+anchored_commit = "f96b9d44e39d2e39e39adff253c3377863adb039"
+
+[tour."arch/LiveNode 啟動與狀態機/05.tour"]
+generator = "chain_tour"
+sources = ["ai-analysis/blueprint/callstack/livenode-startup.md"]
+anchored_commit = "f96b9d44e39d2e39e39adff253c3377863adb039"
+
+[tour."arch/LiveNode 啟動與狀態機/06.tour"]
+generator = "chain_tour"
+sources = ["ai-analysis/blueprint/callstack/livenode-startup.md"]
+anchored_commit = "f96b9d44e39d2e39e39adff253c3377863adb039"
+
+[tour."arch/實數型別算術邊界/01.tour"]
+generator = "chain_tour"
+sources = ["ai-analysis/blueprint/callstack/value-types-arithmetic.md"]
+anchored_commit = "f96b9d44e39d2e39e39adff253c3377863adb039"
+
+[tour."arch/實數型別算術邊界/02.tour"]
+generator = "chain_tour"
+sources = ["ai-analysis/blueprint/callstack/value-types-arithmetic.md"]
+anchored_commit = "f96b9d44e39d2e39e39adff253c3377863adb039"
+
+[tour."arch/實數型別算術邊界/03.tour"]
+generator = "chain_tour"
+sources = ["ai-analysis/blueprint/callstack/value-types-arithmetic.md"]
+anchored_commit = "f96b9d44e39d2e39e39adff253c3377863adb039"
+
+[tour."arch/實數型別算術邊界/04.tour"]
+generator = "chain_tour"
+sources = ["ai-analysis/blueprint/callstack/value-types-arithmetic.md"]
+anchored_commit = "f96b9d44e39d2e39e39adff253c3377863adb039"
+
+[tour."arch/實數型別算術邊界/05.tour"]
+generator = "chain_tour"
+sources = ["ai-analysis/blueprint/callstack/value-types-arithmetic.md"]
+anchored_commit = "f96b9d44e39d2e39e39adff253c3377863adb039"
+
+[tour."arch/實數型別算術邊界/06.tour"]
+generator = "chain_tour"
+sources = ["ai-analysis/blueprint/callstack/value-types-arithmetic.md"]
+anchored_commit = "f96b9d44e39d2e39e39adff253c3377863adb039"
+
+[tour."arch/實數型別算術邊界/07.tour"]
+generator = "chain_tour"
+sources = ["ai-analysis/blueprint/callstack/value-types-arithmetic.md"]
+anchored_commit = "f96b9d44e39d2e39e39adff253c3377863adb039"
+
+[tour."arch/實數型別算術邊界/08.tour"]
+generator = "chain_tour"
+sources = ["ai-analysis/blueprint/callstack/value-types-arithmetic.md"]
+anchored_commit = "f96b9d44e39d2e39e39adff253c3377863adb039"
+
+[tour."arch/序列化三軌/01.tour"]
+generator = "chain_tour"
+sources = ["ai-analysis/blueprint/callstack/serialization-tracks.md"]
+anchored_commit = "f96b9d44e39d2e39e39adff253c3377863adb039"
+
+[tour."arch/序列化三軌/02.tour"]
+generator = "chain_tour"
+sources = ["ai-analysis/blueprint/callstack/serialization-tracks.md"]
+anchored_commit = "f96b9d44e39d2e39e39adff253c3377863adb039"
+
+[tour."arch/序列化三軌/03.tour"]
+generator = "chain_tour"
+sources = ["ai-analysis/blueprint/callstack/serialization-tracks.md"]
+anchored_commit = "f96b9d44e39d2e39e39adff253c3377863adb039"
+
+[tour."arch/序列化三軌/04.tour"]
+generator = "chain_tour"
+sources = ["ai-analysis/blueprint/callstack/serialization-tracks.md"]
+anchored_commit = "f96b9d44e39d2e39e39adff253c3377863adb039"
+
+[tour."arch/序列化三軌/05.tour"]
+generator = "chain_tour"
+sources = ["ai-analysis/blueprint/callstack/serialization-tracks.md"]
+anchored_commit = "f96b9d44e39d2e39e39adff253c3377863adb039"
+
+[tour."arch/序列化三軌/06.tour"]
+generator = "chain_tour"
+sources = ["ai-analysis/blueprint/callstack/serialization-tracks.md"]
+anchored_commit = "f96b9d44e39d2e39e39adff253c3377863adb039"
+
+[tour."arch/序列化三軌/07.tour"]
+generator = "chain_tour"
+sources = ["ai-analysis/blueprint/callstack/serialization-tracks.md"]
+anchored_commit = "f96b9d44e39d2e39e39adff253c3377863adb039"
+
+[tour."arch/序列化三軌/08.tour"]
+generator = "chain_tour"
+sources = ["ai-analysis/blueprint/callstack/serialization-tracks.md"]
+anchored_commit = "f96b9d44e39d2e39e39adff253c3377863adb039"
+
+[tour."arch/序列化三軌/09.tour"]
+generator = "chain_tour"
+sources = ["ai-analysis/blueprint/callstack/serialization-tracks.md"]
+anchored_commit = "f96b9d44e39d2e39e39adff253c3377863adb039"
+
+[tour."arch/撮合核心共用機制/01.tour"]
+generator = "chain_tour"
+sources = ["ai-analysis/blueprint/callstack/matching-core.md"]
+anchored_commit = "f96b9d44e39d2e39e39adff253c3377863adb039"
+
+[tour."arch/撮合核心共用機制/02.tour"]
+generator = "chain_tour"
+sources = ["ai-analysis/blueprint/callstack/matching-core.md"]
+anchored_commit = "f96b9d44e39d2e39e39adff253c3377863adb039"
+
+[tour."arch/撮合核心共用機制/03.tour"]
+generator = "chain_tour"
+sources = ["ai-analysis/blueprint/callstack/matching-core.md"]
+anchored_commit = "f96b9d44e39d2e39e39adff253c3377863adb039"
+
+[tour."arch/撮合核心共用機制/04.tour"]
+generator = "chain_tour"
+sources = ["ai-analysis/blueprint/callstack/matching-core.md"]
+anchored_commit = "f96b9d44e39d2e39e39adff253c3377863adb039"
+
+[tour."arch/時鐘與計時器/01.tour"]
+generator = "chain_tour"
+sources = ["ai-analysis/blueprint/callstack/clock-timers.md"]
+anchored_commit = "f96b9d44e39d2e39e39adff253c3377863adb039"
+
+[tour."arch/時鐘與計時器/02.tour"]
+generator = "chain_tour"
+sources = ["ai-analysis/blueprint/callstack/clock-timers.md"]
+anchored_commit = "f96b9d44e39d2e39e39adff253c3377863adb039"
+
+[tour."arch/時鐘與計時器/03.tour"]
+generator = "chain_tour"
+sources = ["ai-analysis/blueprint/callstack/clock-timers.md"]
+anchored_commit = "f96b9d44e39d2e39e39adff253c3377863adb039"
+
+[tour."arch/時鐘與計時器/04.tour"]
+generator = "chain_tour"
+sources = ["ai-analysis/blueprint/callstack/clock-timers.md"]
+anchored_commit = "f96b9d44e39d2e39e39adff253c3377863adb039"
+
+[tour."arch/時鐘與計時器/05.tour"]
+generator = "chain_tour"
+sources = ["ai-analysis/blueprint/callstack/clock-timers.md"]
+anchored_commit = "f96b9d44e39d2e39e39adff253c3377863adb039"
+
+[tour."arch/時鐘與計時器/06.tour"]
+generator = "chain_tour"
+sources = ["ai-analysis/blueprint/callstack/clock-timers.md"]
+anchored_commit = "f96b9d44e39d2e39e39adff253c3377863adb039"
+
+[tour."arch/時鐘與計時器/07.tour"]
+generator = "chain_tour"
+sources = ["ai-analysis/blueprint/callstack/clock-timers.md"]
+anchored_commit = "f96b9d44e39d2e39e39adff253c3377863adb039"
+
+[tour."arch/網路用戶端層機制/01.tour"]
+generator = "chain_tour"
+sources = ["ai-analysis/blueprint/callstack/network-clients.md"]
+anchored_commit = "f96b9d44e39d2e39e39adff253c3377863adb039"
+
+[tour."arch/網路用戶端層機制/02.tour"]
+generator = "chain_tour"
+sources = ["ai-analysis/blueprint/callstack/network-clients.md"]
+anchored_commit = "f96b9d44e39d2e39e39adff253c3377863adb039"
+
+[tour."arch/網路用戶端層機制/03.tour"]
+generator = "chain_tour"
+sources = ["ai-analysis/blueprint/callstack/network-clients.md"]
+anchored_commit = "f96b9d44e39d2e39e39adff253c3377863adb039"
+
+[tour."arch/網路用戶端層機制/04.tour"]
+generator = "chain_tour"
+sources = ["ai-analysis/blueprint/callstack/network-clients.md"]
+anchored_commit = "f96b9d44e39d2e39e39adff253c3377863adb039"
+
+[tour."arch/網路用戶端層機制/05.tour"]
+generator = "chain_tour"
+sources = ["ai-analysis/blueprint/callstack/network-clients.md"]
+anchored_commit = "f96b9d44e39d2e39e39adff253c3377863adb039"
+
+[tour."arch/網路用戶端層機制/06.tour"]
+generator = "chain_tour"
+sources = ["ai-analysis/blueprint/callstack/network-clients.md"]
+anchored_commit = "f96b9d44e39d2e39e39adff253c3377863adb039"
+
+[tour."arch/主幹導讀/backtest-engine.tour"]
 generator = "manual"
 sources = []
 anchored_commit = "61590e4867c0278abd08a1046525f32f5b6f5ec0"
 
-[tour."bar-aggregation.tour"]
+[tour."arch/進階與周邊/bar-aggregation.tour"]
 generator = "manual"
 sources = []
 anchored_commit = "61590e4867c0278abd08a1046525f32f5b6f5ec0"
 
-[tour."cache-persistence.tour"]
+[tour."arch/主幹導讀/cache-persistence.tour"]
 generator = "manual"
 sources = []
 anchored_commit = "61590e4867c0278abd08a1046525f32f5b6f5ec0"
 
-[tour."clock-time.tour"]
+[tour."arch/補全覆蓋/clock-time.tour"]
 generator = "manual"
 sources = []
 anchored_commit = "61590e4867c0278abd08a1046525f32f5b6f5ec0"
 
-[tour."configuration.tour"]
+[tour."arch/進階與周邊/configuration.tour"]
 generator = "manual"
 sources = []
 anchored_commit = "61590e4867c0278abd08a1046525f32f5b6f5ec0"
 
-[tour."custom-data.tour"]
+[tour."arch/補全覆蓋/custom-data.tour"]
 generator = "manual"
 sources = []
 anchored_commit = "61590e4867c0278abd08a1046525f32f5b6f5ec0"
 
-[tour."data-flow.tour"]
+[tour."arch/主幹導讀/data-flow.tour"]
 generator = "manual"
 sources = []
 anchored_commit = "61590e4867c0278abd08a1046525f32f5b6f5ec0"
 
-[tour."dst.tour"]
+[tour."arch/進階與周邊/dst.tour"]
 generator = "manual"
 sources = []
 anchored_commit = "61590e4867c0278abd08a1046525f32f5b6f5ec0"
 
-[tour."event-store-replay.tour"]
+[tour."arch/主幹導讀/event-store-replay.tour"]
 generator = "manual"
 sources = []
 anchored_commit = "61590e4867c0278abd08a1046525f32f5b6f5ec0"
 
-[tour."events-causal-chain.tour"]
+[tour."arch/補全覆蓋/events-causal-chain.tour"]
 generator = "manual"
 sources = []
 anchored_commit = "61590e4867c0278abd08a1046525f32f5b6f5ec0"
 
-[tour."instruments-synthetics.tour"]
+[tour."arch/進階與周邊/instruments-synthetics.tour"]
 generator = "manual"
 sources = []
 anchored_commit = "61590e4867c0278abd08a1046525f32f5b6f5ec0"
 
-[tour."livenode-lifecycle.tour"]
+[tour."arch/主幹導讀/livenode-lifecycle.tour"]
 generator = "manual"
 sources = []
 anchored_commit = "61590e4867c0278abd08a1046525f32f5b6f5ec0"
 
-[tour."logging.tour"]
+[tour."arch/補全覆蓋/logging.tour"]
 generator = "manual"
 sources = []
 anchored_commit = "61590e4867c0278abd08a1046525f32f5b6f5ec0"
 
-[tour."msgbus-routing.tour"]
+[tour."arch/主幹導讀/msgbus-routing.tour"]
 generator = "manual"
 sources = []
 anchored_commit = "61590e4867c0278abd08a1046525f32f5b6f5ec0"
 
-[tour."networking.tour"]
+[tour."arch/進階與周邊/networking.tour"]
 generator = "manual"
 sources = []
 anchored_commit = "61590e4867c0278abd08a1046525f32f5b6f5ec0"
 
-[tour."options-greeks.tour"]
+[tour."arch/補全覆蓋/options-greeks.tour"]
 generator = "manual"
 sources = []
 anchored_commit = "61590e4867c0278abd08a1046525f32f5b6f5ec0"
 
-[tour."order-book.tour"]
+[tour."arch/進階與周邊/order-book.tour"]
 generator = "manual"
 sources = []
 anchored_commit = "61590e4867c0278abd08a1046525f32f5b6f5ec0"
 
-[tour."order-emulator.tour"]
+[tour."arch/進階與周邊/order-emulator.tour"]
 generator = "manual"
 sources = []
 anchored_commit = "61590e4867c0278abd08a1046525f32f5b6f5ec0"
 
-[tour."order-flow.tour"]
+[tour."arch/主幹導讀/order-flow.tour"]
 generator = "manual"
 sources = []
 anchored_commit = "61590e4867c0278abd08a1046525f32f5b6f5ec0"
 
-[tour."portfolio-accounting.tour"]
+[tour."arch/主幹導讀/portfolio-accounting.tour"]
 generator = "manual"
 sources = []
 anchored_commit = "61590e4867c0278abd08a1046525f32f5b6f5ec0"
 
-[tour."pure-rust-path.tour"]
+[tour."arch/補全覆蓋/pure-rust-path.tour"]
 generator = "manual"
 sources = []
 anchored_commit = "61590e4867c0278abd08a1046525f32f5b6f5ec0"
 
-[tour."pyo3-build-chain.tour"]
+[tour."arch/主幹導讀/pyo3-build-chain.tour"]
 generator = "manual"
 sources = []
 anchored_commit = "61590e4867c0278abd08a1046525f32f5b6f5ec0"
 
-[tour."reconciliation.tour"]
+[tour."arch/進階與周邊/reconciliation.tour"]
 generator = "manual"
 sources = []
 anchored_commit = "61590e4867c0278abd08a1046525f32f5b6f5ec0"
 
-[tour."reports-tearsheet.tour"]
+[tour."arch/進階與周邊/reports-tearsheet.tour"]
 generator = "manual"
 sources = []
 anchored_commit = "61590e4867c0278abd08a1046525f32f5b6f5ec0"
 
-[tour."risk-engine.tour"]
+[tour."arch/進階與周邊/risk-engine.tour"]
 generator = "manual"
 sources = []
 anchored_commit = "61590e4867c0278abd08a1046525f32f5b6f5ec0"
 
-[tour."serialization.tour"]
+[tour."arch/進階與周邊/serialization.tour"]
 generator = "manual"
 sources = []
 anchored_commit = "61590e4867c0278abd08a1046525f32f5b6f5ec0"
 
-[tour."strategy-lifecycle.tour"]
+[tour."arch/主幹導讀/strategy-lifecycle.tour"]
 generator = "manual"
 sources = []
 anchored_commit = "61590e4867c0278abd08a1046525f32f5b6f5ec0"
 
-[tour."value-types.tour"]
+[tour."arch/進階與周邊/value-types.tour"]
 generator = "manual"
 sources = []
 anchored_commit = "61590e4867c0278abd08a1046525f32f5b6f5ec0"

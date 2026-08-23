@@ -1,0 +1,41 @@
+{
+ "title": "04 - 場景 4：LiveClock 時間來源——全域 AtomicTime 單例 CAS",
+ "description": "5 幀 → 5 步；0 幀跳過（無——例：無）。\ngraph 重錨分佈：same:5",
+ "steps": [
+  {
+   "file": "crates/common/src/live/clock.rs",
+   "line": 95,
+   "title": "timestamp_ns()",
+   "description": "graph ✓ 行號一致\n文檔錨 crates/common/src/live/clock.rs:95\n註：LiveClock 讀時——deref 到 &'static AtomicTime（單例）",
+   "pattern": "^[ \\t]*fn\\ timestamp_ns\\(\\&self\\)\\ \\->\\ UnixNanos\\ \\{[ \\t]*$"
+  },
+  {
+   "file": "crates/core/src/time.rs",
+   "line": 198,
+   "title": "└── get_time_ns()",
+   "description": "graph ✓ 行號一致\n文檔錨 crates/core/src/time.rs:198\n註：模式分派：realtime→time_since_epoch；static→Acquire load",
+   "pattern": "^[ \\t]*pub\\ fn\\ get_time_ns\\(\\&self\\)\\ \\->\\ UnixNanos\\ \\{[ \\t]*$"
+  },
+  {
+   "file": "crates/core/src/time.rs",
+   "line": 325,
+   "title": "    └── time_since_epoch()",
+   "description": "graph ✓ 行號一致\n文檔錨 crates/core/src/time.rs:325\n註：CAS 迴圈 max(now,last+1)：跨線程嚴格遞增、系統回撥免疫",
+   "pattern": "^[ \\t]*pub\\ fn\\ time_since_epoch\\(\\&self\\)\\ \\->\\ UnixNanos\\ \\{[ \\t]*$"
+  },
+  {
+   "file": "crates/core/src/time.rs",
+   "line": 134,
+   "title": "        └── nanos_since_unix_epoch()",
+   "description": "graph ✓ 行號一致\n文檔錨 crates/core/src/time.rs:134\n註：SystemTime::now()（madsim 攔截縫：wall_clock_now :108）",
+   "pattern": "^[ \\t]*pub\\ fn\\ nanos_since_unix_epoch\\(\\)\\ \\->\\ u64\\ \\{[ \\t]*$"
+  },
+  {
+   "file": "crates/core/src/time.rs",
+   "line": 65,
+   "title": "get_atomic_clock_realtime()",
+   "description": "graph ✓ 行號一致\n文檔錨 crates/core/src/time.rs:65\n註：全域 realtime 單例取用（ATOMIC_CLOCK_REALTIME OnceLock :53）",
+   "pattern": "^[ \\t]*pub\\ fn\\ get_atomic_clock_realtime\\(\\)\\ \\->\\ \\&'static\\ AtomicTime\\ \\{[ \\t]*$"
+  }
+ ]
+}

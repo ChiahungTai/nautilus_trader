@@ -1,0 +1,48 @@
+{
+ "title": "05 - 場景 5：線格式 egress——capnp encode（訊息出站）",
+ "description": "6 幀 → 6 步；0 幀跳過（無——例：無）。\ngraph 重錨分佈：same:6",
+ "steps": [
+  {
+   "file": "crates/common/src/msgbus/external/mod.rs",
+   "line": 59,
+   "title": "forward_external_message",
+   "description": "graph ✓ 行號一致\n文檔錨 crates/common/src/msgbus/external/mod.rs:59\n註：msgbus 發布外部訊息（egress 唯一入口）",
+   "pattern": "^[ \\t]*fn\\ forward_external_message<T>\\(topic:\\ MStr<Topic>,\\ payload_type:\\ BusPayloadType,\\ message:\\ \\&T\\)[ \\t]*$"
+  },
+  {
+   "file": "crates/common/src/msgbus/core.rs",
+   "line": 499,
+   "title": "├── encoding_for",
+   "description": "graph ✓ 行號一致\n文檔錨 crates/common/src/msgbus/core.rs:499\n註：依 payload 類別選 encoding（market_data/builtin 覆寫）",
+   "pattern": "^[ \\t]*pub\\(crate\\)\\ fn\\ encoding_for\\(\\&self,\\ payload_type:\\ BusPayloadType\\)\\ \\->\\ SerializationEncoding\\ \\{[ \\t]*$"
+  },
+  {
+   "file": "crates/common/src/msgbus/external/codec/mod.rs",
+   "line": 51,
+   "title": "└── serialize_payload",
+   "description": "graph ✓ 行號一致\n文檔錨 crates/common/src/msgbus/external/codec/mod.rs:51\n註：四 codec 分派（json/msgpack/capnp/sbe）",
+   "pattern": "^[ \\t]*pub\\(super\\)\\ fn\\ serialize_payload<T>\\([ \\t]*$"
+  },
+  {
+   "file": "crates/common/src/msgbus/external/codec/capnp.rs",
+   "line": 129,
+   "title": "    └── serialize_payload",
+   "description": "graph ✓ 行號一致\n文檔錨 crates/common/src/msgbus/external/codec/capnp.rs:129\n註：capnp 枝：downcast+init_root+write_message",
+   "pattern": "^[ \\t]*pub\\(super\\)\\ fn\\ serialize_payload\\([ \\t]*$"
+  },
+  {
+   "file": "crates/serialization/src/capnp/conversions.rs",
+   "line": 1509,
+   "title": "        └── QuoteTick::to_capnp()",
+   "description": "graph ✓ 行號一致\n文檔錨 crates/serialization/src/capnp/conversions.rs:1509\n註：子 builder 逐欄填（schema 生成骨架）",
+   "pattern": "^[ \\t]*fn\\ to_capnp\\(\\&self,\\ mut\\ builder:\\ Self::Builder\\)\\ \\{[ \\t]*$"
+  },
+  {
+   "file": "crates/serialization/src/capnp/conversions.rs",
+   "line": 449,
+   "title": "            └── Price::to_capnp()",
+   "description": "graph ✓ 行號一致\n文檔錨 crates/serialization/src/capnp/conversions.rs:449\n註：raw 拆 lo/hi u64；precision 隨值寫入",
+   "pattern": "^[ \\t]*fn\\ to_capnp\\(\\&self,\\ mut\\ builder:\\ Self::Builder\\)\\ \\{[ \\t]*$"
+  }
+ ]
+}

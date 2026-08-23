@@ -1,0 +1,20 @@
+{
+ "title": "04 - 場景 4：drift gate（check-generated-drift 比對 committed 生成物）",
+ "description": "3 幀 → 2 步；1 幀跳過（noref 1——例：check-generated-drift scripts/）。\ngraph 重錨分佈：noref:1 same:2",
+ "steps": [
+  {
+   "file": "python/generate_stubs.py",
+   "line": 3208,
+   "title": "main",
+   "description": "graph ✓ 行號一致\n文檔錨 python/generate_stubs.py:3208\n註：修 drift＝make py-stubs 重跑（路徑同場景 1）",
+   "pattern": "^[ \\t]*def\\ main\\(\\)\\ \\->\\ int:[ \\t]*$"
+  },
+  {
+   "file": "python/generate_stubs.py",
+   "line": 293,
+   "title": "└── generate_stubs",
+   "description": "graph ✓ 行號一致\n文檔錨 python/generate_stubs.py:293\n註：重寫 .pyi；stage／commit 後 gate 轉綠",
+   "pattern": "^[ \\t]*def\\ generate_stubs\\(\\)\\ \\->\\ bool:[ \\t]*$"
+  }
+ ]
+}

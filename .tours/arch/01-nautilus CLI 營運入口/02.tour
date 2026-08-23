@@ -1,0 +1,41 @@
+{
+ "title": "02 - 場景 2：database 營運（init／drop）",
+ "description": "5 幀 → 5 步；0 幀跳過（無——例：無）。\ngraph 重錨分佈：same:5",
+ "steps": [
+  {
+   "file": "crates/cli/src/database/postgres.rs",
+   "line": 34,
+   "title": "run_database_command",
+   "description": "graph ✓ 行號一致\n文檔錨 crates/cli/src/database/postgres.rs:34\n註：Init／Drop 兩枝分派",
+   "pattern": "^[ \\t]*pub\\(crate\\)\\ async\\ fn\\ run_database_command\\(opt:\\ DatabaseOpt\\)\\ \\->\\ anyhow::Result<\\(\\)>\\ \\{[ \\t]*$"
+  },
+  {
+   "file": "crates/infrastructure/src/sql/pg.rs",
+   "line": 149,
+   "title": "├── get_postgres_connect_options",
+   "description": "graph ✓ 行號一致\n文檔錨 crates/infrastructure/src/sql/pg.rs:149\n註：五參數→PgConnectOptions（log 走 masked）",
+   "pattern": "^[ \\t]*pub\\ fn\\ get_postgres_connect_options\\([ \\t]*$"
+  },
+  {
+   "file": "crates/infrastructure/src/sql/pg.rs",
+   "line": 184,
+   "title": "├── connect_pg",
+   "description": "graph ✓ 行號一致\n文檔錨 crates/infrastructure/src/sql/pg.rs:184\n註：建 PgPool 連線",
+   "pattern": "^[ \\t]*pub\\ async\\ fn\\ connect_pg\\(options:\\ PgConnectOptions\\)\\ \\->\\ anyhow::Result<PgPool>\\ \\{[ \\t]*$"
+  },
+  {
+   "file": "crates/infrastructure/src/sql/pg.rs",
+   "line": 223,
+   "title": "├── init_postgres",
+   "description": "graph ✓ 行號一致\n文檔錨 crates/infrastructure/src/sql/pg.rs:223\n註：建 schema／角色／權限",
+   "pattern": "^[ \\t]*pub\\ async\\ fn\\ init_postgres\\([ \\t]*$"
+  },
+  {
+   "file": "crates/infrastructure/src/sql/pg.rs",
+   "line": 579,
+   "title": "└── drop_postgres",
+   "description": "graph ✓ 行號一致\n文檔錨 crates/infrastructure/src/sql/pg.rs:579\n註：刪除 roles／privileges／資料（不可逆）",
+   "pattern": "^[ \\t]*pub\\ async\\ fn\\ drop_postgres\\(pg:\\ \\&PgPool,\\ database:\\ String\\)\\ \\->\\ anyhow::Result<\\(\\)>\\ \\{[ \\t]*$"
+  }
+ ]
+}

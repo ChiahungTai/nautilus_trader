@@ -1,0 +1,62 @@
+{
+ "title": "04 - 場景 4：訂單生命週期事件流（core 進出簿 × 兩消費者事件族）",
+ "description": "8 幀 → 8 步；0 幀跳過（無——例：無）。\ngraph 重錨分佈：moved:5 same:3",
+ "steps": [
+  {
+   "file": "crates/execution/src/matching_core.rs",
+   "line": 244,
+   "title": "OrderMatchingCore::add_order",
+   "description": "graph -210 → :244\n文檔錨 crates/execution/src/matching_core.rs:454\n註：進簿唯一入口：stop→stop book（key=trigger）、limit→limit book（key=limit）、無價→pending",
+   "pattern": "^[ \\t]*pub\\ struct\\ OrderMatchingCore\\ \\{[ \\t]*$"
+  },
+  {
+   "file": "crates/execution/src/matching_engine/mod.rs",
+   "line": 86,
+   "title": "├── OrderMatchingEngine::accept_order",
+   "description": "graph -5342 → :86\n文檔錨 crates/execution/src/matching_engine/mod.rs:5428\n註：[venue] OrderAccepted→matching_core_entry（:5486）→core.add_order（:5466）",
+   "pattern": "^[ \\t]*pub\\ struct\\ OrderMatchingEngine\\ \\{[ \\t]*$"
+  },
+  {
+   "file": "crates/execution/src/order_emulator/emulator.rs",
+   "line": 544,
+   "title": "├── OrderEmulator::handle_submit_order",
+   "description": "graph ✓ 行號一致\n文檔錨 crates/execution/src/order_emulator/emulator.rs:544\n註：[emulated] OrderEmulated（:706）→core.add_order（:702）；未激活單 trigger/limit 皆 None",
+   "pattern": "^[ \\t]*pub\\ fn\\ handle_submit_order\\(\\&mut\\ self,\\ command:\\ \\&SubmitOrder\\)\\ \\{[ \\t]*$"
+  },
+  {
+   "file": "crates/execution/src/matching_core.rs",
+   "line": 244,
+   "title": "├── OrderMatchingCore::iterate_bids",
+   "description": "graph -295 → :244\n文檔錨 crates/execution/src/matching_core.rs:539\n註：resting 期間：每 tick 觸發/成交判定（兩消費者各自的驅動循環呼叫）",
+   "pattern": "^[ \\t]*pub\\ struct\\ OrderMatchingCore\\ \\{[ \\t]*$"
+  },
+  {
+   "file": "crates/execution/src/matching_engine/mod.rs",
+   "line": 86,
+   "title": "│   ├── OrderMatchingEngine::fill_order",
+   "description": "graph -4764 → :86\n文檔錨 crates/execution/src/matching_engine/mod.rs:4850\n註：[venue] MatchAction 消費：OrderFilled→delete_core_order（:4922）",
+   "pattern": "^[ \\t]*pub\\ struct\\ OrderMatchingEngine\\ \\{[ \\t]*$"
+  },
+  {
+   "file": "crates/execution/src/matching_engine/mod.rs",
+   "line": 5772,
+   "title": "│   ├── OrderMatchingEngine::trigger_limit_style_stop_order",
+   "description": "graph ✓ 行號一致\n文檔錨 crates/execution/src/matching_engine/mod.rs:5772\n註：[venue] OrderTriggered（:6159）→就地轉 fill（訂單不出系統）",
+   "pattern": "^[ \\t]*fn\\ trigger_limit_style_stop_order\\(\\&mut\\ self,\\ client_order_id:\\ ClientOrderId,\\ order:\\ OrderAny\\)\\ \\{[ \\t]*$"
+  },
+  {
+   "file": "crates/execution/src/order_emulator/emulator.rs",
+   "line": 1256,
+   "title": "│   └── OrderEmulator::fill_limit_order",
+   "description": "graph ✓ 行號一致\n文檔錨 crates/execution/src/order_emulator/emulator.rs:1256\n註：[emulated] OrderReleased（:1378）→訂單出 emulator 轉 venue 路徑",
+   "pattern": "^[ \\t]*pub\\ fn\\ fill_limit_order\\(\\&mut\\ self,\\ client_order_id:\\ ClientOrderId\\)\\ \\{[ \\t]*$"
+  },
+  {
+   "file": "crates/execution/src/matching_core.rs",
+   "line": 244,
+   "title": "└── OrderMatchingCore::delete_order",
+   "description": "graph -248 → :244\n文檔錨 crates/execution/src/matching_core.rs:492\n註：出簿唯一通道：engine 包 delete_core_order（mod.rs:5473）；emulator 釋放/cancel/on_event 都直呼",
+   "pattern": "^[ \\t]*pub\\ struct\\ OrderMatchingCore\\ \\{[ \\t]*$"
+  }
+ ]
+}

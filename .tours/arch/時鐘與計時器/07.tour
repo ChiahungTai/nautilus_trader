@@ -1,0 +1,41 @@
+{
+ "title": "07 - 場景 7：Python 邊界——單一 Clock class",
+ "description": "5 幀 → 5 步；0 幀跳過（無——例：無）。\ngraph 重錨分佈：same:5",
+ "steps": [
+  {
+   "file": "crates/common/src/python/actor.rs",
+   "line": 1286,
+   "title": "py_clock()",
+   "description": "graph ✓ 行號一致\n文檔錨 crates/common/src/python/actor.rs:1286\n註：Actor.clock property→PyClock（未註冊即取→PyRuntimeError :1292）",
+   "pattern": "^[ \\t]*fn\\ py_clock\\(\\&self\\)\\ \\->\\ PyResult<PyClock>\\ \\{[ \\t]*$"
+  },
+  {
+   "file": "crates/common/src/python/clock.rs",
+   "line": 55,
+   "title": "├── py_new_test()",
+   "description": "graph ✓ 行號一致\n文檔錨 crates/common/src/python/clock.rs:55\n註：Clock.new_test()→TestClock（Python 面無 TestClock／LiveClock 之分）",
+   "pattern": "^[ \\t]*fn\\ py_new_test\\(\\)\\ \\->\\ Self\\ \\{[ \\t]*$"
+  },
+  {
+   "file": "crates/common/src/clock.rs",
+   "line": 559,
+   "title": "├── set_timer_ns()",
+   "description": "graph ✓ 行號一致\n文檔錨 crates/common/src/clock.rs:559\n註：Rust actor 的 ClockApi 面：borrow_mut().set_timer_ns 透傳",
+   "pattern": "^[ \\t]*pub\\ fn\\ set_timer_ns\\([ \\t]*$"
+  },
+  {
+   "file": "crates/common/src/python/clock.rs",
+   "line": 90,
+   "title": "├── py_set_time()",
+   "description": "graph ✓ 行號一致\n文檔錨 crates/common/src/python/clock.rs:90\n註：Clock.set_time：僅 TestClock（downcast 逃逸 :92）；raw set 不觸發事件",
+   "pattern": "^[ \\t]*fn\\ py_set_time\\(\\&mut\\ self,\\ to_time_ns:\\ u64\\)\\ \\->\\ PyResult<\\(\\)>\\ \\{[ \\t]*$"
+  },
+  {
+   "file": "crates/common/src/python/clock.rs",
+   "line": 259,
+   "title": "└── py_cancel_timer()",
+   "description": "graph ✓ 行號一致\n文檔錨 crates/common/src/python/clock.rs:259\n註：Clock.cancel_timer——透傳 inner clock（同名 cancel 取代）",
+   "pattern": "^[ \\t]*fn\\ py_cancel_timer\\(\\&mut\\ self,\\ name:\\ \\&str\\)\\ \\{[ \\t]*$"
+  }
+ ]
+}

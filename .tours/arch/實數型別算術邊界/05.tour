@@ -1,0 +1,34 @@
+{
+ "title": "05 - 場景 5：引擎填單算術——崩潰面三型並存",
+ "description": "4 幀 → 4 步；0 幀跳過（無——例：無）。\ngraph 重錨分佈：moved:1 same:3",
+ "steps": [
+  {
+   "file": "crates/execution/src/matching_engine/mod.rs",
+   "line": 4559,
+   "title": "OrderMatchingEngine::apply_fills()",
+   "description": "graph ✓ 行號一致\n文檔錨 crates/execution/src/matching_engine/mod.rs:4559\n註：市價單逐檔填單迴圈（leaves 上限）",
+   "pattern": "^[ \\t]*fn\\ apply_fills\\([ \\t]*$"
+  },
+  {
+   "file": "crates/model/src/types/quantity.rs",
+   "line": 334,
+   "title": "├── Quantity::saturating_sub()",
+   "description": "graph ✓ 行號一致\n文檔錨 crates/model/src/types/quantity.rs:334\n註：quantity−total_filled：負→鉗 0＋log::warn",
+   "pattern": "^[ \\t]*pub\\ fn\\ saturating_sub\\(self,\\ rhs:\\ Self\\)\\ \\->\\ Self\\ \\{[ \\t]*$"
+  },
+  {
+   "file": "crates/model/src/types/quantity.rs",
+   "line": 231,
+   "title": "├── Quantity::from_raw()",
+   "description": "graph ✓ 行號一致\n文檔錨 crates/model/src/types/quantity.rs:231\n註：reduce-only 目標量 raw 直構回包",
+   "pattern": "^[ \\t]*pub\\ fn\\ from_raw\\(raw:\\ QuantityRaw,\\ precision:\\ u8\\)\\ \\->\\ Self\\ \\{[ \\t]*$"
+  },
+  {
+   "file": "crates/model/src/types/quantity.rs",
+   "line": 789,
+   "title": "└── Quantity::add()",
+   "description": "graph +89 → :789\n文檔錨 crates/model/src/types/quantity.rs:700\n註：total_filled.add() 累加：impl Add for Quantity（非 :789 的 Add<f64>）——溢位 expect panic",
+   "pattern": "^[ \\t]*fn\\ add\\(self,\\ rhs:\\ f64\\)\\ \\->\\ Self::Output\\ \\{[ \\t]*$"
+  }
+ ]
+}

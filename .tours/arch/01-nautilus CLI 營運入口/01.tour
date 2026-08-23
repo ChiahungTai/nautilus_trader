@@ -1,0 +1,20 @@
+{
+ "title": "01 - 場景 1：CLI 啟動與命令分派",
+ "description": "2 幀 → 2 步；0 幀跳過（無——例：無）。\ngraph 重錨分佈：same:2",
+ "steps": [
+  {
+   "file": "crates/cli/src/bin/cli.rs",
+   "line": 29,
+   "title": "main",
+   "description": "graph ✓ 行號一致\n文檔錨 crates/cli/src/bin/cli.rs:29\n註：tokio main attribute；dotenv → ensure_logging_initialized → clap",
+   "pattern": "^[ \\t]*async\\ fn\\ main\\(\\)\\ \\->\\ ExitCode\\ \\{[ \\t]*$"
+  },
+  {
+   "file": "crates/cli/src/lib.rs",
+   "line": 81,
+   "title": "└── run",
+   "description": "graph ✓ 行號一致\n文檔錨 crates/cli/src/lib.rs:81\n註：NautilusCli → Commands 分派（Database／Blockchain）",
+   "pattern": "^[ \\t]*pub\\ async\\ fn\\ run\\(opt:\\ NautilusCli\\)\\ \\->\\ anyhow::Result<\\(\\)>\\ \\{[ \\t]*$"
+  }
+ ]
+}

@@ -1,0 +1,34 @@
+{
+ "title": "02 - 場景 2：from_raw 直構——spurious-bits 驗證被註解的入口",
+ "description": "4 幀 → 4 步；0 幀跳過（無——例：無）。\ngraph 重錨分佈：same:4",
+ "steps": [
+  {
+   "file": "crates/model/src/types/price.rs",
+   "line": 229,
+   "title": "Price::from_raw()",
+   "description": "graph ✓ 行號一致\n文檔錨 crates/model/src/types/price.rs:229\n註：raw 直構：range assert＋精度 panic；spurious-bits 檢查整段註解",
+   "pattern": "^[ \\t]*pub\\ fn\\ from_raw\\(raw:\\ PriceRaw,\\ precision:\\ u8\\)\\ \\->\\ Self\\ \\{[ \\t]*$"
+  },
+  {
+   "file": "crates/model/src/types/fixed.rs",
+   "line": 201,
+   "title": "├── check_fixed_precision()",
+   "description": "graph ✓ 行號一致\n文檔錨 crates/model/src/types/fixed.rs:201\n註：precision 超限在此展開為 panic（expect_display）",
+   "pattern": "^[ \\t]*pub\\ fn\\ check_fixed_precision\\(precision:\\ u8\\)\\ \\->\\ CorrectnessResult<\\(\\)>\\ \\{[ \\t]*$"
+  },
+  {
+   "file": "crates/model/src/types/fixed.rs",
+   "line": 467,
+   "title": "└── check_fixed_raw_i64()",
+   "description": "graph ✓ 行號一致\n文檔錨 crates/model/src/types/fixed.rs:467\n註：spurious-bits 檢查——from_raw 未接線（TODO: Enforce in v2）",
+   "pattern": "^[ \\t]*pub\\ fn\\ check_fixed_raw_i64\\(raw:\\ i64,\\ precision:\\ u8\\)\\ \\->\\ anyhow::Result<\\(\\)>\\ \\{[ \\t]*$"
+  },
+  {
+   "file": "crates/model/src/types/fixed.rs",
+   "line": 306,
+   "title": "    └── should_skip_validation()",
+   "description": "graph ✓ 行號一致\n文檔錨 crates/model/src/types/fixed.rs:306\n註：precision≥FIXED_PRECISION 一律跳過（無位可驗）",
+   "pattern": "^[ \\t]*fn\\ should_skip_validation\\(precision:\\ u8\\)\\ \\->\\ bool\\ \\{[ \\t]*$"
+  }
+ ]
+}

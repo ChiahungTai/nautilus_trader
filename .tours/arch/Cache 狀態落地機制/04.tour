@@ -1,0 +1,118 @@
+{
+ "title": "04 - 場景 4：啟動回填（load_state 從 backing 重建）",
+ "description": "16 幀 → 16 步；0 幀跳過（無——例：無）。\ngraph 重錨分佈：same:16",
+ "steps": [
+  {
+   "file": "crates/live/src/node/mod.rs",
+   "line": 912,
+   "title": "LiveNode::run()",
+   "description": "graph ✓ 行號一致\n文檔錨 crates/live/src/node/mod.rs:912\n註：live 啟動序列——cache 準備在 kernel start 之前",
+   "pattern": "^[ \\t]*pub\\ async\\ fn\\ run\\(\\&mut\\ self\\)\\ \\->\\ anyhow::Result<\\(\\)>\\ \\{[ \\t]*$"
+  },
+  {
+   "file": "crates/live/src/node/mod.rs",
+   "line": 1778,
+   "title": "├── prepare_cache",
+   "description": "graph ✓ 行號一致\n文檔錨 crates/live/src/node/mod.rs:1778\n註：backing 安裝＋flush_on_start/load_cache 兩分岔",
+   "pattern": "^[ \\t]*async\\ fn\\ prepare_cache\\(\\&mut\\ self\\)\\ \\->\\ anyhow::Result<\\(\\)>\\ \\{[ \\t]*$"
+  },
+  {
+   "file": "crates/live/src/node/mod.rs",
+   "line": 1812,
+   "title": "│   ├── install_cache_database",
+   "description": "graph ✓ 行號一致\n文檔錨 crates/live/src/node/mod.rs:1812\n註：factory.create 進 async runtime 才開連線；成功才清 factory（可重試）",
+   "pattern": "^[ \\t]*async\\ fn\\ install_cache_database\\(\\&mut\\ self\\)\\ \\->\\ anyhow::Result<\\(\\)>\\ \\{[ \\t]*$"
+  },
+  {
+   "file": "crates/infrastructure/src/redis/cache.rs",
+   "line": 1287,
+   "title": "│   │   └── RedisCacheConfig::create()",
+   "description": "graph ✓ 行號一致\n文檔錨 crates/infrastructure/src/redis/cache.rs:1287\n註：CacheDatabaseFactory impl：READ conn＋spawn 背景 task",
+   "pattern": "^[ \\t]*async\\ fn\\ create\\([ \\t]*$"
+  },
+  {
+   "file": "crates/common/src/cache/mod.rs",
+   "line": 3941,
+   "title": "│   ├── Cache::flush_db()",
+   "description": "graph ✓ 行號一致\n文檔錨 crates/common/src/cache/mod.rs:3941\n註：flush_on_start=true 分支——清 backing 後直接返回（不載入）",
+   "pattern": "^[ \\t]*pub\\ fn\\ flush_db\\(\\&mut\\ self\\)\\ \\{[ \\t]*$"
+  },
+  {
+   "file": "crates/infrastructure/src/redis/cache.rs",
+   "line": 413,
+   "title": "│   │   └── RedisCacheDatabase::flushdb_sync()",
+   "description": "graph ✓ 行號一致\n文檔錨 crates/infrastructure/src/redis/cache.rs:413\n註：Flush 命令→drain buffer＋FLUSHDB→阻塞等回覆",
+   "pattern": "^[ \\t]*pub\\ fn\\ flushdb_sync\\(\\&self\\)\\ \\->\\ anyhow::Result<\\(\\)>\\ \\{[ \\t]*$"
+  },
+  {
+   "file": "crates/execution/src/engine/mod.rs",
+   "line": 991,
+   "title": "│   └── ExecutionEngine::load_cache()",
+   "description": "graph ✓ 行號一致\n文檔錨 crates/execution/src/engine/mod.rs:991\n註：exec_engine.load_cache=true 分支",
+   "pattern": "^[ \\t]*pub\\ async\\ fn\\ load_cache\\(\\&mut\\ self\\)\\ \\->\\ anyhow::Result<\\(\\)>\\ \\{[ \\t]*$"
+  },
+  {
+   "file": "crates/common/src/cache/mod.rs",
+   "line": 2306,
+   "title": "│       ├── Cache::cache_general()",
+   "description": "graph ✓ 行號一致\n文檔錨 crates/common/src/cache/mod.rs:2306\n註：db.load()→general entries 重建",
+   "pattern": "^[ \\t]*pub\\ fn\\ cache_general\\(\\&mut\\ self\\)\\ \\->\\ anyhow::Result<\\(\\)>\\ \\{[ \\t]*$"
+  },
+  {
+   "file": "crates/common/src/cache/mod.rs",
+   "line": 2324,
+   "title": "│       ├── Cache::cache_all()",
+   "description": "graph ✓ 行號一致\n文檔錨 crates/common/src/cache/mod.rs:2324\n註：db.load_all()→五核心 map＋order/position/client index",
+   "pattern": "^[ \\t]*pub\\ async\\ fn\\ cache_all\\(\\&mut\\ self\\)\\ \\->\\ anyhow::Result<\\(\\)>\\ \\{[ \\t]*$"
+  },
+  {
+   "file": "crates/infrastructure/src/redis/cache.rs",
+   "line": 1310,
+   "title": "│       │   └── RedisCacheDatabaseAdapter::load_all()",
+   "description": "graph ✓ 行號一致\n文檔錨 crates/infrastructure/src/redis/cache.rs:1310\n註：try_join! 並行載入八集合（READ conn）",
+   "pattern": "^[ \\t]*async\\ fn\\ load_all\\(\\&self\\)\\ \\->\\ anyhow::Result<CacheMap>\\ \\{[ \\t]*$"
+  },
+  {
+   "file": "crates/common/src/cache/mod.rs",
+   "line": 2518,
+   "title": "│       ├── Cache::build_index()",
+   "description": "graph ✓ 行號一致\n文檔錨 crates/common/src/cache/mod.rs:2518\n註：從載入物件重建全部二級索引",
+   "pattern": "^[ \\t]*pub\\ fn\\ build_index\\(\\&mut\\ self\\)\\ \\{[ \\t]*$"
+  },
+  {
+   "file": "crates/common/src/cache/mod.rs",
+   "line": 2881,
+   "title": "│       └── Cache::check_integrity()",
+   "description": "graph ✓ 行號一致\n文檔錨 crates/common/src/cache/mod.rs:2881\n註：一致性驗證——發現錯誤記 log 不 abort",
+   "pattern": "^[ \\t]*pub\\ fn\\ check_integrity\\(\\&mut\\ self\\)\\ \\->\\ bool\\ \\{[ \\t]*$"
+  },
+  {
+   "file": "crates/system/src/kernel.rs",
+   "line": 752,
+   "title": "└── NautilusKernel::start_trader()",
+   "description": "graph ✓ 行號一致\n文檔錨 crates/system/src/kernel.rs:752\n註：啟動後段：無 backing 時 load/save 警告（:758）",
+   "pattern": "^[ \\t]*pub\\ fn\\ start_trader\\(\\&mut\\ self\\)\\ \\->\\ anyhow::Result<\\(\\)>\\ \\{[ \\t]*$"
+  },
+  {
+   "file": "crates/system/src/trader.rs",
+   "line": 1848,
+   "title": "    └── Trader::load_state()",
+   "description": "graph ✓ 行號一致\n文檔錨 crates/system/src/trader.rs:1848\n註：註冊序遍歷 actor/strategy——空狀態跳過 callback",
+   "pattern": "^[ \\t]*pub\\(crate\\)\\ fn\\ load_state\\(trader:\\ \\&Rc<RefCell<Self>>\\)\\ \\->\\ anyhow::Result<\\(\\)>\\ \\{[ \\t]*$"
+  },
+  {
+   "file": "crates/common/src/cache/mod.rs",
+   "line": 2767,
+   "title": "        └── Cache::load_actor_state()",
+   "description": "graph ✓ 行號一致\n文檔錨 crates/common/src/cache/mod.rs:2767\n註：database.load_actor→decode 還原 bytes map",
+   "pattern": "^[ \\t]*pub\\ fn\\ load_actor_state\\([ \\t]*$"
+  },
+  {
+   "file": "crates/infrastructure/src/redis/cache.rs",
+   "line": 1541,
+   "title": "            └── RedisCacheDatabaseAdapter::load_actor()",
+   "description": "graph ✓ 行號一致\n文檔錨 crates/infrastructure/src/redis/cache.rs:1541\n註：READ conn 直讀＋deserialize_payload",
+   "pattern": "^[ \\t]*fn\\ load_actor\\(\\&self,\\ actor_id:\\ \\&ActorId\\)\\ \\->\\ anyhow::Result<AHashMap<String,\\ Bytes>>\\ \\{[ \\t]*$"
+  }
+ ]
+}

@@ -1,0 +1,20 @@
+{
+ "title": "04 - 場景 4：Arrow 讀回——wrangler 批次解碼（不自適應點）",
+ "description": "2 幀 → 2 步；0 幀跳過（無——例：無）。\ngraph 重錨分佈：same:2",
+ "steps": [
+  {
+   "file": "crates/persistence/src/python/wranglers/bar.rs",
+   "line": 64,
+   "title": "process_record_batch_bytes",
+   "description": "graph ✓ 行號一致\n文檔錨 crates/persistence/src/python/wranglers/bar.rs:64\n註：Arrow IPC StreamReader 逐批讀 bytes",
+   "pattern": "^[ \\t]*fn\\ process_record_batch_bytes\\([ \\t]*$"
+  },
+  {
+   "file": "crates/serialization/src/arrow/bar.rs",
+   "line": 135,
+   "title": "└── Bar::decode_batch()",
+   "description": "graph ✓ 行號一致\n文檔錨 crates/serialization/src/arrow/bar.rs:135\n註：用 self.metadata（建構凍結）——不用檔案 schema metadata",
+   "pattern": "^[ \\t]*fn\\ decode_batch\\([ \\t]*$"
+  }
+ ]
+}

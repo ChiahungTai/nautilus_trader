@@ -1,0 +1,62 @@
+{
+ "title": "05 - 場景 5：point-to-point endpoint 管道（typed vs Any endpoint）",
+ "description": "8 幀 → 8 步；0 幀跳過（無——例：無）。\ngraph 重錨分佈：not-in-graph:1 same:7",
+ "steps": [
+  {
+   "file": "crates/data/src/engine/mod.rs",
+   "line": 293,
+   "title": "register_msgbus_handlers",
+   "description": "graph ✓ 行號一致\n文檔錨 crates/data/src/engine/mod.rs:293\n註：DataEngine 啟動註冊全部 endpoints",
+   "pattern": "^[ \\t]*pub\\ fn\\ register_msgbus_handlers\\(engine:\\ \\&Rc<RefCell<Self>>\\)\\ \\{[ \\t]*$"
+  },
+  {
+   "file": "crates/common/src/msgbus/api.rs",
+   "line": 163,
+   "title": "├── register_data_command_endpoint",
+   "description": "graph ✓ 行號一致\n文檔錨 crates/common/src/msgbus/api.rs:163\n註：typed endpoint（ownership）——endpoints_data_commands",
+   "pattern": "^[ \\t]*pub\\ fn\\ register_data_command_endpoint\\([ \\t]*$"
+  },
+  {
+   "file": "crates/common/src/msgbus/typed_endpoints.rs",
+   "line": 179,
+   "title": "│   └── IntoEndpointMap::register()",
+   "description": "graph ✓ 行號一致\n文檔錨 crates/common/src/msgbus/typed_endpoints.rs:179\n註：同名 endpoint 覆蓋舊 handler（無 warning）",
+   "pattern": "^[ \\t]*pub\\ fn\\ register\\(\\&mut\\ self,\\ endpoint:\\ MStr<Endpoint>,\\ handler:\\ TypedIntoHandler<T>\\)\\ \\{[ \\t]*$"
+  },
+  {
+   "file": "crates/common/src/msgbus/switchboard.rs",
+   "line": 121,
+   "title": "├── data_engine_queue_execute()",
+   "description": "文檔錨 crates/common/src/msgbus/switchboard.rs:121\n註：靜態 endpoint 名 DataEngine.queue_execute（落點）",
+   "pattern": "^[ \\t]*pub\\ fn\\ data_engine_queue_execute\\(\\)\\ \\->\\ MStr<Endpoint>\\ \\{[ \\t]*$"
+  },
+  {
+   "file": "crates/common/src/msgbus/api.rs",
+   "line": 75,
+   "title": "└── register_any",
+   "description": "graph ✓ 行號一致\n文檔錨 crates/common/src/msgbus/api.rs:75\n註：Any endpoint：DataEngine.process 多型入口",
+   "pattern": "^[ \\t]*pub\\ fn\\ register_any\\(endpoint:\\ MStr<Endpoint>,\\ handler:\\ ShareableMessageHandler\\)\\ \\{[ \\t]*$"
+  },
+  {
+   "file": "crates/common/src/msgbus/api.rs",
+   "line": 1464,
+   "title": "send_data_command",
+   "description": "graph ✓ 行號一致\n文檔錨 crates/common/src/msgbus/api.rs:1464\n註：訂閱/請求 command 的點對點送達",
+   "pattern": "^[ \\t]*pub\\ fn\\ send_data_command\\(endpoint:\\ MStr<Endpoint>,\\ command:\\ DataCommand\\)\\ \\{[ \\t]*$"
+  },
+  {
+   "file": "crates/common/src/msgbus/api.rs",
+   "line": 1557,
+   "title": "├── send_endpoint_owned_counted",
+   "description": "graph ✓ 行號一致\n文檔錨 crates/common/src/msgbus/api.rs:1557\n註：查 map→tap→handler.handle；缺 endpoint 僅 log error",
+   "pattern": "^[ \\t]*fn\\ send_endpoint_owned_counted<T:\\ 'static,\\ F>\\([ \\t]*$"
+  },
+  {
+   "file": "crates/common/src/msgbus/api.rs",
+   "line": 1331,
+   "title": "└── send_any",
+   "description": "graph ✓ 行號一致\n文檔錨 crates/common/src/msgbus/api.rs:1331\n註：Any 軌對照組：送達前不做任何型別檢查",
+   "pattern": "^[ \\t]*pub\\ fn\\ send_any\\(endpoint:\\ MStr<Endpoint>,\\ message:\\ \\&dyn\\ Any\\)\\ \\{[ \\t]*$"
+  }
+ ]
+}

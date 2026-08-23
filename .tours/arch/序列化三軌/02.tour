@@ -1,0 +1,62 @@
+{
+ "title": "02 - 場景 2：Arrow 讀回——catalog 串流（metadata 從檔案 schema 還原）",
+ "description": "8 幀 → 8 步；0 幀跳過（無——例：無）。\ngraph 重錨分佈：same:8",
+ "steps": [
+  {
+   "file": "crates/persistence/src/backend/session.rs",
+   "line": 247,
+   "title": "add_file",
+   "description": "graph ✓ 行號一致\n文檔錨 crates/persistence/src/backend/session.rs:247\n註：註冊 Parquet 表（skip_metadata:false 保留 ARROW:schema）",
+   "pattern": "^[ \\t]*pub\\ fn\\ add_file<T>\\([ \\t]*$"
+  },
+  {
+   "file": "crates/persistence/src/backend/session.rs",
+   "line": 391,
+   "title": "└── decode_batches",
+   "description": "graph ✓ 行號一致\n文檔錨 crates/persistence/src/backend/session.rs:391\n註：逐批 stream decode；首錯即止",
+   "pattern": "^[ \\t]*fn\\ decode_batches<T>\\([ \\t]*$"
+  },
+  {
+   "file": "crates/persistence/src/backend/session.rs",
+   "line": 413,
+   "title": "    └── decode_batch",
+   "description": "graph ✓ 行號一致\n文檔錨 crates/persistence/src/backend/session.rs:413\n註：metadata=batch.schema().metadata()（檔案還原）",
+   "pattern": "^[ \\t]*fn\\ decode_batch<T>\\([ \\t]*$"
+  },
+  {
+   "file": "crates/serialization/src/arrow/bar.rs",
+   "line": 209,
+   "title": "        └── Bar::decode_data_batch()",
+   "description": "graph ✓ 行號一致\n文檔錨 crates/serialization/src/arrow/bar.rs:209\n註：解成 Data enum 供 KMerge",
+   "pattern": "^[ \\t]*fn\\ decode_data_batch\\([ \\t]*$"
+  },
+  {
+   "file": "crates/serialization/src/arrow/bar.rs",
+   "line": 135,
+   "title": "            └── Bar::decode_batch()",
+   "description": "graph ✓ 行號一致\n文檔錨 crates/serialization/src/arrow/bar.rs:135\n註：主解碼",
+   "pattern": "^[ \\t]*fn\\ decode_batch\\([ \\t]*$"
+  },
+  {
+   "file": "crates/serialization/src/arrow/bar.rs",
+   "line": 54,
+   "title": "                ├── parse_metadata",
+   "description": "graph ✓ 行號一致\n文檔錨 crates/serialization/src/arrow/bar.rs:54\n註：字串→BarType+雙精度；缺 key 即錯",
+   "pattern": "^[ \\t]*fn\\ parse_metadata\\(metadata:\\ \\&HashMap<String,\\ String>\\)\\ \\->\\ Result<\\(BarType,\\ u8,\\ u8\\),\\ EncodingError>\\ \\{[ \\t]*$"
+  },
+  {
+   "file": "crates/serialization/src/arrow/mod.rs",
+   "line": 590,
+   "title": "                ├── validate_precision_bytes",
+   "description": "graph ✓ 行號一致\n文檔錨 crates/serialization/src/arrow/mod.rs:590\n註：byte 寬≠PRECISION_BYTES=模式錯配",
+   "pattern": "^[ \\t]*pub\\ fn\\ validate_precision_bytes\\([ \\t]*$"
+  },
+  {
+   "file": "crates/serialization/src/arrow/mod.rs",
+   "line": 186,
+   "title": "                └── decode_price",
+   "description": "graph ✓ 行號一致\n文檔錨 crates/serialization/src/arrow/mod.rs:186\n註：raw bytes+precision→Price（含舊檔誤差修正）",
+   "pattern": "^[ \\t]*pub\\ fn\\ decode_price\\([ \\t]*$"
+  }
+ ]
+}

@@ -1,0 +1,76 @@
+{
+ "title": "01 - 場景 1：typed 訂閱鏈（Actor `subscribe_bars` → `TopicRouter`）",
+ "description": "10 幀 → 10 步；0 幀跳過（無——例：無）。\ngraph 重錨分佈：not-in-graph:2 same:8",
+ "steps": [
+  {
+   "file": "crates/common/src/actor/data_actor.rs",
+   "line": 1697,
+   "title": "subscribe_bars",
+   "description": "graph ✓ 行號一致\n文檔錨 crates/common/src/actor/data_actor.rs:1697\n註：DataActor trait 入口（策略/actor 呼叫）",
+   "pattern": "^[ \\t]*fn\\ subscribe_bars\\([ \\t]*$"
+  },
+  {
+   "file": "crates/model/src/data/bar.rs",
+   "line": 725,
+   "title": "├── BarType::standard",
+   "description": "graph ✓ 行號一致\n文檔錨 crates/model/src/data/bar.rs:725\n註：Composite→Standard 萃取；aggregator 以 standard type 發佈",
+   "pattern": "^[ \\t]*pub\\ fn\\ standard\\(\\&self\\)\\ \\->\\ Self\\ \\{[ \\t]*$"
+  },
+  {
+   "file": "crates/common/src/msgbus/switchboard.rs",
+   "line": 649,
+   "title": "├── get_bars_topic",
+   "description": "文檔錨 crates/common/src/msgbus/switchboard.rs:649\n註：topic 真相源 wrapper：data.bars.{bar_type}",
+   "pattern": "^[ \\t]*get_bars_topic\\(bar_type:\\ BarType\\)\\ \\->\\ MStr<Topic>,[ \\t]*$"
+  },
+  {
+   "file": "crates/common/src/actor/data_actor.rs",
+   "line": 1710,
+   "title": "├── TypedHandler::from",
+   "description": "文檔錨 crates/common/src/actor/data_actor.rs:1710\n註：建立送達閉包：actor.handle_bar(bar)＝最終送達點",
+   "pattern": "^[ \\t]*let\\ handler\\ =\\ TypedHandler::from\\(move\\ \\|bar:\\ \\&Bar\\|\\ \\{[ \\t]*$"
+  },
+  {
+   "file": "crates/common/src/actor/data_actor.rs",
+   "line": 4286,
+   "title": "└── DataActorCore::subscribe_bars",
+   "description": "graph ✓ 行號一致\n文檔錨 crates/common/src/actor/data_actor.rs:4286\n註：雙動作：本地訂閱＋發 SubscribeBars command",
+   "pattern": "^[ \\t]*pub\\ fn\\ subscribe_bars\\([ \\t]*$"
+  },
+  {
+   "file": "crates/common/src/actor/data_actor.rs",
+   "line": 3121,
+   "title": "    ├── add_bar_subscription",
+   "description": "graph ✓ 行號一致\n文檔錨 crates/common/src/actor/data_actor.rs:3121\n註：duplicate 訂閱 warn 擋下；否則掛入 msgbus",
+   "pattern": "^[ \\t]*pub\\(crate\\)\\ fn\\ add_bar_subscription\\(\\&mut\\ self,\\ topic:\\ MStr<Topic>,\\ handler:\\ TypedHandler<Bar>\\)\\ \\{[ \\t]*$"
+  },
+  {
+   "file": "crates/common/src/msgbus/api.rs",
+   "line": 358,
+   "title": "    │   └── subscribe_bars",
+   "description": "graph ✓ 行號一致\n文檔錨 crates/common/src/msgbus/api.rs:358\n註：typed API——路由進 router_bars",
+   "pattern": "^[ \\t]*pub\\ fn\\ subscribe_bars\\(pattern:\\ MStr<Pattern>,\\ handler:\\ TypedHandler<Bar>,\\ priority:\\ Option<u32>\\)\\ \\{[ \\t]*$"
+  },
+  {
+   "file": "crates/common/src/msgbus/typed_router.rs",
+   "line": 177,
+   "title": "    │       └── TopicRouter::subscribe()",
+   "description": "graph ✓ 行號一致\n文檔錨 crates/common/src/msgbus/typed_router.rs:177\n註：去重→排序→清 topic cache",
+   "pattern": "^[ \\t]*pub\\ fn\\ subscribe\\(\\&mut\\ self,\\ pattern:\\ MStr<Pattern>,\\ handler:\\ TypedHandler<T>,\\ priority:\\ u32\\)\\ \\{[ \\t]*$"
+  },
+  {
+   "file": "crates/common/src/msgbus/typed_router.rs",
+   "line": 55,
+   "title": "    │           └── TypedSubscription::new()",
+   "description": "graph ✓ 行號一致\n文檔錨 crates/common/src/msgbus/typed_router.rs:55\n註：identity＝pattern×handler_id（priority 不參與）",
+   "pattern": "^[ \\t]*pub\\ fn\\ new\\(pattern:\\ MStr<Pattern>,\\ handler:\\ TypedHandler<T>,\\ priority:\\ Option<u32>\\)\\ \\->\\ Self\\ \\{[ \\t]*$"
+  },
+  {
+   "file": "crates/common/src/actor/data_actor.rs",
+   "line": 3855,
+   "title": "    └── send_data_cmd",
+   "description": "graph ✓ 行號一致\n文檔錨 crates/common/src/actor/data_actor.rs:3855\n註：點對點 DataCommand → DataEngine（見場景 5）",
+   "pattern": "^[ \\t]*pub\\(crate\\)\\ fn\\ send_data_cmd\\(\\&self,\\ command:\\ DataCommand\\)\\ \\{[ \\t]*$"
+  }
+ ]
+}

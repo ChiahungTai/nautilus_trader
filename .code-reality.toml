@@ -1,0 +1,18 @@
+# code_reality repo profile——module 規則／boundary 掃描根（工具在 ~/Github/ai-rules）
+# module prefixes 同時是 chain_tour PathResolver 的 pkg_roots（幀路徑解析 universe）——
+# 缺 prefix 的路徑其幀（.py/.rs 皆然）resolve 失敗落 external skip
+[[module]]
+prefix = "crates/"
+depth = 1
+
+[[module]]
+prefix = "python/"
+depth = 1
+
+[[module]]
+prefix = "examples/"
+depth = 1
+
+[[scan_root]]
+path = "crates/**/*.rs"
+pyi = "python/nautilus_trader/**/*.pyi"

@@ -1,0 +1,34 @@
+{
+ "title": "03 - 場景 3：機械閘門欽點的測試入口（SIM_FILTERSET 針對性選擇）",
+ "description": "4 幀 → 4 步；0 幀跳過（無——例：無）。\ngraph 重錨分佈：same:4",
+ "steps": [
+  {
+   "file": "crates/live/tests/node.rs",
+   "line": 2474,
+   "title": "test_startup_reconciliation_times_out_waiting_for_mass_status()",
+   "description": "graph ✓ 行號一致\n文檔錨 crates/live/tests/node.rs:2474\n註：filterset 點名的 live 回歸：reconciliation 逾時走虛擬時鐘才能秒級完成（真 timer 會拖 timeout_reconciliation=50ms 的實際等待）",
+   "pattern": "^[ \\t]*async\\ fn\\ test_startup_reconciliation_times_out_waiting_for_mass_status\\(\\)\\ \\{[ \\t]*$"
+  },
+  {
+   "file": "crates/live/tests/node.rs",
+   "line": 661,
+   "title": "├── live_node_with_startup_mass_status_client()",
+   "description": "graph ✓ 行號一致\n文檔錨 crates/live/tests/node.rs:661\n註：受測 node 組裝（StartupMassStatusBehavior::Pending 注入永不回應的 mass status client）",
+   "pattern": "^[ \\t]*fn\\ live_node_with_startup_mass_status_client\\([ \\t]*$"
+  },
+  {
+   "file": "crates/live/src/node/mod.rs",
+   "line": 912,
+   "title": "└── run()",
+   "description": "graph ✓ 行號一致\n文檔錨 crates/live/src/node/mod.rs:912\n註：LiveNode::run 主 loop——dst::time/signal 最大消費端（select! biased；signal 分支取自 dst::signal）",
+   "pattern": "^[ \\t]*pub\\ async\\ fn\\ run\\(\\&mut\\ self\\)\\ \\->\\ anyhow::Result<\\(\\)>\\ \\{[ \\t]*$"
+  },
+  {
+   "file": "crates/core/src/time.rs",
+   "line": 882,
+   "title": "test_wall_clock_advances_with_virtual_time()",
+   "description": "graph ✓ 行號一致\n文檔錨 crates/core/src/time.rs:882\n註：filterset 點名的 core seam 釘樁（test(~virtual_time) contains 匹配唯一命中）",
+   "pattern": "^[ \\t]*async\\ fn\\ test_wall_clock_advances_with_virtual_time\\(\\)\\ \\{[ \\t]*$"
+  }
+ ]
+}

@@ -1,0 +1,104 @@
+{
+ "title": "03 - 場景 3：submit 入口分岔（emulation_trigger 決定兩條路）",
+ "description": "14 幀 → 14 步；0 幀跳過（無——例：無）。\ngraph 重錨分佈：moved:7 not-in-graph:1 same:6",
+ "steps": [
+  {
+   "file": "crates/trading/src/strategy/mod.rs",
+   "line": 143,
+   "title": "Strategy::submit_order",
+   "description": "graph ✓ 行號一致\n文檔錨 crates/trading/src/strategy/mod.rs:143\n註：策略下單：cache add→publish Initialized→組 SubmitOrder command",
+   "pattern": "^[ \\t]*fn\\ submit_order\\([ \\t]*$"
+  },
+  {
+   "file": "crates/trading/src/strategy/mod.rs",
+   "line": 2219,
+   "title": "├── send_emulator_command",
+   "description": "graph ✓ 行號一致\n文檔錨 crates/trading/src/strategy/mod.rs:2219\n註：分岔點在 :209——emulation_trigger ≠ NoTrigger 進 emulator（跳過 RiskEngine）",
+   "pattern": "^[ \\t]*fn\\ send_emulator_command\\(command:\\ TradingCommand\\)\\ \\{[ \\t]*$"
+  },
+  {
+   "file": "crates/execution/src/order_emulator/emulator.rs",
+   "line": 59,
+   "title": "│   └── OrderEmulator::execute",
+   "description": "graph -427 → :59\n文檔錨 crates/execution/src/order_emulator/emulator.rs:486\n註：order_emulator_execute endpoint 的 msgbus handler 進口",
+   "pattern": "^[ \\t]*pub\\ struct\\ OrderEmulator\\ \\{[ \\t]*$"
+  },
+  {
+   "file": "crates/execution/src/order_emulator/emulator.rs",
+   "line": 544,
+   "title": "│       └── OrderEmulator::handle_submit_order",
+   "description": "graph ✓ 行號一致\n文檔錨 crates/execution/src/order_emulator/emulator.rs:544\n註：trigger 合法性→取/建 core→進 core 前先試撮",
+   "pattern": "^[ \\t]*pub\\ fn\\ handle_submit_order\\(\\&mut\\ self,\\ command:\\ \\&SubmitOrder\\)\\ \\{[ \\t]*$"
+  },
+  {
+   "file": "crates/execution/src/order_emulator/emulator.rs",
+   "line": 529,
+   "title": "│           ├── OrderEmulator::create_matching_core",
+   "description": "graph ✓ 行號一致\n文檔錨 crates/execution/src/order_emulator/emulator.rs:529\n註：首見 trigger instrument 建 core（OrderMatchingCore::new :534；支援 synthetic）",
+   "pattern": "^[ \\t]*fn\\ create_matching_core\\([ \\t]*$"
+  },
+  {
+   "file": "crates/execution/src/matching_core.rs",
+   "line": 244,
+   "title": "│           ├── OrderMatchingCore::match_order",
+   "description": "graph -318 → :244\n文檔錨 crates/execution/src/matching_core.rs:562\n註：立即 marketable 檢查（進 core 前先問一次）",
+   "pattern": "^[ \\t]*pub\\ struct\\ OrderMatchingCore\\ \\{[ \\t]*$"
+  },
+  {
+   "file": "crates/execution/src/matching_core.rs",
+   "line": 244,
+   "title": "│           ├── OrderMatchingCore::add_order",
+   "description": "graph -210 → :244\n文檔錨 crates/execution/src/matching_core.rs:454\n註：持有進 core（不 dedup——見 §6）",
+   "pattern": "^[ \\t]*pub\\ struct\\ OrderMatchingCore\\ \\{[ \\t]*$"
+  },
+  {
+   "file": "crates/execution/src/order_emulator/emulator.rs",
+   "line": 706,
+   "title": "│           └── OrderEmulated::new",
+   "description": "文檔錨 crates/execution/src/order_emulator/emulator.rs:706\n註：OrderEmulated 事件；order status==Initialized 才發",
+   "pattern": "^[ \\t]*let\\ event\\ =\\ OrderEmulated::new\\([ \\t]*$"
+  },
+  {
+   "file": "crates/trading/src/strategy/mod.rs",
+   "line": 2233,
+   "title": "└── send_risk_command",
+   "description": "graph ✓ 行號一致\n文檔錨 crates/trading/src/strategy/mod.rs:2233\n註：非模擬路：先過 RiskEngine→ExecutionEngine→venue client（中間層屬 mech-1 鏈）",
+   "pattern": "^[ \\t]*fn\\ send_risk_command\\(command:\\ TradingCommand\\)\\ \\{[ \\t]*$"
+  },
+  {
+   "file": "crates/backtest/src/exchange.rs",
+   "line": 124,
+   "title": "    └── SimulatedExchange::send",
+   "description": "graph -591 → :124\n文檔錨 crates/backtest/src/exchange.rs:715\n註：backtest venue 路徑終點（latency model 開啟時進 inflight queue 延遲處理）",
+   "pattern": "^[ \\t]*pub\\ struct\\ SimulatedExchange\\ \\{[ \\t]*$"
+  },
+  {
+   "file": "crates/backtest/src/exchange.rs",
+   "line": 1653,
+   "title": "        └── SimulatedExchange::process_trading_command",
+   "description": "graph ✓ 行號一致\n文檔錨 crates/backtest/src/exchange.rs:1653\n註：SubmitOrder→依 instrument 分派 matching engine",
+   "pattern": "^[ \\t]*fn\\ process_trading_command\\(\\&mut\\ self,\\ command:\\ TradingCommand\\)\\ \\{[ \\t]*$"
+  },
+  {
+   "file": "crates/execution/src/matching_engine/mod.rs",
+   "line": 86,
+   "title": "            └── OrderMatchingEngine::process_order",
+   "description": "graph -2571 → :86\n文檔錨 crates/execution/src/matching_engine/mod.rs:2657\n註：驗證（market status／contingency／reduce-only）→:2909 型別分派",
+   "pattern": "^[ \\t]*pub\\ struct\\ OrderMatchingEngine\\ \\{[ \\t]*$"
+  },
+  {
+   "file": "crates/execution/src/matching_engine/mod.rs",
+   "line": 86,
+   "title": "                └── OrderMatchingEngine::accept_order",
+   "description": "graph -5342 → :86\n文檔錨 crates/execution/src/matching_engine/mod.rs:5428\n註：發 OrderAccepted（:6035）→組 RestingOrder 進 core",
+   "pattern": "^[ \\t]*pub\\ struct\\ OrderMatchingEngine\\ \\{[ \\t]*$"
+  },
+  {
+   "file": "crates/execution/src/matching_core.rs",
+   "line": 244,
+   "title": "                    └── OrderMatchingCore::add_order",
+   "description": "graph -210 → :244\n文檔錨 crates/execution/src/matching_core.rs:454\n註：兩路徑終點：同一顆 core 的同一個 add_order",
+   "pattern": "^[ \\t]*pub\\ struct\\ OrderMatchingCore\\ \\{[ \\t]*$"
+  }
+ ]
+}

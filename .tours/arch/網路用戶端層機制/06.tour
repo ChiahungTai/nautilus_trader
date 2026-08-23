@@ -1,0 +1,48 @@
+{
+ "title": "06 - 場景 6：RetryManager 積木與 adapter 顯式接線（以 bybit／derive 為例）",
+ "description": "6 幀 → 6 步；0 幀跳過（無——例：無）。\ngraph 重錨分佈：same:6",
+ "steps": [
+  {
+   "file": "crates/network/src/retry.rs",
+   "line": 469,
+   "title": "RetryManager::execute_with_retry_with_cancel()",
+   "description": "graph ✓ 行號一致\n文檔錨 crates/network/src/retry.rs:469\n註：adapter 最常用 wrapper：可取消（斷線即停）",
+   "pattern": "^[ \\t]*pub\\ async\\ fn\\ execute_with_retry_with_cancel<F,\\ Fut,\\ T>\\([ \\t]*$"
+  },
+  {
+   "file": "crates/network/src/retry.rs",
+   "line": 170,
+   "title": "└── execute_with_retry_inner()",
+   "description": "graph ✓ 行號一致\n文檔錨 crates/network/src/retry.rs:170\n註：取消點三處：attempt 前／執行中 select／退避 sleep 中",
+   "pattern": "^[ \\t]*pub\\ async\\ fn\\ execute_with_retry_inner<F,\\ Fut,\\ T>\\([ \\t]*$"
+  },
+  {
+   "file": "crates/network/src/retry.rs",
+   "line": 193,
+   "title": "    └── execute_with_retry_inner_delay()",
+   "description": "graph ✓ 行號一致\n文檔錨 crates/network/src/retry.rs:193\n註：核心 loop：per-attempt timeout→should_retry→max_retries→backoff→max_elapsed 預算",
+   "pattern": "^[ \\t]*async\\ fn\\ execute_with_retry_inner_delay<F,\\ Fut,\\ T>\\([ \\t]*$"
+  },
+  {
+   "file": "crates/network/src/backoff.rs",
+   "line": 97,
+   "title": "        └── next_duration()",
+   "description": "graph ✓ 行號一致\n文檔錨 crates/network/src/backoff.rs:97\n註：與 WS reconnect 同一顆 ExponentialBackoff 積木（jitter 用 rand——dst-ok 註解明示）",
+   "pattern": "^[ \\t]*pub\\ fn\\ next_duration\\(\\&mut\\ self\\)\\ \\->\\ Duration\\ \\{[ \\t]*$"
+  },
+  {
+   "file": "crates/adapters/bybit/src/http/client.rs",
+   "line": 429,
+   "title": "send_request()",
+   "description": "graph ✓ 行號一致\n文檔錨 crates/adapters/bybit/src/http/client.rs:429\n註：HTTP 消費端範式：閉包包 HttpClient 呼叫＋should_retry 只認網路錯/429/5xx（:545）",
+   "pattern": "^[ \\t]*async\\ fn\\ send_request<T:\\ DeserializeOwned\\ \\+\\ BybitResponseCheck,\\ P:\\ Serialize>\\([ \\t]*$"
+  },
+  {
+   "file": "crates/adapters/derive/src/websocket/handler.rs",
+   "line": 289,
+   "title": "dispatch_request()",
+   "description": "graph ✓ 行號一致\n文檔錨 crates/adapters/derive/src/websocket/handler.rs:289\n註：WS 消費端範式：epoch 不符即回錯不送（:315），private/ 另查 auth epoch",
+   "pattern": "^[ \\t]*fn\\ dispatch_request\\([ \\t]*$"
+  }
+ ]
+}

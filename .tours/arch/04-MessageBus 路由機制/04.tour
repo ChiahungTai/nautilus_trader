@@ -1,0 +1,69 @@
+{
+ "title": "04 - 場景 4：Any 軌分離與 Python 邊界（雙軌混用靜默丟的分岔點）",
+ "description": "9 幀 → 9 步；0 幀跳過（無——例：無）。\ngraph 重錨分佈：same:9",
+ "steps": [
+  {
+   "file": "crates/common/src/python/msgbus.rs",
+   "line": 668,
+   "title": "PyMessageBus::py_subscribe()",
+   "description": "graph ✓ 行號一致\n文檔錨 crates/common/src/python/msgbus.rs:668\n註：Python bus.subscribe() → Any 軌（非 typed router）",
+   "pattern": "^[ \\t]*fn\\ py_subscribe\\([ \\t]*$"
+  },
+  {
+   "file": "crates/common/src/python/msgbus.rs",
+   "line": 317,
+   "title": "├── PyCallableHandler::new()",
+   "description": "graph ✓ 行號一致\n文檔錨 crates/common/src/python/msgbus.rs:317\n註：Python callable 包裝；id＝repr(callable)",
+   "pattern": "^[ \\t]*pub\\ fn\\ new\\(py:\\ Python<'_>,\\ callable:\\ Py<PyAny>\\)\\ \\->\\ PyResult<Self>\\ \\{[ \\t]*$"
+  },
+  {
+   "file": "crates/common/src/msgbus/api.rs",
+   "line": 243,
+   "title": "└── subscribe_any",
+   "description": "graph ✓ 行號一致\n文檔錨 crates/common/src/msgbus/api.rs:243\n註：落點＝subscriptions/topics（Any 軌資料結構）",
+   "pattern": "^[ \\t]*pub\\ fn\\ subscribe_any\\([ \\t]*$"
+  },
+  {
+   "file": "crates/common/src/python/msgbus.rs",
+   "line": 694,
+   "title": "PyMessageBus::py_publish()",
+   "description": "graph ✓ 行號一致\n文檔錨 crates/common/src/python/msgbus.rs:694\n註：Python bus.publish() → Any 軌",
+   "pattern": "^[ \\t]*fn\\ py_publish\\([ \\t]*$"
+  },
+  {
+   "file": "crates/common/src/msgbus/mstr.rs",
+   "line": 137,
+   "title": "├── MStr::<Topic>::topic()",
+   "description": "graph ✓ 行號一致\n文檔錨 crates/common/src/msgbus/mstr.rs:137\n註：topic 驗證：萬用字元直接 Err",
+   "pattern": "^[ \\t]*pub\\ fn\\ topic<T:\\ AsRef<str>>\\(value:\\ T\\)\\ \\->\\ anyhow::Result<Self>\\ \\{[ \\t]*$"
+  },
+  {
+   "file": "crates/common/src/python/msgbus.rs",
+   "line": 285,
+   "title": "├── PyMessage",
+   "description": "graph ✓ 行號一致\n文檔錨 crates/common/src/python/msgbus.rs:285\n註：Py<PyAny> 包裝——Any 軌的 Python 載體型別",
+   "pattern": "^[ \\t]*pub\\ struct\\ PyMessage\\(pub\\ Py<PyAny>\\);[ \\t]*$"
+  },
+  {
+   "file": "crates/common/src/msgbus/api.rs",
+   "line": 948,
+   "title": "└── publish_any",
+   "description": "graph ✓ 行號一致\n文檔錨 crates/common/src/msgbus/api.rs:948\n註：只掃 topics map；typed router 不在此路徑",
+   "pattern": "^[ \\t]*pub\\ fn\\ publish_any\\(topic:\\ MStr<Topic>,\\ message:\\ \\&dyn\\ Any\\)\\ \\{[ \\t]*$"
+  },
+  {
+   "file": "crates/common/src/python/msgbus.rs",
+   "line": 329,
+   "title": "    └── PyCallableHandler::handle()",
+   "description": "graph ✓ 行號一致\n文檔錨 crates/common/src/python/msgbus.rs:329\n註：downcast 非 PyMessage→log error＋訊息丟棄",
+   "pattern": "^[ \\t]*fn\\ handle\\(\\&self,\\ message:\\ \\&dyn\\ Any\\)\\ \\{[ \\t]*$"
+  },
+  {
+   "file": "crates/common/src/msgbus/api.rs",
+   "line": 1060,
+   "title": "publish_quote",
+   "description": "graph ✓ 行號一致\n文檔錨 crates/common/src/msgbus/api.rs:1060\n註：typed 軌對照組：走 router_quotes——永不查 topics map",
+   "pattern": "^[ \\t]*pub\\ fn\\ publish_quote\\(topic:\\ MStr<Topic>,\\ quote:\\ \\&QuoteTick\\)\\ \\{[ \\t]*$"
+  }
+ ]
+}

@@ -1,0 +1,111 @@
+{
+ "title": "02 - 場景 2：emulator 觸發路徑（QuoteTick 驅動 → 釋放訂單）",
+ "description": "15 幀 → 15 步；0 幀跳過（無——例：無）。\ngraph 重錨分佈：moved:6 not-in-graph:1 same:8",
+ "steps": [
+  {
+   "file": "crates/execution/src/order_emulator/emulator.rs",
+   "line": 59,
+   "title": "OrderEmulator::on_quote_tick",
+   "description": "graph -962 → :59\n文檔錨 crates/execution/src/order_emulator/emulator.rs:1021\n註：emulator 訂閱的 quote 直寫 core（無 venue book 中介）",
+   "pattern": "^[ \\t]*pub\\ struct\\ OrderEmulator\\ \\{[ \\t]*$"
+  },
+  {
+   "file": "crates/execution/src/matching_core.rs",
+   "line": 244,
+   "title": "├── OrderMatchingCore::set_bid_raw",
+   "description": "graph -152 → :244\n文檔錨 crates/execution/src/matching_core.rs:396\n註：tick 直寫（ask 走 set_ask_raw :401）——與場景 1 的 book 回推來源不同",
+   "pattern": "^[ \\t]*pub\\ struct\\ OrderMatchingCore\\ \\{[ \\t]*$"
+  },
+  {
+   "file": "crates/execution/src/order_emulator/emulator.rs",
+   "line": 1059,
+   "title": "└── OrderEmulator::iterate_orders",
+   "description": "graph ✓ 行號一致\n文檔錨 crates/execution/src/order_emulator/emulator.rs:1059\n註：bids 先 asks 後＋trailing stop 重算",
+   "pattern": "^[ \\t]*fn\\ iterate_orders\\(\\&mut\\ self,\\ instrument_id:\\ \\&InstrumentId\\)\\ \\{[ \\t]*$"
+  },
+  {
+   "file": "crates/execution/src/matching_core.rs",
+   "line": 244,
+   "title": "    ├── OrderMatchingCore::iterate_bids",
+   "description": "graph -295 → :244\n文檔錨 crates/execution/src/matching_core.rs:539\n註：與場景 1 同一顆 core 型別、同一判定——改這裡兩消費者同時變",
+   "pattern": "^[ \\t]*pub\\ struct\\ OrderMatchingCore\\ \\{[ \\t]*$"
+  },
+  {
+   "file": "crates/execution/src/matching_core.rs",
+   "line": 244,
+   "title": "    │   └── OrderMatchingCore::match_order",
+   "description": "graph -318 → :244\n文檔錨 crates/execution/src/matching_core.rs:562\n註：共用判定函式（mech-3 影響域的單點）",
+   "pattern": "^[ \\t]*pub\\ struct\\ OrderMatchingCore\\ \\{[ \\t]*$"
+  },
+  {
+   "file": "crates/execution/src/order_emulator/emulator.rs",
+   "line": 1118,
+   "title": "    ├── OrderEmulator::dispatch_match_action",
+   "description": "graph ✓ 行號一致\n文檔錨 crates/execution/src/order_emulator/emulator.rs:1118\n註：emulator 版消費者：不成交——改釋放",
+   "pattern": "^[ \\t]*fn\\ dispatch_match_action\\(\\&mut\\ self,\\ action:\\ MatchAction\\)\\ \\{[ \\t]*$"
+  },
+  {
+   "file": "crates/execution/src/order_emulator/emulator.rs",
+   "line": 1256,
+   "title": "    │   ├── OrderEmulator::fill_limit_order",
+   "description": "graph ✓ 行號一致\n文檔錨 crates/execution/src/order_emulator/emulator.rs:1256\n註：FillLimit 消費——驗市價→出 core→轉正→釋放（不產生 OrderFilled）",
+   "pattern": "^[ \\t]*pub\\ fn\\ fill_limit_order\\(\\&mut\\ self,\\ client_order_id:\\ ClientOrderId\\)\\ \\{[ \\t]*$"
+  },
+  {
+   "file": "crates/execution/src/order_emulator/emulator.rs",
+   "line": 1200,
+   "title": "    │   │   ├── OrderEmulator::validate_release",
+   "description": "graph ✓ 行號一致\n文檔錨 crates/execution/src/order_emulator/emulator.rs:1200\n註：無市價→return 留 core 等下一 tick 重試",
+   "pattern": "^[ \\t]*fn\\ validate_release\\([ \\t]*$"
+  },
+  {
+   "file": "crates/execution/src/matching_core.rs",
+   "line": 244,
+   "title": "    │   │   ├── OrderMatchingCore::delete_order",
+   "description": "graph -248 → :244\n文檔錨 crates/execution/src/matching_core.rs:492\n註：出簿（NotFound 只 debug log——釋放冪等）",
+   "pattern": "^[ \\t]*pub\\ struct\\ OrderMatchingCore\\ \\{[ \\t]*$"
+  },
+  {
+   "file": "crates/execution/src/order_emulator/emulator.rs",
+   "line": 1378,
+   "title": "    │   │   ├── OrderReleased::new",
+   "description": "文檔錨 crates/execution/src/order_emulator/emulator.rs:1378\n註：釋放事件（released_price 記入）",
+   "pattern": "^[ \\t]*let\\ event\\ =\\ OrderReleased::new\\([ \\t]*$"
+  },
+  {
+   "file": "crates/execution/src/order_emulator/emulator.rs",
+   "line": 1779,
+   "title": "    │   │   └── OrderEmulator::send_exec_command",
+   "description": "graph ✓ 行號一致\n文檔錨 crates/execution/src/order_emulator/emulator.rs:1779\n註：送 exec_engine_queue_execute——繞過 RiskEngine（§6）",
+   "pattern": "^[ \\t]*fn\\ send_exec_command\\(\\&self,\\ command:\\ TradingCommand\\)\\ \\{[ \\t]*$"
+  },
+  {
+   "file": "crates/execution/src/order_emulator/emulator.rs",
+   "line": 1225,
+   "title": "    │   └── OrderEmulator::trigger_stop_order",
+   "description": "graph ✓ 行號一致\n文檔錨 crates/execution/src/order_emulator/emulator.rs:1225\n註：TriggerStop 消費——stop 觸發也走釋放非 venue 觸發",
+   "pattern": "^[ \\t]*pub\\ fn\\ trigger_stop_order\\(\\&mut\\ self,\\ client_order_id:\\ ClientOrderId\\)\\ \\{[ \\t]*$"
+  },
+  {
+   "file": "crates/execution/src/order_emulator/emulator.rs",
+   "line": 1420,
+   "title": "    │       └── OrderEmulator::fill_market_order",
+   "description": "graph ✓ 行號一致\n文檔錨 crates/execution/src/order_emulator/emulator.rs:1420\n註：market 類：轉正 MarketOrder（:1467）後同樣 OrderReleased（:1517）＋釋放",
+   "pattern": "^[ \\t]*pub\\ fn\\ fill_market_order\\(\\&mut\\ self,\\ client_order_id:\\ ClientOrderId\\)\\ \\{[ \\t]*$"
+  },
+  {
+   "file": "crates/execution/src/matching_core.rs",
+   "line": 244,
+   "title": "    ├── OrderMatchingCore::iterate_asks",
+   "description": "graph -307 → :244\n文檔錨 crates/execution/src/matching_core.rs:551\n註：ask 側同構",
+   "pattern": "^[ \\t]*pub\\ struct\\ OrderMatchingCore\\ \\{[ \\t]*$"
+  },
+  {
+   "file": "crates/execution/src/order_emulator/emulator.rs",
+   "line": 1552,
+   "title": "    └── OrderEmulator::update_trailing_stop_order",
+   "description": "graph ✓ 行號一致\n文檔錨 crates/execution/src/order_emulator/emulator.rs:1552\n註：兩側掃完後重算 trailing trigger（讀 core.bid/ask/last）",
+   "pattern": "^[ \\t]*fn\\ update_trailing_stop_order\\(\\&mut\\ self,\\ order:\\ \\&mut\\ OrderAny\\)\\ \\{[ \\t]*$"
+  }
+ ]
+}

@@ -1,0 +1,48 @@
+{
+ "title": "04 - 場景 4：seed 兩層次（madsim runtime env seed vs event_store RunIdentity.seed 持久化）",
+ "description": "6 幀 → 6 步；0 幀跳過（無——例：無）。\ngraph 重錨分佈：same:6",
+ "steps": [
+  {
+   "file": "crates/event_store/src/kernel.rs",
+   "line": 1934,
+   "title": "capture_madsim_memory_lifecycle_summary()",
+   "description": "graph ✓ 行號一致\n文檔錨 crates/event_store/src/kernel.rs:1934\n註：兩層 seed 接軌釘樁：手動注入 identity.seed=Some(seed)→開 run→斷言 manifest.seed 落盤",
+   "pattern": "^[ \\t]*fn\\ capture_madsim_memory_lifecycle_summary\\(seed:\\ u64\\)\\ \\->\\ MadsimMemoryLifecycleCapture\\ \\{[ \\t]*$"
+  },
+  {
+   "file": "crates/event_store/src/kernel.rs",
+   "line": 500,
+   "title": "├── boot_with_options()",
+   "description": "graph ✓ 行號一致\n文檔錨 crates/event_store/src/kernel.rs:500\n註：EventStoreLifecycle boot：先 recover_predecessors 掃 crashed predecessor",
+   "pattern": "^[ \\t]*pub\\ fn\\ boot_with_options\\([ \\t]*$"
+  },
+  {
+   "file": "crates/event_store/src/kernel.rs",
+   "line": 943,
+   "title": "└── open_run_with_options()",
+   "description": "graph ✓ 行號一致\n文檔錨 crates/event_store/src/kernel.rs:943\n註：開 run 主體：backend opener＋encoder registry 解析→建 manifest→開 session（生產入口 EventStoreLifecycle::open() :544 → 此函式）",
+   "pattern": "^[ \\t]*pub\\ fn\\ open_run_with_options\\([ \\t]*$"
+  },
+  {
+   "file": "crates/event_store/src/kernel.rs",
+   "line": 1103,
+   "title": "    └── build_manifest()",
+   "description": "graph ✓ 行號一致\n文檔錨 crates/event_store/src/kernel.rs:1103\n註：RunIdentity.seed→RunManifest.seed 複製點（run 開啟時持久化）",
+   "pattern": "^[ \\t]*fn\\ build_manifest\\([ \\t]*$"
+  },
+  {
+   "file": "crates/system/src/event_store.rs",
+   "line": 153,
+   "title": "        ├── RunIdentity",
+   "description": "graph ✓ 行號一致\n文檔錨 crates/system/src/event_store.rs:153\n註：seed: Option<u64> 欄位定義——「seeded mode」宣告處（讀自 config）",
+   "pattern": "^[ \\t]*pub\\ struct\\ RunIdentity\\ \\{[ \\t]*$"
+  },
+  {
+   "file": "crates/event_store/src/manifest.rs",
+   "line": 43,
+   "title": "        └── RunManifest",
+   "description": "graph ✓ 行號一致\n文檔錨 crates/event_store/src/manifest.rs:43\n註：seed 隨 manifest 落盤——seal 後供 replay／下游對照",
+   "pattern": "^[ \\t]*pub\\ struct\\ RunManifest\\ \\{[ \\t]*$"
+  }
+ ]
+}

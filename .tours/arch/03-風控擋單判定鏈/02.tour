@@ -1,0 +1,97 @@
+{
+ "title": "02 - 場景 2：modify 節流（滑動視窗 drop→拒絕）",
+ "description": "13 幀 → 13 步；0 幀跳過（無——例：無）。\ngraph 重錨分佈：same:13",
+ "steps": [
+  {
+   "file": "crates/trading/src/strategy/mod.rs",
+   "line": 373,
+   "title": "modify_order",
+   "description": "graph ✓ 行號一致\n文檔錨 crates/trading/src/strategy/mod.rs:373\n註：strategy 改單入口（ModifyOrder 命令建構→risk :469）",
+   "pattern": "^[ \\t]*fn\\ modify_order\\([ \\t]*$"
+  },
+  {
+   "file": "crates/trading/src/strategy/mod.rs",
+   "line": 2233,
+   "title": "└── send_risk_command",
+   "description": "graph ✓ 行號一致\n文檔錨 crates/trading/src/strategy/mod.rs:2233\n註：→ RiskEngine.queue_execute",
+   "pattern": "^[ \\t]*fn\\ send_risk_command\\(command:\\ TradingCommand\\)\\ \\{[ \\t]*$"
+  },
+  {
+   "file": "crates/risk/src/engine/mod.rs",
+   "line": 406,
+   "title": "    └── execute",
+   "description": "graph ✓ 行號一致\n文檔錨 crates/risk/src/engine/mod.rs:406\n註：命令入口",
+   "pattern": "^[ \\t]*pub\\ fn\\ execute\\(\\&mut\\ self,\\ command:\\ TradingCommand\\)\\ \\{[ \\t]*$"
+  },
+  {
+   "file": "crates/risk/src/engine/mod.rs",
+   "line": 741,
+   "title": "        └── handle_modify_order",
+   "description": "graph ✓ 行號一致\n文檔錨 crates/risk/src/engine/mod.rs:741\n註：bypass 早退 :742；先驗證後節流",
+   "pattern": "^[ \\t]*fn\\ handle_modify_order\\(\\&mut\\ self,\\ command:\\ ModifyOrder\\)\\ \\{[ \\t]*$"
+  },
+  {
+   "file": "crates/risk/src/engine/mod.rs",
+   "line": 830,
+   "title": "            ├── validate_modify_order",
+   "description": "graph ✓ 行號一致\n文檔錨 crates/risk/src/engine/mod.rs:830\n註：存在 :836／closed :844／PendingCancel :853／TradingState :904",
+   "pattern": "^[ \\t]*fn\\ validate_modify_order\\(\\&self,\\ command:\\ \\&ModifyOrder\\)\\ \\->\\ bool\\ \\{[ \\t]*$"
+  },
+  {
+   "file": "crates/risk/src/engine/mod.rs",
+   "line": 1973,
+   "title": "            │   ├── check_price",
+   "description": "graph ✓ 行號一致\n文檔錨 crates/risk/src/engine/mod.rs:1973\n註：與 submit 共用同一檢查",
+   "pattern": "^[ \\t]*fn\\ check_price\\([ \\t]*$"
+  },
+  {
+   "file": "crates/risk/src/engine/mod.rs",
+   "line": 1999,
+   "title": "            │   ├── check_quantity",
+   "description": "graph ✓ 行號一致\n文檔錨 crates/risk/src/engine/mod.rs:1999",
+   "pattern": "^[ \\t]*fn\\ check_quantity\\([ \\t]*$"
+  },
+  {
+   "file": "crates/risk/src/engine/mod.rs",
+   "line": 2120,
+   "title": "            │   └── reject_modify_order",
+   "description": "graph ✓ 行號一致\n文檔錨 crates/risk/src/engine/mod.rs:2120\n註：OrderModifyRejected→ExecEngine.process :2136",
+   "pattern": "^[ \\t]*fn\\ reject_modify_order\\(\\&self,\\ order:\\ \\&OrderAny,\\ reason:\\ \\&str\\)\\ \\{[ \\t]*$"
+  },
+  {
+   "file": "crates/common/src/throttler.rs",
+   "line": 501,
+   "title": "            └── send",
+   "description": "graph ✓ 行號一致\n文檔錨 crates/common/src/throttler.rs:501\n註：ORDER_MODIFY_THROTTLER（裝配 :298 create_modify_order_throttler）",
+   "pattern": "^[ \\t]*pub\\ fn\\ send\\(\\&mut\\ self,\\ msg:\\ T\\)[ \\t]*$"
+  },
+  {
+   "file": "crates/common/src/throttler.rs",
+   "line": 247,
+   "title": "                ├── delta_next",
+   "description": "graph ✓ 行號一致\n文檔錨 crates/common/src/throttler.rs:247\n註：滑動視窗核心：第 limit 筆距今的剩餘窗口",
+   "pattern": "^[ \\t]*pub\\ fn\\ delta_next\\(\\&self\\)\\ \\->\\ u64\\ \\{[ \\t]*$"
+  },
+  {
+   "file": "crates/common/src/throttler.rs",
+   "line": 413,
+   "title": "                ├── send_msg",
+   "description": "graph ✓ 行號一致\n文檔錨 crates/common/src/throttler.rs:413\n註：窗內 accept：success_handler（:303）→ExecEngine.queue_execute",
+   "pattern": "^[ \\t]*pub\\(crate\\)\\ fn\\ send_msg\\(\\&mut\\ self,\\ msg:\\ T\\)\\ \\{[ \\t]*$"
+  },
+  {
+   "file": "crates/common/src/throttler.rs",
+   "line": 472,
+   "title": "                └── limit_msg",
+   "description": "graph ✓ 行號一致\n文檔錨 crates/common/src/throttler.rs:472\n註：超窗 drop（:487）→failure_handler",
+   "pattern": "^[ \\t]*pub\\(crate\\)\\ fn\\ limit_msg\\(\\&mut\\ self,\\ msg:\\ T\\)\\ \\{[ \\t]*$"
+  },
+  {
+   "file": "crates/risk/src/engine/mod.rs",
+   "line": 383,
+   "title": "                    └── create_modify_rejected",
+   "description": "graph ✓ 行號一致\n文檔錨 crates/risk/src/engine/mod.rs:383\n註：reason 硬編碼 \"Exceeded MAX_ORDER_MODIFY_RATE\"（:314）",
+   "pattern": "^[ \\t]*fn\\ create_modify_rejected\\([ \\t]*$"
+  }
+ ]
+}
