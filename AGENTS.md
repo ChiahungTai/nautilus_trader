@@ -99,3 +99,7 @@ contributor can push one coherent update.
 - Do not add an AI tool or model as an author, co-author, or contributor.
 - Do not add `Co-authored-by:` trailers for AI tools or models.
 - Do not add branded footers such as `Generated with ...` to commit messages or pull request text.
+
+## Fork-local rules
+
+- ai-rules 的 skills/rules/code_reality 檔案不由本 repo session 直接修改——教訓或 bug 以反饋形式（path:line 證據＋proposed patch）交 ai-rules session 固化。
