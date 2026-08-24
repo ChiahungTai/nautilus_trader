@@ -11,8 +11,8 @@
 | callstack-plan.md 機制軌 | root Cargo.toml workspace 依賴（hub 統計＝被依賴 crate 數） | 慢（crate 依賴重構） | workspace members 或內部依賴重構時 |
 | callstack-plan.md 主題軌 | docs/concepts 章節、各 crate 職責（crates/AGENTS.md 導航表） | 慢 | concepts 新章節或新子系統時 |
 | callstack/（未生成；生成後） | 逐幀實讀源碼（生成時落實 path:line，實讀非估算） | 快（rebase 漂移） | 符號名重錨（LSP workspaceSymbol），不逐行修行號 |
-| graph_audit 結果 | `ai-analysis/scripts/graph_audit.py`（rust-analyzer symbols ↔ graph.db 對帳；重跑即重算） | 每次 graph build/rebase | 每次鉤子觸發時重跑，缺差清單不落檔（即時報告制） |
-| SCIP refs | `ai-analysis/scripts/scip_refs.py`（rust-analyzer `scip` 索引查詢端——type-aware、impl 消歧；CRG 缺差符號的 refs 真相源） | 中（rebase 漂移；索引重生約 8 分鐘） | rebase 大跳後重生索引；「假 0 callers」判定：graph_audit 缺差 → `scip_refs.py --audit` 對照 |
+| graph_audit 結果 | ai-rules `code_reality.graph_audit`（`uv run --project ~/Github/ai-rules python -m code_reality.graph_audit --repo <repo> [--json]`；rust-analyzer symbols ↔ graph.db 對帳；重跑即重算） | 每次 graph build/rebase | 每次鉤子觸發時重跑，缺差清單不落檔（即時報告制） |
+| SCIP refs | ai-rules `code_reality.scip_refs`（`uv run --project ~/Github/ai-rules python -m code_reality.scip_refs <query> --index <scip>`／`--audit --repo <repo> --index <scip>`；rust-analyzer `scip` 索引查詢端——type-aware、impl 消歧；CRG 缺差符號的 refs 真相源） | 中（rebase 漂移；索引重生約 8 分鐘） | rebase 大跳後重生索引；「假 0 callers」判定：graph_audit 缺差 → `--audit` 對照 |
 
 ## 更新紀律
 
@@ -27,7 +27,7 @@
 | 流程事件 | 本目錄動作 |
 |---|---|
 | EP 涉及新入口（新 adapter、CLI 子命令、Makefile target、example 入口） | plan 入口軌補行（或 probe 索引行） |
-| rebase on upstream nightly 大跳（>50 commits） | 對齊覆核：抽查 plan 錨點 symbol 仍在（rg 每軌首鏈）；跑 `graph_audit.py`；SCIP 索引重生（`mkdir -p ~/.mosaic/code-reality/scip && cd ~/.mosaic/code-reality/scip && rust-analyzer scip <repo>`——輸出寫 cwd 非 stdout）；graph rebuild 後亦跑 graph_audit |
+| rebase on upstream nightly 大跳（>50 commits） | 對齊覆核：抽查 plan 錨點 symbol 仍在（rg 每軌首鏈）；跑 ai-rules `code_reality.graph_audit --repo <repo>`；SCIP 索引重生（`mkdir -p ~/.mosaic/code-reality/scip && cd ~/.mosaic/code-reality/scip && rust-analyzer scip <repo>`——輸出寫 cwd 非 stdout）；graph rebuild 後亦跑 graph_audit |
 | .tours/ corpus 重錨／重建決策 | 走 tour-bootstrap 的 curated 保護流程（manifest generator=manual 不可盲目覆蓋）；blueprint 不直接動 .tours/ |
 | callstack 生成完成 | plan 狀態推進 📋→🤖→✅；README 地圖按三軌更新 |
 
