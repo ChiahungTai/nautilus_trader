@@ -44,5 +44,6 @@
    "description": "graph ✓ 行號一致\n文檔錨 crates/live/src/python/node.rs:1034\n註：py.detach（放掉 GIL）＋get_runtime().block_on(LiveNode::run)",
    "pattern": "^[ \\t]*fn\\ run_live_node_detached\\(py:\\ Python<'_>,\\ node:\\ \\&mut\\ LiveNode\\)\\ \\->\\ PyResult<\\(\\)>\\ \\{[ \\t]*$"
   }
- ]
+ ],
+ "isPrimary": true
 }

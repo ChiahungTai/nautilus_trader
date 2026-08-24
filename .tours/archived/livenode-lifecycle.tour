@@ -1,5 +1,4 @@
 {
- "isPrimary": true,
  "title": "01 - LiveNode 生命週期：從 Python 合約到 Rust 事件迴圈",
  "description": "NT v2 cold-start 導覽（code-reality 工具鏈 NARRATE 步驟產物）。v2 把 v1 的 TradingNode 改名 LiveNode，Python 側只剩 pyo3_stub_gen 自動生成的 .pyi 合約，實作全在 crates/live。這條 tour 走一遍「你在 Python 呼叫的每個方法，真身在哪個 Rust 檔案哪一行」。跨語言理解的最短縱切。\n\n入口提示：本 tour 為 primary tour（首次開 workspace 會主動詢問）；也可用命令面板 `CodeTour: Start Tour` 直接開始。",
  "steps": [

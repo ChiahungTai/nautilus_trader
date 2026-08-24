@@ -1,12 +1,12 @@
 version = 1
 audience = "newcomer"
 
-[tour."arch/主幹導讀/actor-model.tour"]
+[tour."archived/actor-model.tour"]
 generator = "manual"
 sources = []
 anchored_commit = "61590e4867c0278abd08a1046525f32f5b6f5ec0"
 
-[tour."arch/主幹導讀/adapter-integration.tour"]
+[tour."archived/adapter-integration.tour"]
 generator = "manual"
 sources = []
 anchored_commit = "61590e4867c0278abd08a1046525f32f5b6f5ec0"
@@ -391,142 +391,142 @@ generator = "chain_tour"
 sources = ["ai-analysis/blueprint/callstack/network-clients.md"]
 anchored_commit = "f96b9d44e39d2e39e39adff253c3377863adb039"
 
-[tour."arch/主幹導讀/backtest-engine.tour"]
+[tour."archived/backtest-engine.tour"]
 generator = "manual"
 sources = []
 anchored_commit = "61590e4867c0278abd08a1046525f32f5b6f5ec0"
 
-[tour."arch/進階與周邊/bar-aggregation.tour"]
+[tour."archived/bar-aggregation.tour"]
 generator = "manual"
 sources = []
 anchored_commit = "61590e4867c0278abd08a1046525f32f5b6f5ec0"
 
-[tour."arch/主幹導讀/cache-persistence.tour"]
+[tour."archived/cache-persistence.tour"]
 generator = "manual"
 sources = []
 anchored_commit = "61590e4867c0278abd08a1046525f32f5b6f5ec0"
 
-[tour."arch/補全覆蓋/clock-time.tour"]
+[tour."archived/clock-time.tour"]
 generator = "manual"
 sources = []
 anchored_commit = "61590e4867c0278abd08a1046525f32f5b6f5ec0"
 
-[tour."arch/進階與周邊/configuration.tour"]
+[tour."archived/configuration.tour"]
 generator = "manual"
 sources = []
 anchored_commit = "61590e4867c0278abd08a1046525f32f5b6f5ec0"
 
-[tour."arch/補全覆蓋/custom-data.tour"]
+[tour."archived/custom-data.tour"]
 generator = "manual"
 sources = []
 anchored_commit = "61590e4867c0278abd08a1046525f32f5b6f5ec0"
 
-[tour."arch/主幹導讀/data-flow.tour"]
+[tour."archived/data-flow.tour"]
 generator = "manual"
 sources = []
 anchored_commit = "61590e4867c0278abd08a1046525f32f5b6f5ec0"
 
-[tour."arch/進階與周邊/dst.tour"]
+[tour."archived/dst.tour"]
 generator = "manual"
 sources = []
 anchored_commit = "61590e4867c0278abd08a1046525f32f5b6f5ec0"
 
-[tour."arch/主幹導讀/event-store-replay.tour"]
+[tour."archived/event-store-replay.tour"]
 generator = "manual"
 sources = []
 anchored_commit = "61590e4867c0278abd08a1046525f32f5b6f5ec0"
 
-[tour."arch/補全覆蓋/events-causal-chain.tour"]
+[tour."archived/events-causal-chain.tour"]
 generator = "manual"
 sources = []
 anchored_commit = "61590e4867c0278abd08a1046525f32f5b6f5ec0"
 
-[tour."arch/進階與周邊/instruments-synthetics.tour"]
+[tour."archived/instruments-synthetics.tour"]
 generator = "manual"
 sources = []
 anchored_commit = "61590e4867c0278abd08a1046525f32f5b6f5ec0"
 
-[tour."arch/主幹導讀/livenode-lifecycle.tour"]
+[tour."archived/livenode-lifecycle.tour"]
 generator = "manual"
 sources = []
 anchored_commit = "61590e4867c0278abd08a1046525f32f5b6f5ec0"
 
-[tour."arch/補全覆蓋/logging.tour"]
+[tour."archived/logging.tour"]
 generator = "manual"
 sources = []
 anchored_commit = "61590e4867c0278abd08a1046525f32f5b6f5ec0"
 
-[tour."arch/主幹導讀/msgbus-routing.tour"]
+[tour."archived/msgbus-routing.tour"]
 generator = "manual"
 sources = []
 anchored_commit = "61590e4867c0278abd08a1046525f32f5b6f5ec0"
 
-[tour."arch/進階與周邊/networking.tour"]
+[tour."archived/networking.tour"]
 generator = "manual"
 sources = []
 anchored_commit = "61590e4867c0278abd08a1046525f32f5b6f5ec0"
 
-[tour."arch/補全覆蓋/options-greeks.tour"]
+[tour."archived/options-greeks.tour"]
 generator = "manual"
 sources = []
 anchored_commit = "61590e4867c0278abd08a1046525f32f5b6f5ec0"
 
-[tour."arch/進階與周邊/order-book.tour"]
+[tour."archived/order-book.tour"]
 generator = "manual"
 sources = []
 anchored_commit = "61590e4867c0278abd08a1046525f32f5b6f5ec0"
 
-[tour."arch/進階與周邊/order-emulator.tour"]
+[tour."archived/order-emulator.tour"]
 generator = "manual"
 sources = []
 anchored_commit = "61590e4867c0278abd08a1046525f32f5b6f5ec0"
 
-[tour."arch/主幹導讀/order-flow.tour"]
+[tour."archived/order-flow.tour"]
 generator = "manual"
 sources = []
 anchored_commit = "61590e4867c0278abd08a1046525f32f5b6f5ec0"
 
-[tour."arch/主幹導讀/portfolio-accounting.tour"]
+[tour."archived/portfolio-accounting.tour"]
 generator = "manual"
 sources = []
 anchored_commit = "61590e4867c0278abd08a1046525f32f5b6f5ec0"
 
-[tour."arch/補全覆蓋/pure-rust-path.tour"]
+[tour."archived/pure-rust-path.tour"]
 generator = "manual"
 sources = []
 anchored_commit = "61590e4867c0278abd08a1046525f32f5b6f5ec0"
 
-[tour."arch/主幹導讀/pyo3-build-chain.tour"]
+[tour."archived/pyo3-build-chain.tour"]
 generator = "manual"
 sources = []
 anchored_commit = "61590e4867c0278abd08a1046525f32f5b6f5ec0"
 
-[tour."arch/進階與周邊/reconciliation.tour"]
+[tour."archived/reconciliation.tour"]
 generator = "manual"
 sources = []
 anchored_commit = "61590e4867c0278abd08a1046525f32f5b6f5ec0"
 
-[tour."arch/進階與周邊/reports-tearsheet.tour"]
+[tour."archived/reports-tearsheet.tour"]
 generator = "manual"
 sources = []
 anchored_commit = "61590e4867c0278abd08a1046525f32f5b6f5ec0"
 
-[tour."arch/進階與周邊/risk-engine.tour"]
+[tour."archived/risk-engine.tour"]
 generator = "manual"
 sources = []
 anchored_commit = "61590e4867c0278abd08a1046525f32f5b6f5ec0"
 
-[tour."arch/進階與周邊/serialization.tour"]
+[tour."archived/serialization.tour"]
 generator = "manual"
 sources = []
 anchored_commit = "61590e4867c0278abd08a1046525f32f5b6f5ec0"
 
-[tour."arch/主幹導讀/strategy-lifecycle.tour"]
+[tour."archived/strategy-lifecycle.tour"]
 generator = "manual"
 sources = []
 anchored_commit = "61590e4867c0278abd08a1046525f32f5b6f5ec0"
 
-[tour."arch/進階與周邊/value-types.tour"]
+[tour."archived/value-types.tour"]
 generator = "manual"
 sources = []
 anchored_commit = "61590e4867c0278abd08a1046525f32f5b6f5ec0"

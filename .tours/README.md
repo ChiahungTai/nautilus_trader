@@ -8,18 +8,14 @@
 - 排序與 Next Tour 由 **title 的數字前綴**決定（`NN - ` 兩位 zero-pad，與檔名無關）；第 01 條以 `"isPrimary": true` 標記 primary tour（首次開 workspace 會主動詢問）。步驟描述內的交叉引用為**可點擊 tour link**（雙方括號形式，點擊直達目標 tour）。
 - 每條的最終步附 cross-tour links；不照順序跳讀也可以，各條自足。
 
-## Corpus 結構（單一樹、兩種來源）
+## Corpus 結構（2026-08-24 整合後）
 
-全部 tour 都在 `.tours/arch/` 下的 **17 個族目錄**（單一樹，2026-08-24 整合特例），兩種來源並存：
+`.tours/` 兩個目錄＋本 README＋manifest：
 
-- **主題導讀 3 族**（原 30 條 curated corpus——docs/concepts 章節鏡像、跨鏈策展導讀；下方「閱讀順序與索引」所述）：`主幹導讀`（1-12）／`進階與周邊`（13-24）／`補全覆蓋`（25-30）——kebab 檔名、`generator = "manual"`（重產前逐列提示保留）
-- **chain 排查 14 族**（由 `ai-analysis/blueprint/callstack/` 14 篇 callstack 文檔經 chain_tour 生成）：`{NN}.tour` 純序號、`generator = "chain_tour"`（sources 連結各 md，重產冪等）
+- **`arch/`（14 族）**：chain 排查導讀——由 `ai-analysis/blueprint/callstack/` 14 篇 callstack 文檔經 chain_tour 生成，`{NN}.tour` 純序號、`generator = "chain_tour"`（sources 連結各 md，重產冪等）。推薦動線 `01-`～`04-` 補零前綴（panel 群組 alphabetical 排序，前綴讓群序＝動線序：01-nautilus CLI 營運入口 → 02-wheel 建置與 stub 生成鏈 → 03-風控擋單判定鏈 → 04-MessageBus 路由機制）；其餘 10 族按任務查（LiveNode 啟動／Backtest 執行／撮合核心／實數算術／Cache 落地／網路用戶端／序列化三軌／時鐘計時器／DST 測試入口／Adapter 聯試）。文檔源含環境警語與 🟡🟢 findings；總索引見 blueprint README 的問題→入口表。
+- **`archived/`（30 條）**：舊主題導讀 corpus——docs/concepts 章節鏡像、跨鏈策展（下方「閱讀順序與索引」所述），`generator = "manual"` curated 資產（重產前逐列提示保留）。第 01 條（livenode-lifecycle）仍為 primary 前門。
 
-**怎麼選**：理解概念／流程 → 主題導讀族（第 01 條為 primary 前門）；排查「這入口失敗去哪查／為什麼擋單／改這模組誰受影響」→ chain 族（文檔源含環境警語與 🟡🟢 findings；總索引見 blueprint README 的問題→入口表）。
-
-**推薦動線前綴**：chain 族中 `01-`～`04-` 補零前綴＝P0 排查動線（panel 群組 alphabetical 排序，前綴讓群序＝動線序：01-nautilus CLI 營運入口 → 02-wheel 建置與 stub 生成鏈 → 03-風控擋單判定鏈 → 04-MessageBus 路由機制）；其餘 10 族按任務查（LiveNode 啟動／Backtest 執行／撮合核心／實數算術／Cache 落地／網路用戶端／序列化三軌／時鐘計時器／DST 測試入口／Adapter 聯試）。主題導讀族無前綴（onboarding 動線由 primary 前門與下方推薦路線承擔）。
-
-**錨定**：兩種來源同機制——`line`＋`pattern` 雙錨，行號漂移由 pattern 校正；chain 族行號為生成時 working tree 快照（manifest `anchored_commit` 記錄）。
+**錨定**：兩邊同機制——`line`＋`pattern` 雙錨，行號漂移由 pattern 校正；chain 族行號為生成時 working tree 快照（manifest `anchored_commit` 記錄）。
 
 ## 閱讀順序與索引
 
