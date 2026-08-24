@@ -4,10 +4,18 @@
 
 | 軌道 | 內容 | 狀態 |
 |---|---|---|
-| 1. docs-zh 翻譯 | `docs/concepts/` 全量 105 頁 + Rust authoring 五檔 + **developer_guide 全量 18 檔**（2026-08-19 擴充）→ 繁中 | 🔧 進行中——**developer_guide 全量完成（40/128 頁）**，進入滾動模式（[EP](execution-plans/ep-docs-zh-translation.md)） |
-| 2. use-cases 導讀 | 量化公司日常 → call graph + class 清單 | ⬜ 未開工 |
-| 3. rust-study 練習場 | `rust-study/` 獨立 workspace：indicator → strategy → catalog → adapter | ⬜ 未開工 |
-| 4. crates 導覽 | `crates/<crate>/docs/` illustrate 式內部導覽 | ⬜ 未開工 |
+| 1. docs-zh 翻譯 | `docs/concepts/` 全量 105 頁 + Rust authoring 五檔 + developer_guide 全量 18 檔 → 繁中 | ✅ **128/128 完成收案（2026-08-24；三機械 gate 硬化）**——rebase 後跑下方 drift 使用說明 |
+| 2. use-cases 導讀 | 量化公司日常 → call graph + class 清單 | ⬜ 未開工（下一波候選①） |
+| 3. rust-study 練習場 | `rust-study/` 獨立 workspace：indicator → strategy → catalog → adapter | ⬜ 未開工（下一波候選②） |
+| 4. crates 導覽 | `crates/<crate>/docs/` illustrate 式內部導覽 | ⬜ 未開工（下一波候選③） |
+| 5. callstack corpus | `blueprint/` 三軌枚舉＋`callstack/` 14 鏈（`.tours/arch/` 14 族＋`archived/` 30 條 curated；106 tours 0 fails） | ✅ 完成收案（2026-08-24） |
+
+## 下一波（待 user 排序；各需開新規劃 session）
+
+- [ ] **候選① use-cases 導讀（軌道 2）——建議優先**：從 mosaic 實際消費場景反推要讀什麼（終極目標＝mosaic v2 全 Rust；優先序由 mosaic 消費點導出）
+- [ ] **候選② rust-study 練習場（軌道 3）**：Rust 語言本身（indicator → strategy → catalog → adapter）
+- [ ] **候選③ crates 導覽（軌道 4）**：逐 crate illustrate 式內部導覽
+- [ ] 背景（隨 mosaic 進度觸發）：N4——mosaic 遷移 wave 推進時對應讀 NT 14 鏈（catalog→序列化/cache；indicator→value-types/bar-aggregation；SJ adapter→network/adapter-tester）
 
 ## 連結與錨點慣例（全 corpus 共用）
 
@@ -208,8 +216,4 @@
 - `[DRIFT] <頁>`：原文在譯文對齊後被 upstream 改過 → 排程重譯/補譯該頁的變動節，完成後更新檔頭 hash
 - `[MANUAL] <頁>`：對齊 hash 因 rebase 後 gc 變 unreachable → 該頁人工比對原文（導讀+節標題掃一遍），完成後以當下 HEAD 更新檔頭 hash
 - upstream **新增** concepts 頁不會出現在 drift（無對應譯文）→ 每次 rebase 後另跑 `fd -e md . docs/concepts/ | wc -l` 與本表行數對帳
-
-## 後續滾動順序（S5 後適用）
-
-strategies → live → adapters → networking → configuration → data/ 群 → orders/ 群 → events/ 群 → instruments/ 群 → 其餘根頁（dst → visualization → greeks → options → synthetics → continuous_futures → custom_data → event_sourcing → reconciliation → logging → portfolio → positions → accounting → reports → value_types → order_book → index）→ 擴充候選五檔
 
