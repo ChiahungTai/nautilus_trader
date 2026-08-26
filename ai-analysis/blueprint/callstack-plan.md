@@ -64,7 +64,7 @@ hub 統計（被依賴 crate 數；機械統計，rebase 後可重算驗證）�
 
 - **agent 群並行**：token ~150M、牆鐘 ~2h；每篇自帶錨定機械驗證（chain_tour 暫存自測）、可並行
 - **單 session 逐鏈**：一天額度；原版實證形態（16 篇／一 session）
-- **前置依賴（ai-rules 反饋未固化前）**：chain_tour 幀錨正則只認 `.py`（code_reality/chain_tour.py:41 REF_RE）——Rust 幀全數落無錨跳過類。**本 repo 生成前需 ai-rules 先支援 `.rs` 錨**，否則鏈生成後場景落空
+- **前置依賴（ai-rules 反饋未固化前）**：chain_tour 幀錨正則只認 `.py`（Rust 載體 chain_tour REF_RE——crates/code-reality/src/chain_tour.rs）——Rust 幀全數落無錨跳過類。**本 repo 生成前需 ai-rules 先支援 `.rs` 錨**，否則鏈生成後場景落空
 - **生成前置檢查（mosaic M2 實證坑吸收）**：
   1. 確認 ai-rules HEAD 已含 F1（動手前 `git -C ~/Github/ai-rules log --oneline -3`——mosaic D-f 教訓：對方 session 可能搶先落地）
   2. graph.db update（本 repo graph build 於 8/21 已 stale；mosaic 教訓：舊 graph 使重錨統計 same 偏低、搬家幀誤判）
