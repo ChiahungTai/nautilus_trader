@@ -5,17 +5,18 @@
 ## 使用方式
 
 - VS Code 安裝 **CodeTour** 擴充套件後，`.tours/` 自動被偵測；命令面板 `CodeTour: Start Tour` 開始，或從 Explorer 的 CodeTour treeview 點選。
-- 排序與 Next Tour 由 **title 的數字前綴**決定（`NN - ` 兩位 zero-pad，與檔名無關）；第 01 條以 `"isPrimary": true` 標記 primary tour（首次開 workspace 會主動詢問）。步驟描述內的交叉引用為**可點擊 tour link**（雙方括號形式，點擊直達目標 tour）。
+- 排序與 Next Tour 由 **title 的數字前綴**決定（`NN - ` 兩位 zero-pad，與檔名無關）；primary tour 以 `"isPrimary": true` 標記（首次開 workspace 會主動詢問；現持旗標者＝`arch/LiveNode 啟動與狀態機/01.tour`）。步驟描述內的交叉引用為**可點擊 tour link**（方括號形式 `[目標 title#步號]`，點擊直達目標 tour）。
 - 每條的最終步附 cross-tour links；不照順序跳讀也可以，各條自足。
 
 ## Corpus 結構（2026-08-24 整合後）
 
-`.tours/` 兩個目錄＋本 README＋manifest：
+`.tours/` 三個目錄＋本 README＋manifest：
 
 - **`arch/`（14 族）**：chain 排查導讀——由 `ai-analysis/blueprint/callstack/` 14 篇 callstack 文檔經 chain_tour 生成，`{NN}.tour` 純序號、`generator = "chain_tour"`（sources 連結各 md，重產冪等）。推薦動線 `01-`～`04-` 補零前綴（panel 群組 alphabetical 排序，前綴讓群序＝動線序：01-nautilus CLI 營運入口 → 02-wheel 建置與 stub 生成鏈 → 03-風控擋單判定鏈 → 04-MessageBus 路由機制）；其餘 10 族按任務查（LiveNode 啟動／Backtest 執行／撮合核心／實數算術／Cache 落地／網路用戶端／序列化三軌／時鐘計時器／DST 測試入口／Adapter 聯試）。文檔源含環境警語與 🟡🟢 findings；總索引見 blueprint README 的問題→入口表。
-- **`archived/`（30 條）**：舊主題導讀 corpus——docs/concepts 章節鏡像、跨鏈策展（下方「閱讀順序與索引」所述），`generator = "manual"` curated 資產（重產前逐列提示保留）。第 01 條（livenode-lifecycle）仍為 primary 前門。
+- **`learn/`（學習層，主題軸子層 `learn/rust/`）**：遷移對照走讀——服務精通 C++/Python 的開發者融合 Rust（mosaic v2 porting 學習線）。對照軸是**語義層心智模型遷移**（C++ std::move／RAII／copy ctor／dangling；Python 名字綁定／引用計數），與 archived 縫點的 **NT API 邊界對照**（.pyi↔crates）不同層。`generator = "manual"`；rust book 章節溯源寫在各條 description 首行（manifest `sources` 僅收 repo 內路徑——validator 驗存在性），`docs/concepts/rust.md` 為 repo 內錨；不設 isPrimary（全 corpus 前門維持單一）。首族 `01-所有權借用-vs-RAII`（4 條：所有權與 move／借用與可變參考／lifetime 與克隆／共享所有權）。
+- **`archived/`（30 條）**：舊主題導讀 corpus——docs/concepts 章節鏡像、跨鏈策展（下方「閱讀順序與索引」所述），`generator = "manual"` curated 資產（重產前逐列提示保留）。primary 前門已移轉至 `arch/LiveNode 啟動與狀態機/01.tour`（archived 01 不再持旗標）。
 
-**錨定**：兩邊同機制——`line`＋`pattern` 雙錨，行號漂移由 pattern 校正；chain 族行號為生成時 working tree 快照（manifest `anchored_commit` 記錄）。
+**錨定**：三邊同機制——`line`＋`pattern` 雙錨，行號漂移由 pattern 校正；chain 族與 learn 族行號為生成時 working tree 快照（manifest `anchored_commit` 記錄）。
 
 ## 閱讀順序與索引
 
@@ -23,7 +24,7 @@
 
 | # | Tour | 檔案 | 縱切 |
 |---|------|------|------|
-| 1 | LiveNode 生命週期 | `livenode-lifecycle.tour` | Python 合約 → Rust 事件迴圈（primary；系列破題） |
+| 1 | LiveNode 生命週期 | `livenode-lifecycle.tour` | Python 合約 → Rust 事件迴圈（系列破題） |
 | 2 | Backtest 回測鏈 | `backtest-engine.tour` | 同一顆 NautilusKernel 的歷史資料驅動，與 live 對照 |
 | 3 | 資料流 | `data-flow.tour` | 一個 Bar 的旅程：subscribe_bars → DataEngine → on_bar |
 | 4 | 訂單流 | `order-flow.tour` | 一張訂單的旅程：submit → risk → execution → fill 回報 |

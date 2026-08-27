@@ -9,7 +9,7 @@
 | 你的問題 | 入口 |
 |---|---|
 | v2 整體架構與 crate 分層 | [crates/AGENTS.md](../../crates/AGENTS.md)（分層真相源，本目錄不重複） |
-| 我想走讀程式碼（冷啟動） | [.tours/archived/](../../.tours/archived/)（主題式導讀 30 條，第 01 條 primary）＋[.tours/arch/](../../.tours/arch/)（chain 排查 14 族） |
+| 我想走讀程式碼（冷啟動） | [.tours/archived/](../../.tours/archived/)（主題式導讀 30 條）＋[.tours/arch/](../../.tours/arch/)（chain 排查 14 族，LiveNode 族 01 為 primary 前門）＋[.tours/learn/rust/](../../.tours/learn/rust/)（C++/Python→Rust 遷移對照學習，learn 層） |
 | 這入口失敗去哪查（build／run／test） | [callstack-plan.md](callstack-plan.md) 入口軌（ops） |
 | 為什麼擋單／改這模組誰受影響 | [callstack-plan.md](callstack-plan.md) 機制軌（mech） |
 | 這流程端到端怎麼走 | [callstack-plan.md](callstack-plan.md) 主題軌（edu） |

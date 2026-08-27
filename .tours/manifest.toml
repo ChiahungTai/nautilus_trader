@@ -530,3 +530,24 @@ anchored_commit = "61590e4867c0278abd08a1046525f32f5b6f5ec0"
 generator = "manual"
 sources = []
 anchored_commit = "61590e4867c0278abd08a1046525f32f5b6f5ec0"
+
+
+[tour."learn/rust/01-所有權借用-vs-RAII/01.tour"]
+generator = "manual"
+sources = ["docs/concepts/rust.md"]
+anchored_commit = "fd4880319debf961af5f15defa9db90a47c3a00d"
+
+[tour."learn/rust/01-所有權借用-vs-RAII/02.tour"]
+generator = "manual"
+sources = ["docs/concepts/rust.md"]
+anchored_commit = "fd4880319debf961af5f15defa9db90a47c3a00d"
+
+[tour."learn/rust/01-所有權借用-vs-RAII/03.tour"]
+generator = "manual"
+sources = ["docs/concepts/rust.md"]
+anchored_commit = "fd4880319debf961af5f15defa9db90a47c3a00d"
+
+[tour."learn/rust/01-所有權借用-vs-RAII/04.tour"]
+generator = "manual"
+sources = ["docs/concepts/rust.md"]
+anchored_commit = "fd4880319debf961af5f15defa9db90a47c3a00d"

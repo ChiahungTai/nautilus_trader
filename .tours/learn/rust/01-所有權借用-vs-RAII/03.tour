@@ -1,0 +1,62 @@
+{
+  "title": "03 - lifetime 與克隆：參考的死線",
+  "description": "受眾：C++/Python 背景。本條對照 C++ dangling reference 與 Python 的無壽命概念，走讀 NT 源碼中 lifetime 標註的存在理由、Clone/Copy 何時顯式、以及 `'static` 約束的真實語意。\n上游溯源：The Rust Book ch10.3 Validating References with Lifetimes（https://doc.rust-lang.org/book/ch10-03-lifetime-syntax.html）＋ ch4.1 What is Ownership? 的 Copy/Clone 段（https://doc.rust-lang.org/book/ch04-01-what-is-ownership.html）；NT docs/concepts/rust.md。",
+  "steps": [
+    {
+      "file": "crates/trading/src/strategy/api.rs",
+      "line": 40,
+      "title": "OrderApi<'a>",
+      "description": "最小自足的 lifetime 範例：`pub struct OrderApi<'a> { order_factory: &'a RefCell<OrderFactory> }`——`'a` 宣告「這個 API 物件活著的期間，被借的 order_factory 必須還活著」。C++: member reference 一旦原物件先死就是 dangling（ASAN/valgrind 事後抓）。Python: 物件互相引用無壽命限制（GC 環收集），你永遠不會遇到這個問題——代價是 GC 暫停與 `__del__` 不可靠。↔ Rust: 這條死線在編譯期量好，Strategy 借用工廠建單的整條鏈不會懸空。",
+      "pattern": "^pub\\ struct\\ OrderApi<'a>\\ \\{$"
+    },
+    {
+      "file": "crates/common/src/clock.rs",
+      "line": 264,
+      "title": "ClockApi<'a>",
+      "description": "同一個 struct 展示 lifetime 的兩種用法：`ClockApi<'a>` 的 `backing: ClockApiBacking<'a>`（`:268`）是**參考欄位**的 `'a`；下面 `ClockApiHandlers` 的 `Box<dyn Fn() -> UnixNanos + 'a>` 是 **trait object 邊界**的 `+ 'a`——閉包捕獲的參考也受死線管。C++: 兩處都是潛在 dangling；Rust 一律編譯期擋下。這是 NT 對 Python 端暴露統一 clock API 的接縫層。",
+      "pattern": "^pub\\ struct\\ ClockApi<'a>\\ \\{$"
+    },
+    {
+      "file": "crates/common/src/clock.rs",
+      "line": 274,
+      "title": "Box<dyn Fn() + 'a>",
+      "description": "`timestamp_ns: Box<dyn Fn() -> UnixNanos + 'a>`——`Box` 把閉包搬進 heap 換取型別抹除（`dyn`），`+ 'a` 約束它捕獲的參考壽命。C++: `std::function` 幾乎同形（+unique_ptr 語意），dangling 捕獲是經典炸彈。`Box` 的所有權語意（獨佔 heap 配置）詳見 [共享所有權：Rc 與 Arc#5]。",
+      "pattern": "^[ \\t]*timestamp_ns:\\ Box<dyn\\ Fn\\(\\)\\ ->\\ UnixNanos\\ \\+\\ 'a>,$"
+    },
+    {
+      "file": "crates/network/src/mode.rs",
+      "line": 331,
+      "title": "enter_request 與 elision",
+      "description": "`enter_request(&self) -> Option<ControllerRequest<'_>>`——回傳的 guard 借用 self，`'_` 是省略寫法，編譯器把它推成 `&self` 的生命週期（「回傳值依賴輸入參考」的規則）。C++: 回傳「捕捉了成員的參考」是常見懸空來源，編譯器不吭聲。這個 guard 的 drop 歸還邏輯在 [所有權與 move：值的一生#8] 看過——借出的權限隨 guard 存亡。",
+      "pattern": "^[ \\t]*pub\\(crate\\)\\ fn\\ enter_request\\(&self\\)\\ ->\\ Option<ControllerRequest<'_>>\\ \\{$"
+    },
+    {
+      "file": "crates/model/src/data/mod.rs",
+      "line": 186,
+      "title": "impl Clone for Data",
+      "description": "C++: copy constructor 一套邏輯吃遍所有成員。↔ Rust: 分成兩個 trait——`Copy`（位元複製，賦值即複製、move 後原值仍可用）與 `Clone`（可能深複製，必須顯式 `.clone()`）。這個 match 同框展示兩者：`Self::Quote(*x)`（QuoteTick 是 Copy，`*` 解參考即複製）vs `Self::Deltas(x.clone())`（含 heap 向量，深複製）。讀 NT 程式碼時看到 `*x` 就是 Copy、看到 `.clone()` 就要問一句「這複製多貴」。",
+      "pattern": "^impl\\ Clone\\ for\\ Data\\ \\{$"
+    },
+    {
+      "file": "crates/core/src/nanos.rs",
+      "line": 74,
+      "title": "UnixNanos（Copy newtype）",
+      "description": "`#derive(Clone, Copy, …) pub struct UnixNanos(u64)`——全 NT 出現率最高的 Copy 型別：8 byte 無 heap，賦值即複製、傳參不失效。Python: `int` 的值語意接近這種行為（不可變、複製如影隨形），但自訂 class 賦值永遠是引用。Rust 把「複製即位元 memcpy」寫死在語言裡——Copy 是零方法的 marker trait，你連一行複製邏輯都沒得寫（C++ copy ctor 可以亂寫，`clone = *this` 也沒人擋）；宣告用 derive 或手寫空的 `impl Copy for X {}` 皆可，實務上全 NT 一律 derive（手寫 `impl Copy for` 全 repo 0 次）。",
+      "pattern": "^#\\[derive\\(Clone,\\ Copy,\\ Debug,\\ Default,\\ PartialEq,\\ Eq,\\ PartialOrd,\\ Ord,\\ Hash,\\ Serialize\\)\\]$"
+    },
+    {
+      "file": "crates/common/src/timer.rs",
+      "line": 210,
+      "title": "impl Clone for TimeEventCallback",
+      "description": "手工 impl Clone 的經典理由：三個 variant 各一行——`Python(Arc<…>)`/`Rust(Arc<dyn Fn…>)`/`RustLocal(Rc<dyn Fn…>)`（`timer.rs:201-206`，兩個 Arc 一個 Rc），clone 都是控制代碼**計數 +1**，不是深複製——C++: copy ctor 語意完全由作者自訂（你寫 `clone = *this` 也沒人擋），Rust 逼你把「clone 到底複製了什麼」顯式寫在這。Python: 每個物件天生就是這種 clone=多一個引用的行為。計數共享的所有權故事見 [共享所有權：Rc 與 Arc#3]。",
+      "pattern": "^impl\\ Clone\\ for\\ TimeEventCallback\\ \\{$"
+    },
+    {
+      "file": "crates/common/src/timer.rs",
+      "line": 197,
+      "title": "T: 'static 的真實語意",
+      "description": "doc 明言「Closures that are `Fn + Send + Sync + 'static` automatically convert to `Rust`」——C++ 高頻混淆點：`T: 'static` **不是** static storage duration（不是 C++ static 變數），是「T 不含非 'static 的引用」——即「這個值可以活到程式結束」的承諾，owned 資料自動滿足。Python: 沒有對應限制（物件想活多久由引用鏈決定）。第一條 `register_component<T>` 的 `where T: Component + 'static`（`component.rs:486`）就是這個：元件要存進全域 registry，就不能偷偷借著短命的外部參考。",
+      "pattern": "///\\ \\-\\ Closures\\ that\\ are\\ `Fn\\ \\+\\ Send\\ \\+\\ Sync\\ \\+\\ 'static`\\ automatically\\ convert\\ to\\ `Rust`\\.$"
+    }
+  ]
+}
