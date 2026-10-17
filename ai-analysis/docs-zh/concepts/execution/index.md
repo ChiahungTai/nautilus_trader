@@ -1,11 +1,12 @@
 # 執行（Execution）
 
-> 原文：[docs/concepts/execution.md](../../../docs/concepts/execution/index.md) · 最後對齊 `77ca77bd8d`
-> 譯名依據：[glossary](../../glossary.md) · [目錄](../../README.md)
+> 原文：[docs/concepts/execution/index.md](../../../../docs/concepts/execution/index.md) · 最後對齊 `77ca77bd8d`
+> W0 結構遷移（2026-10-17）：自 concepts/execution.md 拆分，內容未對齊 rc7——見 [w0-mapping.md](../../../reports/docs-zh-reconciliation/w0-mapping.md)
+> 譯名依據：[glossary](../../../glossary.md) · [目錄](../../../README.md)
 
 ## 導讀
 
-本頁深掘 NautilusTrader 的執行體系：從 `Strategy` 的提交方法出發，命令如何在 `OrderEmulator`、`ExecutionAlgorithm`、`RiskEngine`、`ExecutionEngine` 與 `ExecutionClient` 之間路由分流；命令結果依證據分類（確定本地失敗／確定結果／未知 live 結果）與 `OrderDenied` 原因碼總表；OMS（NETTING／HEDGING）對部位（position）ID 的影響；風控引擎（risk engine）的驗證清單與交易狀態；TWAP 與自訂執行演算法（execution algorithm）的主委託（primary order）／衍生委託（spawned order）模型；own order book、超額成交（overfill）與重複成交（fill）偵測、成交（fill）修正（fill correction）（`OrderFillVoided`），以及四種對帳（reconciliation）回報變體與外部委託（external order）建立。實作核心在 `nautilus-execution` crate（委託（order）執行、emulation 與對帳（reconciliation）的基礎組件），風控在 `nautilus-risk`，兩者均屬 crates 分層的交易層（架構定位見 architecture 頁）。互補頁：reconciliation（live 狀態恢復深掘）、orders/（委託（order）型別）、positions、events/ 與 strategies。
+本頁深掘 NautilusTrader 的執行體系：從 `Strategy` 的提交方法出發，命令如何在 `OrderEmulator`、`ExecutionAlgorithm`、`RiskEngine`、`ExecutionEngine` 與 `ExecutionClient` 之間路由分流；命令結果依證據分類（確定本地失敗／確定結果／未知 live 結果）與 `OrderDenied` 原因碼總表；OMS（NETTING／HEDGING）對部位（position）ID 的影響；風控引擎（risk engine）的驗證清單與交易狀態；own order book、超額成交（overfill）與重複成交（fill）偵測、成交（fill）修正（fill correction）（`OrderFillVoided`）。實作核心在 `nautilus-execution` crate（委託（order）執行、emulation 與對帳（reconciliation）的基礎組件），風控在 `nautilus-risk`，兩者均屬 crates 分層的交易層（架構定位見 architecture 頁）。互補頁：[執行演算法（execution algorithm）](../../../../docs/concepts/execution/algorithms.md)（TWAP 與自訂演算法）、[執行對帳（reconciliation）](../../../../docs/concepts/execution/reconciliation.md)（live 狀態恢復、四種回報變體與外部委託（external order）建立）、orders/（委託（order）型別）、positions、events/ 與 strategies。
 
 ## 正文
 
@@ -19,6 +20,8 @@ NautilusTrader 協調跨多個 strategy 與 venue（交易場所）的委託（o
 - `RiskEngine`
 - `ExecutionEngine`
 - `ExecutionClient`
+
+<!-- TODO(W2a): 正文導覽表（依問題選指南的 routing table） -->
 
 ## 執行流程
 
@@ -79,6 +82,99 @@ flowchart LR
 
 執行路徑在抵達執行引擎（execution engine）與客戶端之前，會依 emulation 與演算法路由分支。
 
+## 委託（order）管理系統（order management system，OMS）
+
+委託（order）管理系統（order management system，OMS）類型決定委託（order）如何映射到金融商品（instrument）的部位（position）。strategy 與 venue（無論模擬或 live）各自使用由 `OmsType` enum 定義的 OMS 類型。
+
+`OmsType` enum 有三個變體：
+
+- `UNSPECIFIED`：strategy 使用 venue 的 OMS 類型。
+- `NETTING`：部位（position）合併為每個金融商品（instrument）與 strategy 一個部位（position）。
+- `HEDGING`：每個金融商品（instrument）與 strategy 可維持多個未平倉部位（position）。
+
+當 strategy 與 venue 的 OMS 類型不一致時，`ExecutionEngine` 會在 `OrderFilled` 事件上指定或覆寫 `position_id`。
+
+> A virtual position exists in NautilusTrader but not as a separate venue position.
+
+虛擬部位（position）存在於 NautilusTrader，但不是獨立的 venue 部位（position）。
+
+| strategy OMS | venue OMS  | 結果                                                |
+| ------------ | ---------- | --------------------------------------------------- |
+| `NETTING`    | `NETTING`  | 每個金融商品（instrument）與 strategy 一個部位（position）。 |
+| `HEDGING`    | `HEDGING`  | 每個金融商品（instrument）與 strategy 多個部位（position）。 |
+| `NETTING`    | `HEDGING`  | 跨 venue 部位（position）的一個虛擬部位（position）。       |
+| `HEDGING`    | `NETTING`  | 對 venue 單一淨額部位（position）的多個虛擬部位（position）。 |
+
+### OMS 配置
+
+當 strategy 省略 `oms_type` 或使用 `UNSPECIFIED` 時，`ExecutionEngine` 遵循 venue 的 OMS 類型，不覆寫 venue 的 `position_id`。請以所要建模 venue 實際使用的 OMS 類型配置回測 venue。
+
+venue 部位（position）模式可能需要 adapter 專屬配置，例如 [Binance Futures 鎖倉模式（hedge mode）](../../../../docs/integrations/binance.md#futures-hedge-mode)。
+
+### 自訂部位（position）ID 與 NETTING
+
+自訂部位（position）ID 僅在 `HEDGING` OMS 下有效。`NETTING` 對每個金融商品（instrument）與 strategy 有一個部位（position），ID 為確定性的 `{instrument_id}-{strategy_id}` 形式。
+
+`ExecutionEngine` 在提交時強制此規則。若有效 OMS 解析為 `NETTING`，而 `submit_order`（或 `submit_order_list`）以不符合 `{instrument_id}-{strategy_id}` 的 `position_id` 呼叫，該委託（order）會被拒絕（denied），並附帶說明不符的 `OrderDenied` 事件。
+
+此規則仍允許常見的平倉慣用法：`Strategy.close_position(position)` 轉發 `position.id`，在 `NETTING` 下正是該確定性 ID，因此會被接受。若要以任意 ID 標記或分割部位（position），請將 strategy 配置為 `oms_type=HEDGING`。
+
+對 `submit_order_list`，引擎還會在有提供 `position_id` 時，拒絕（denied）任何混合金融商品（instrument）的清單（無論 OMS 為何）。部位（position）屬於單一金融商品（instrument），因此該組合會以明確的 `OrderDenied` 原因被拒絕（denied）。更完整的混合金融商品（instrument）注意事項見[委託（order）清單（order list）](../../../../docs/concepts/orders/advanced.md#order-lists)。
+
+### 跨 NETTING 週期的部位（position）重放
+
+在 `NETTING` 下，引擎跨平倉與重開（reopen）週期重用單一部位（position）ID，因此部位（position）的重放日誌可能累積套用過的每一筆成交（fill）。`ExecutionEngineConfig.carry_replay_events_on_reopen` 選項控制該日誌是否在重開（reopen）後保留：
+
+| `carry_replay_events_on_reopen` | 行為                                                |
+| ------------------------------- | --------------------------------------------------- |
+| `False`（預設）                 | 僅保留當前週期狀態，限制每筆成交（fill）的成本。    |
+| `True`                          | 保留較早的成交（fill）可被更正，但部位（position）狀態可能增長。 |
+
+即時交易（live trading）將此選項固定為 `True`：`LiveExecEngineConfig` 永遠攜帶重放日誌，因此引用較早週期的 venue [`OrderFillVoided`](../../../../docs/concepts/events/order_fill_voided.md) 仍可解析。模擬 venue 永不發出作廢（void），因此回測採用有界的預設值。對能更正先前週期成交（fill）的自訂或外部執行客戶端，請明確啟用；沒有攜帶的日誌，引擎找不到相符的部位（position）片段，會拒絕該修正。
+
+已實現損益（PnL）快照跟隨修正。觸及較早週期的作廢（void）會跨越週期邊界重建部位（position），移動其封存快照所描述的邊界，因此引擎會將這些快照結算進更正後歷史自身的已關閉週期，且已實現損益（PnL）對每個週期只計一次。僅限於當前週期的作廢（void）不影響封存。見[部位（position）快照](../../../../docs/concepts/positions.md#position-snapshotting)。
+
+## 風控引擎（risk engine）
+
+`RiskEngine` 是每個 Nautilus 系統（包括回測、sandbox 與 live 環境）的元件。它位於提交與修改路徑上，也接收來自 `OrderEmulator` 的委託（order）事件（如 `OrderReleased`）。取消與查詢命令直接路由到其他執行元件，不經過 `RiskEngine`。
+
+除非在 `RiskEngineConfig` 中繞過，引擎會驗證：
+
+- 金融商品（instrument）的價格與觸發價精度。
+- 正值價格，除非金融商品（instrument）允許負價格（選擇權、期貨價差、選擇權價差與現貨
+  商品）。
+- 數量精度與基準數量的最小／最大邊界。
+- GTD 委託（order）尚未到期。
+- `reduce_only` 委託（order）不會增加所引用的部位（position）。
+- 引擎層級的 `max_notional_per_order` 限制與金融商品（instrument）的 `max_notional` 限制。
+- 非保證金帳戶的現金帳戶餘額影響。
+- 提交與修改速率限制。
+- 交易狀態限制（`ACTIVE`、`HALTED`、`REDUCING`）。
+
+若提交時的風控檢查失敗，系統會產生帶標準化[原因碼](../../../../docs/concepts/execution/index.md#order-denied-reasons)的 `OrderDenied` 事件。若修改時的風控檢查失敗，則產生 `OrderModifyRejected` 事件。
+
+<!-- TODO(W2a): Account selection（風控帳戶選擇順序） -->
+
+<!-- TODO(W2a): Whole-position conditional exits（全部位條件出場的 Placeholder 數量豁免） -->
+
+### 交易狀態
+
+`TradingState` enum 有三個變體：
+
+- `ACTIVE`：提交與修改命令正常運作。
+- `HALTED`：新的提交與修改命令被拒絕（denied）。取消仍可通過。
+- `REDUCING`：允許取消，且僅接受不增加曝險（exposure）的提交或修改命令。
+
+配置細節見 [`RiskEngineConfig` API 參考](https://nautilustrader.io/docs/python-api-latest/config.html#nautilus_trader.risk.RiskEngineConfig)。
+
+## 執行演算法（execution algorithm）
+
+`ExecutionAlgorithm` 接收由 `exec_algorithm_id` 選定的主委託（primary order），並可將其拆分為較小的衍生委託（spawned order）。NautilusTrader 支援自訂演算法，並內建原生 Rust 的 TWAP 實作。
+
+TWAP 配置、自訂演算法、衍生委託（spawned order）行為與快取查詢，見[執行演算法（execution algorithm）](../../../../docs/concepts/execution/algorithms.md)。
+
+<!-- TODO(W2a): Cancel-all routing（cancel_all_orders 的 strategy_only 與廣泛取消路由） -->
+
 ## 命令結果
 
 執行命令依可取得的證據決定結果：
@@ -119,7 +215,9 @@ live 引擎起初讓未知結果保持在途（inflight），同時以串流更�
 - `PENDING_UPDATE`：修改等待確認。
 - `PENDING_CANCEL`：取消等待確認。
 
-live 對帳（reconciliation）如何監控並解決這些狀態，見[runtime 檢查](../../../docs/concepts/execution/reconciliation.md#runtime-checks)。
+live 對帳（reconciliation）如何監控並解決這些狀態，見[runtime 檢查](../../../../docs/concepts/execution/reconciliation.md#runtime-checks)。
+
+<!-- TODO(W2a): 命令結果——EN 已將證據分類細節移往 execution/policies.md#command-outcomes，本節待按新骨架重對齊 -->
 
 ## 委託（order）拒絕（denied）原因
 
@@ -198,184 +296,9 @@ live 對帳（reconciliation）如何監控並解決這些狀態，見[runtime �
 
 <!-- END GENERATED: order-denied-reasons -->
 
-## 委託（order）管理系統（order management system，OMS）
-
-委託（order）管理系統（order management system，OMS）類型決定委託（order）如何映射到金融商品（instrument）的部位（position）。strategy 與 venue（無論模擬或 live）各自使用由 `OmsType` enum 定義的 OMS 類型。
-
-`OmsType` enum 有三個變體：
-
-- `UNSPECIFIED`：strategy 使用 venue 的 OMS 類型。
-- `NETTING`：部位（position）合併為每個金融商品（instrument）與 strategy 一個部位（position）。
-- `HEDGING`：每個金融商品（instrument）與 strategy 可維持多個未平倉部位（position）。
-
-當 strategy 與 venue 的 OMS 類型不一致時，`ExecutionEngine` 會在 `OrderFilled` 事件上指定或覆寫 `position_id`。
-
-> A virtual position exists in NautilusTrader but not as a separate venue position.
-
-虛擬部位（position）存在於 NautilusTrader，但不是獨立的 venue 部位（position）。
-
-| strategy OMS | venue OMS  | 結果                                                |
-| ------------ | ---------- | --------------------------------------------------- |
-| `NETTING`    | `NETTING`  | 每個金融商品（instrument）與 strategy 一個部位（position）。 |
-| `HEDGING`    | `HEDGING`  | 每個金融商品（instrument）與 strategy 多個部位（position）。 |
-| `NETTING`    | `HEDGING`  | 跨 venue 部位（position）的一個虛擬部位（position）。       |
-| `HEDGING`    | `NETTING`  | 對 venue 單一淨額部位（position）的多個虛擬部位（position）。 |
-
-### OMS 配置
-
-當 strategy 省略 `oms_type` 或使用 `UNSPECIFIED` 時，`ExecutionEngine` 遵循 venue 的 OMS 類型，不覆寫 venue 的 `position_id`。請以所要建模 venue 實際使用的 OMS 類型配置回測 venue。
-
-venue 部位（position）模式可能需要 adapter 專屬配置，例如 [Binance Futures 鎖倉模式（hedge mode）](../../../docs/integrations/binance.md#futures-hedge-mode)。
-
-### 自訂部位（position）ID 與 NETTING
-
-自訂部位（position）ID 僅在 `HEDGING` OMS 下有效。`NETTING` 對每個金融商品（instrument）與 strategy 有一個部位（position），ID 為確定性的 `{instrument_id}-{strategy_id}` 形式。
-
-`ExecutionEngine` 在提交時強制此規則。若有效 OMS 解析為 `NETTING`，而 `submit_order`（或 `submit_order_list`）以不符合 `{instrument_id}-{strategy_id}` 的 `position_id` 呼叫，該委託（order）會被拒絕（denied），並附帶說明不符的 `OrderDenied` 事件。
-
-此規則仍允許常見的平倉慣用法：`Strategy.close_position(position)` 轉發 `position.id`，在 `NETTING` 下正是該確定性 ID，因此會被接受。若要以任意 ID 標記或分割部位（position），請將 strategy 配置為 `oms_type=HEDGING`。
-
-對 `submit_order_list`，引擎還會在有提供 `position_id` 時，拒絕（denied）任何混合金融商品（instrument）的清單（無論 OMS 為何）。部位（position）屬於單一金融商品（instrument），因此該組合會以明確的 `OrderDenied` 原因被拒絕（denied）。更完整的混合金融商品（instrument）注意事項見[委託（order）清單（order list）](../../../docs/concepts/orders/advanced.md#order-lists)。
-
-### 跨 NETTING 週期的部位（position）重放
-
-在 `NETTING` 下，引擎跨平倉與重開（reopen）週期重用單一部位（position）ID，因此部位（position）的重放日誌可能累積套用過的每一筆成交（fill）。`ExecutionEngineConfig.carry_replay_events_on_reopen` 選項控制該日誌是否在重開（reopen）後保留：
-
-| `carry_replay_events_on_reopen` | 行為                                                |
-| ------------------------------- | --------------------------------------------------- |
-| `False`（預設）                 | 僅保留當前週期狀態，限制每筆成交（fill）的成本。    |
-| `True`                          | 保留較早的成交（fill）可被更正，但部位（position）狀態可能增長。 |
-
-即時交易（live trading）將此選項固定為 `True`：`LiveExecEngineConfig` 永遠攜帶重放日誌，因此引用較早週期的 venue [`OrderFillVoided`](../../../docs/concepts/events/order_fill_voided.md) 仍可解析。模擬 venue 永不發出作廢（void），因此回測採用有界的預設值。對能更正先前週期成交（fill）的自訂或外部執行客戶端，請明確啟用；沒有攜帶的日誌，引擎找不到相符的部位（position）片段，會拒絕該修正。
-
-已實現損益（PnL）快照跟隨修正。觸及較早週期的作廢（void）會跨越週期邊界重建部位（position），移動其封存快照所描述的邊界，因此引擎會將這些快照結算進更正後歷史自身的已關閉週期，且已實現損益（PnL）對每個週期只計一次。僅限於當前週期的作廢（void）不影響封存。見[部位（position）快照](../../../docs/concepts/positions.md#position-snapshotting)。
-
-## 風控引擎（risk engine）
-
-`RiskEngine` 是每個 Nautilus 系統（包括回測、sandbox 與 live 環境）的元件。它位於提交與修改路徑上，也接收來自 `OrderEmulator` 的委託（order）事件（如 `OrderReleased`）。取消與查詢命令直接路由到其他執行元件，不經過 `RiskEngine`。
-
-除非在 `RiskEngineConfig` 中繞過，引擎會驗證：
-
-- 金融商品（instrument）的價格與觸發價精度。
-- 正值價格，除非金融商品（instrument）允許負價格（選擇權、期貨價差、選擇權價差與現貨
-  商品）。
-- 數量精度與基準數量的最小／最大邊界。
-- GTD 委託（order）尚未到期。
-- `reduce_only` 委託（order）不會增加所引用的部位（position）。
-- 引擎層級的 `max_notional_per_order` 限制與金融商品（instrument）的 `max_notional` 限制。
-- 非保證金帳戶的現金帳戶餘額影響。
-- 提交與修改速率限制。
-- 交易狀態限制（`ACTIVE`、`HALTED`、`REDUCING`）。
-
-若提交時的風控檢查失敗，系統會產生帶標準化[原因碼](../../../docs/concepts/execution/index.md#order-denied-reasons)的 `OrderDenied` 事件。若修改時的風控檢查失敗，則產生 `OrderModifyRejected` 事件。
-
-### 交易狀態
-
-`TradingState` enum 有三個變體：
-
-- `ACTIVE`：提交與修改命令正常運作。
-- `HALTED`：新的提交與修改命令被拒絕（denied）。取消仍可通過。
-- `REDUCING`：允許取消，且僅接受不增加曝險（exposure）的提交或修改命令。
-
-配置細節見 [`RiskEngineConfig` API 參考](https://nautilustrader.io/docs/python-api-latest/config.html#nautilus_trader.risk.RiskEngineConfig)。
-
-## 執行演算法（execution algorithm）
-
-`ExecutionAlgorithm` 接收由 `exec_algorithm_id` 選定的主委託（primary order），並可將其拆分為較小的衍生委託（spawned order）。NautilusTrader 支援自訂演算法，並內建原生 Rust 的 TWAP 實作。
-
-### TWAP（時間加權平均價格，Time-Weighted Average Price）
-
-TWAP 將主委託（primary order）分散到固定間隔，以降低一次提交全部數量的市場衝擊。要在已初始化的 `BacktestEngine` 註冊原生演算法：
-
-```python
-from nautilus_trader.model import ExecAlgorithmId
-from nautilus_trader.config import ExecutionAlgorithmConfig
-
-engine.add_native_exec_algorithm(
-    "TwapAlgorithm",
-    ExecutionAlgorithmConfig(exec_algorithm_id=ExecAlgorithmId("TWAP")),
-)
-```
-
-路由到 TWAP 的委託（order）需要這些字串值的 `exec_algorithm_params`：
-
-| 鍵             | 含義                                     |
-| -------------- | ---------------------------------------- |
-| `horizon_secs`  | 與間隔共同決定切片的總期間。             |
-| `interval_secs` | 切片之間的時間。                         |
-
-兩個值都必須解析為正數，且 `horizon_secs` 至少須為 `interval_secs`。演算法立即提交第一個切片，其餘切片依配置間隔提交。當委託（order）類型、金融商品（instrument）或排程不受支援或無效時，TWAP 會在提交前拒絕（denied）主委託（primary order）。
-
-### 撰寫執行演算法（execution algorithm）
-
-要定義 Python 執行演算法（execution algorithm），繼承 `ExecutionAlgorithm` 並實作 `on_order(...)`：
-
-```python
-from nautilus_trader.model import ExecAlgorithmId
-from nautilus_trader.trading import ExecutionAlgorithm
-from nautilus_trader.config import ExecutionAlgorithmConfig
-
-
-class MyExecutionAlgorithm(ExecutionAlgorithm):
-    def __init__(self) -> None:
-        super().__init__(
-            ExecutionAlgorithmConfig(exec_algorithm_id=ExecAlgorithmId("MY-ALGO")),
-        )
-
-    def on_order(self, order) -> None: ...
-```
-
-Python 執行演算法（execution algorithm）提供快取與 Portfolio 存取、計時器用的時鐘、訊號，以及產生委託（order）的方法。
-
-註冊後，訊息匯流排（message bus）會將委託（order）路由到 `ExecAlgorithmId` 與其 `exec_algorithm_id` 相符的演算法。可選的 `exec_algorithm_params` 欄位是 `Mapping[str, str]`。覆寫 `on_order_list(...)` 可將清單作為單位處理；其預設實作會將每筆委託（order）傳給 `on_order(...)`。
-
-:::warning
-在執行委託（order）前，先驗證必要的 `exec_algorithm_params` 鍵並解析其字串值。當委託（order）無法執行時，以標準化[原因碼](../../../docs/concepts/execution/index.md#order-denied-reasons)呼叫 `deny_order(...)`，例如
-`VALIDATION_FAILED: horizon_secs not found in exec_algorithm_params`。
-:::
-
-執行演算法（execution algorithm）收到的委託（order）是主委託（primary order）。使用這些方法建立衍生委託（spawned order）：
-
-- `spawn_market(...)`：建立 `MARKET` 委託（order）。
-- `spawn_market_to_limit(...)`：建立 `MARKET_TO_LIMIT` 委託（order）。
-- `spawn_limit(...)`：建立 `LIMIT` 委託（order）。
-
-每個方法以主委託（primary order）作為第一個引數。預設會從主委託（primary order）數量扣除衍生委託（spawned order）的 `quantity`。傳入 `reduce_primary=False` 可保持主委託（primary order）數量不變。
-
-:::warning
-當 `reduce_primary=True` 時，衍生數量不得超過主委託（primary order）的 `leaves_qty`（剩餘未成交（fill）數量）。
-:::
-
-若衍生委託（spawned order）在接受之前被拒絕（denied）或駁回（rejected），被扣除的數量會自動還原到主委託（primary order）。一旦被 venue 接受，該扣減即視為已承諾。
-
-執行演算法（execution algorithm）可持續產生衍生委託（spawned order）、提交剩餘的主委託（primary order），或兩者並行。內建 TWAP 演算法會在最後一個間隔提交剩餘的主委託（primary order）。
-
-### 衍生委託（spawned order）
-
-每筆衍生委託（spawned order）將 `exec_spawn_id` 設為主委託（primary order）的 `client_order_id`。自身的 `client_order_id` 遵循此模式：
-
-```text
-{exec_spawn_id}-E{spawn_sequence}
-```
-
-例如，從 `O-20230404-001-000` 衍生的第一筆委託（order）ID 為 `O-20230404-001-000-E1`。
-
-:::note
-主委託（primary order）與衍生委託（spawned order）的用語，是為了區分執行切片與父子連動委託（contingency order）關係。
-:::
-
-### 執行演算法（execution algorithm）委託（order）的管理
-
-`Cache` 提供兩個主要查詢：
-
-- `orders_for_exec_algorithm(...)`：回傳某演算法的委託（order），可選 venue、金融商品（instrument）
-  （instrument）、strategy、帳戶與方向篩選。
-- `orders_for_exec_spawn(...)`：回傳主委託（primary order）`ClientOrderId` 對應的主委託（primary order）
-  （primary order）與其衍生委託（spawned order）。
-
 ## Own order books
 
-啟用 `manage_own_order_books` 時，`ExecutionEngine` 會為每個金融商品（instrument）維護其運作中委託（working orders）的 market-by-order（MBO／L3）視圖。strategy 可將這些委託（order）從公共 book 中扣除，以估計淨可用流動性。生命週期、查詢、篩選與稽核見 [own order book](../../../docs/concepts/order_book.md#own-order-book)。
+啟用 `manage_own_order_books` 時，`ExecutionEngine` 會為每個金融商品（instrument）維護其運作中委託（working orders）的 market-by-order（MBO／L3）視圖。strategy 可將這些委託（order）從公共 book 中扣除，以估計淨可用流動性。生命週期、查詢、篩選與稽核見 [own order book](../../../../docs/concepts/order_book.md#own-order-book)。
 
 ### 安全的取消查詢
 
@@ -403,7 +326,7 @@ live 成交（fill）可能經由兩個通道送達：
 - 經由 WebSocket 到達的即時成交（fill）事件。
 - 定期輪詢 venue 成交（fill）歷史與部位（position）狀態的對帳（reconciliation）。
 
-穩定的 `trade_id` 讓引擎能跨兩個通道對同一筆成交（fill）去重。若邏輯上同一筆成交（fill）以不同 ID 送達，引擎會將其視為不同回報。配置細節見[持續對帳（reconciliation）](../../../docs/how_to/configure_live_trading.md#continuous-reconciliation)。
+穩定的 `trade_id` 讓引擎能跨兩個通道對同一筆成交（fill）去重。若邏輯上同一筆成交（fill）以不同 ID 送達，引擎會將其視為不同回報。配置細節見[持續對帳（reconciliation）](../../../../docs/how_to/configure_live_trading.md#continuous-reconciliation)。
 
 ### 系統行為
 
@@ -439,6 +362,8 @@ live 成交（fill）可能經由兩個通道送達：
 
 合成與推斷的對帳（reconciliation）成交（fill）使用確定性 ID。因此重啟後重放相同輸入會產生相同 `trade_id`，並被去重。
 
+<!-- TODO(W2a): Declined fill notification（events.order_fill_declined 主題通知） -->
+
 ### 配置
 
 在即時交易（live trading）中，於 `LiveExecEngineConfig` 啟用超額容忍：
@@ -452,19 +377,19 @@ config = LiveExecEngineConfig(
 ```
 
 :::warning
-請依 venue 的執行合約選擇此設定。預設 `False` 保護本地狀態，但在 venue 合法超額成交（overfill）後可能留下差異。`True` 會套用超額數量，且不能取代重複成交（fill）偵測。請使用[執行對帳（reconciliation）](../../../docs/concepts/execution/reconciliation.md)偵測差異。
+請依 venue 的執行合約選擇此設定。預設 `False` 保護本地狀態，但在 venue 合法超額成交（overfill）後可能留下差異。`True` 會套用超額數量，且不能取代重複成交（fill）偵測。請使用[執行對帳（reconciliation）](../../../../docs/concepts/execution/reconciliation.md)偵測差異。
 :::
 
 ## 成交（fill）修正（fill correction）
 
-某些 venue 之後可以減少或作廢（void）一筆成交（fill）。Nautilus 將此記錄為 [`OrderFillVoided`](../../../docs/concepts/events/order_fill_voided.md) 事件，絕不以反方向的成交（fill）表示。該事件識別原始交易，並承載累計作廢（void）數量與手續費修正。
+某些 venue 之後可以減少或作廢（void）一筆成交（fill）。Nautilus 將此記錄為 [`OrderFillVoided`](../../../../docs/concepts/events/order_fill_voided.md) 事件，絕不以反方向的成交（fill）表示。該事件識別原始交易，並承載累計作廢（void）數量與手續費修正。
 
 執行引擎（execution engine）在向 strategy 與執行演算法（execution algorithm）發布修正前，會重建受影響的委託（order）與部位（position），並刷新 Portfolio 的部位（position）與損益（PnL）快取。支援成交（fill）修正（fill correction）的 adapter 會在作廢（void）後請求權威的帳戶刷新。
 
 > Without a local fill, a non-reopened correction makes the whole order terminal, even when
 > `voided_qty` is less than the order quantity.
 
-adapter 必須在重開（reopen）型修正、或讓委託（order）保持可執行的部分修正之前，先發布被引用的成交（fill）。沒有本地成交（fill）時，非重開（reopen）型修正會使整筆委託（order）進入終態，即使 `voided_qty` 小於委託（order）數量。之後的運作狀態回報不會重開（reopen） `VOIDED`。完整合約見 [`OrderFillVoided` 契約](../../../docs/concepts/events/order_fill_voided.md#contract)。
+adapter 必須在重開（reopen）型修正、或讓委託（order）保持可執行的部分修正之前，先發布被引用的成交（fill）。沒有本地成交（fill）時，非重開（reopen）型修正會使整筆委託（order）進入終態，即使 `voided_qty` 小於委託（order）數量。之後的運作狀態回報不會重開（reopen） `VOIDED`。完整合約見 [`OrderFillVoided` 契約](../../../../docs/concepts/events/order_fill_voided.md#contract)。
 
 ### 作廢（void）成交（voided fill）如何發生
 
@@ -481,7 +406,7 @@ adapter 必須在重開（reopen）型修正、或讓委託（order）保持可�
 
 該事件不會重述成交（fill）價格，因此 venue 的價格調整無法以單一修正表達。
 
-打斷（break）依 venue 以不同方式到達客戶端。FIX venue 透過 [`ExecType <150>`](https://www.onixs.biz/fix-dictionary/5.0.sp2/tagnum_150.html) 值 `H`（trade cancel）與 `G`（trade correct）發出訊號。以帶外方式通知的 venue，則讓打斷（break）透過[執行對帳（reconciliation）](../../../docs/concepts/execution/reconciliation.md)浮現。
+打斷（break）依 venue 以不同方式到達客戶端。FIX venue 透過 [`ExecType <150>`](https://www.onixs.biz/fix-dictionary/5.0.sp2/tagnum_150.html) 值 `H`（trade cancel）與 `G`（trade correct）發出訊號。以帶外方式通知的 venue，則讓打斷（break）透過[執行對帳（reconciliation）](../../../../docs/concepts/execution/reconciliation.md)浮現。
 
 ### venue 參考資料
 
@@ -496,44 +421,7 @@ adapter 必須在重開（reopen）型修正、或讓委託（order）保持可�
 | Betfair          | 作廢（void）投注，以累計作廢（void）大小（`sv`）回報。               | [Void bets on the Stream API](https://support.developer.betfair.com/hc/en-us/articles/360000391492-How-are-void-bets-treated-by-the-Stream-API). |
 | Polymarket       | 鏈上回滾或重組後的 `FAILED` 交易狀態。               | [User channel](https://docs.polymarket.com/developers/CLOB/websocket/user-channel).                                                              |
 
-Nautilus adapter 在 venue 於 adapter 消費的串流上發布作廢（void）時，發出 `OrderFillVoided`：[Betfair](../../../docs/integrations/betfair.md#voided-fills) 來自委託（order）變更訊息的 `sv` 欄位，[Polymarket](../../../docs/integrations/polymarket.md#trades) 來自 user channel 的交易狀態。
-
-## 對帳（reconciliation）回報
-
-執行引擎（execution engine）消費來自 live adapter 的四種對帳（reconciliation）回報變體。當快取中缺少對應委託（order）時，各變體有不同的正常角色。有明確界限的歷史可改用[僅委託（order）成交（fill）投影](../../../docs/concepts/execution/reconciliation.md#order-only-fill-projection)。
-
-| 變體                 | 用途                    | 缺少委託（order）時的行動                  |
-| -------------------- | ----------------------- | ------------------------------------------- |
-| `OrderStatusReport`  | 委託（order）狀態更新。 | 建立委託（order）並推斷任何回報的成交（fill）。 |
-| `FillReport`         | 獨立成交（fill）。      | 建立市價委託（market order），再套用成交（fill）詮釋資料（metadata）。 |
-| `OrderWithFills`     | 委託（order）狀態加成交（fill）。 | 建立委託（order）、套用成交（fill）並推斷殘餘量。 |
-| `PositionStatusReport` | venue 部位（position）快照。 | 記錄回報；部位（position）仍由成交（fill）推導。 |
-
-### 各變體的使用時機
-
-adapter 選擇與 venue 事件相符的變體：
-
-- 當成交（fill）細節經由另一條串流送達時，對委託（order）生命週期更新使用 `OrderStatusReport`。
-- 對有成交（fill）但沒有使用者層級委託（order）的 venue 主動平倉，使用 `FillReport`。
-  Hyperliquid 的強制平倉（liquidation）遵循此模式。
-- 當單一 venue 事件同時包含委託（order）狀態與其成交（fill）時，使用 `OrderWithFills`。
-  Binance Futures 對交易所產生的 ADL（自動減倉）、強制平倉（liquidation）與結算委託（order）
-  使用此變體。
-
-### 僅委託（order）成交（fill）投影
-
-在啟動對帳（reconciliation）期間，有界限的歷史回報可以證明委託（order）的狀態與成交（fill）數量，但無法證明其成交（fill）屬於當前部位（position）生命週期。此時引擎只將 `OrderFilled` 事件投影到委託（order）上。委託（order）達到回報的精確狀態，而該成交（fill）不會建立或改變部位（position），也不更新投資組合（portfolio）經濟數字。
-
-此投影僅適用於對帳（reconciliation）恢復。原始回報仍可用，且權威的部位（position）回報可另行對帳（reconciliation）當前 venue 部位（position）。所需證據見[界限歷史安全性](../../../docs/concepts/execution/reconciliation.md#bounded-history-safety)。
-
-### 外部委託（external order）的建立
-
-當回報引用快取中不存在的委託（order）時，引擎會建立*外部委託（external order）*。這涵蓋 venue 主動的 ADL、強制平倉（liquidation）或結算、由另一個行程下達的委託（order），以及本地尚未觀察到的委託（order）。引擎會將所有權（ownership）指派給：
-
-- 透過 `register_external_order_claims` 認領該金融商品（instrument）的 strategy。
-- 作為預設後備的 `EXTERNAL` strategy。
-
-外部委託（external order）在回報含有 `client_order_id` 時使用之，否則從 `venue_order_id` 衍生一個。引擎將該委託（order）加入快取、註冊其 venue 委託（order）ID，並發出適用的 `OrderAccepted`、`OrderFilled`、`OrderCanceled` 或 `OrderExpired` 事件。部位（position）隨後經由正常事件管線更新。
+Nautilus adapter 在 venue 於 adapter 消費的串流上發布作廢（void）時，發出 `OrderFillVoided`：[Betfair](../../../../docs/integrations/betfair.md#voided-fills) 來自委託（order）變更訊息的 `sv` 欄位，[Polymarket](../../../../docs/integrations/polymarket.md#trades) 來自 user channel 的交易狀態。
 
 ## 譯註
 
@@ -541,12 +429,16 @@ adapter 選擇與 venue 事件相符的變體：
 - 原文對 API 參考站的站內絕對連結（`/docs/python-api-latest/...`）在譯文中改寫為完整的 `https://nautilustrader.io/docs/...` URL，連結目標相同（站內相對前綴在譯文位置無法解析）。
 - 本頁 Python 範例皆為 `nautilus_trader.<module>` 頂層 import，無 `nautilus_trader.model.*`／`nautilus_trader.common.*` 形式的 v1 殘留。
 - denied 與 rejected 是兩個不同事件族：`OrderDenied` 是本地（引擎／演算法／客戶端）拒絕，`OrderRejected` 是 venue 端駁回；譯文以「拒絕（denied）」與「駁回（rejected）」區分，避免讀者混淆。
+- 本頁由 W0 結構遷移自查 concepts/execution.md 拆分（演算法節族移往 execution/algorithms.md、對帳回報節族移往 execution/reconciliation.md）；原文在 rc7 的對應頁為 docs/concepts/execution/index.md，節序已按新骨架重排，逐節內容對齊屬 W2a。
 
 ## 相關指南
 
-- [Events](../../../docs/concepts/events/)：委託（order）與部位（position）事件型別與派發。
-- [執行對帳（reconciliation）](../../../docs/concepts/execution/reconciliation.md)：live 狀態恢復與 runtime 一致性檢查。
-- [Order book](../../../docs/concepts/order_book.md)：公共與 own order book 行為。
-- [Orders](../../../docs/concepts/orders/)：委託（order）型別與管理。
-- [Positions](../../../docs/concepts/positions.md)：從執行追蹤部位（position）。
-- [Strategies](../../../docs/concepts/strategies.md)：從 strategy 提交委託（order）。
+- [Events](../../../../docs/concepts/events/)：委託（order）與部位（position）事件型別與派發。
+- [執行演算法（execution algorithm）](../../../../docs/concepts/execution/algorithms.md)：TWAP、自訂演算法與衍生委託（spawned order）。
+- [執行對帳（reconciliation）](../../../../docs/concepts/execution/reconciliation.md)：live 狀態恢復與 runtime 一致性檢查。
+- [Order book](../../../../docs/concepts/order_book.md)：公共與 own order book 行為。
+- [Orders](../../../../docs/concepts/orders/)：委託（order）型別與管理。
+- [Positions](../../../../docs/concepts/positions.md)：從執行追蹤部位（position）。
+- [Strategies](../../../../docs/concepts/strategies.md)：從 strategy 提交委託（order）。
+
+<!-- TODO(W2a): 相關指南補 Execution policies（policies.md 譯文完成後） -->

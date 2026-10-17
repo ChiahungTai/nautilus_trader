@@ -1,19 +1,20 @@
 # 執行對帳（Execution Reconciliation）
 
-> 原文：[docs/concepts/reconciliation.md](../../../docs/concepts/execution/reconciliation.md) · 最後對齊 `1c9513641e`
-> 譯名依據：[glossary](../../glossary.md) · [目錄](../../README.md)
+> 原文：[docs/concepts/execution/reconciliation.md](../../../../docs/concepts/execution/reconciliation.md) · 最後對齊 `1c9513641e`
+> W0 結構遷移（2026-10-17）：主體自 concepts/reconciliation.md 遷入，並去重併入原 concepts/execution.md 的對帳回報節族（對齊 hash `77ca77bd8d`）；內容未對齊 rc7——見 [w0-mapping.md](../../../reports/docs-zh-reconciliation/w0-mapping.md)
+> 譯名依據：[glossary](../../../glossary.md) · [目錄](../../../README.md)
 
 ## 導讀
 
-本頁說明 live 環境的執行對帳（reconciliation）：`LiveExecutionEngine` 在啟動時以大量狀態（mass status）三段程序（委託（order）→成交（fill）→部位（position））恢復狀態，涵蓋外部委託（external order）認領、金融商品（instrument）可用性、有界歷史安全性的證據條件，以及 runtime 的在途（in-flight）委託（order）逾時、未成交（fill）委託（open order）輪詢與 own books 稽核。對 mosaic 而言，這是 live 狀態恢復的權威頁——重啟後本地事件溯源（event sourcing）狀態如何與 venue 對齊、證據不足時哪些經濟數字會被保守地不套用。互補頁：execution（命令結果分類）、live（節點生命週期）。
+本頁說明 live 環境的執行對帳（reconciliation）：`LiveExecutionEngine` 在啟動時以大量狀態（mass status）三段程序（委託（order）→成交（fill）→部位（position））恢復狀態，涵蓋四種對帳（reconciliation）回報變體、僅委託（order）成交（fill）投影、外部委託（external order）建立與認領、金融商品（instrument）可用性、有界歷史安全性的證據條件，以及 runtime 的在途（in-flight）委託（order）逾時、未成交（fill）委託（open order）輪詢與 own books 稽核。對 mosaic 而言，這是 live 狀態恢復的權威頁——重啟後本地事件溯源（event sourcing）狀態如何與 venue 對齊、證據不足時哪些經濟數字會被保守地不套用。互補頁：[執行（Execution）](../../../../docs/concepts/execution/index.md)（命令結果分類）、[執行演算法（execution algorithm）](../../../../docs/concepts/execution/algorithms.md)（主委託（primary order）／衍生委託（spawned order）模型）、live（節點生命週期）。
 
 ## 正文
 
 執行對帳（reconciliation）讓 venue 實際的委託（order）與部位（position）狀態，和系統內部的事件溯源（event sourcing）狀態對齊。本指南說明啟動時的狀態恢復，以及偵測 runtime 差異的持續檢查。
 
-未解決的 live 命令結果是狀態分歧的來源之一。Nautilus 如何分類本地失敗、確定結果與未知結果，見[命令結果](../../../docs/concepts/execution/index.md#command-outcomes)。
+未解決的 live 命令結果是狀態分歧的來源之一。Nautilus 如何分類本地失敗、確定結果與未知結果，見[命令結果](../../../../docs/concepts/execution/index.md#command-outcomes)。
 
-完整的節點生命週期見[即時交易（live trading）](../../../docs/concepts/live.md)。可用設定與建議值見[配置即時交易（live trading）節點](../../../docs/how_to/configure_live_trading.md#executionengine-configuration)。
+完整的節點生命週期見[即時交易（live trading）](../../../../docs/concepts/live.md)。可用設定與建議值見[配置即時交易（live trading）節點](../../../../docs/how_to/configure_live_trading.md#executionengine-configuration)。
 
 ## 對帳（reconciliation）模型
 
@@ -30,6 +31,50 @@
 請將所有執行事件持久化到快取資料庫。這能降低對 venue 歷史的依賴，並讓對帳（reconciliation）擁有解讀較短歷史窗口所需的保留委託（order）與部位（position）狀態。
 :::
 
+<!-- TODO(W2a): Component responsibilities（LiveNode／ExecutionManager／ExecutionEngine 職責與 UML） -->
+<!-- TODO(W2a): Execution-client origins（執行客戶端 origin 繫結） -->
+
+### 對帳（reconciliation）回報
+
+執行引擎（execution engine）消費來自 live adapter 的四種對帳（reconciliation）回報變體。當快取中缺少對應委託（order）時，各變體有不同的正常角色。有明確界限的歷史可改用[僅委託（order）成交（fill）投影](../../../../docs/concepts/execution/reconciliation.md#order-only-fill-projection)。
+
+| 變體                 | 用途                    | 缺少委託（order）時的行動                  |
+| -------------------- | ----------------------- | ------------------------------------------- |
+| `OrderStatusReport`  | 委託（order）狀態更新。 | 建立委託（order）並推斷任何回報的成交（fill）。 |
+| `FillReport`         | 獨立成交（fill）。      | 建立市價委託（market order），再套用成交（fill）詮釋資料（metadata）。 |
+| `OrderWithFills`     | 委託（order）狀態加成交（fill）。 | 建立委託（order）、套用成交（fill）並推斷殘餘量。 |
+| `PositionStatusReport` | venue 部位（position）快照。 | 記錄回報；部位（position）仍由成交（fill）推導。 |
+
+#### 各變體的使用時機
+
+adapter 選擇與 venue 事件相符的變體：
+
+- 當成交（fill）細節經由另一條串流送達時，對委託（order）生命週期更新使用 `OrderStatusReport`。
+- 對有成交（fill）但沒有使用者層級委託（order）的 venue 主動平倉，使用 `FillReport`。
+  Hyperliquid 的強制平倉（liquidation）遵循此模式。
+- 當單一 venue 事件同時包含委託（order）狀態與其成交（fill）時，使用 `OrderWithFills`。
+  Binance Futures 對交易所產生的 ADL（自動減倉）、強制平倉（liquidation）與結算委託（order）
+  使用此變體。
+
+<!-- TODO(W2a): Snapshot freshness and fill corrections（快照新鮮度與成交修正判定） -->
+
+### 僅委託（order）成交（fill）投影
+
+在啟動對帳（reconciliation）期間，有界限的歷史回報可以證明委託（order）的狀態與成交（fill）數量，但無法證明其成交（fill）屬於當前部位（position）生命週期。此時引擎只將 `OrderFilled` 事件投影到委託（order）上。委託（order）達到回報的精確狀態，而該成交（fill）不會建立或改變部位（position），也不更新投資組合（portfolio）經濟數字。
+
+此投影僅適用於對帳（reconciliation）恢復。原始回報仍可用，且權威的部位（position）回報可另行對帳（reconciliation）當前 venue 部位（position）。所需證據見[有界歷史安全性](../../../../docs/concepts/execution/reconciliation.md#bounded-history-safety)。
+
+### 外部委託（external order）的建立
+
+當回報引用快取中不存在的委託（order）時，引擎會建立*外部委託（external order）*。這涵蓋 venue 主動的 ADL、強制平倉（liquidation）或結算、由另一個行程下達的委託（order），以及本地尚未觀察到的委託（order）。引擎會將所有權（ownership）指派給：
+
+- 透過 `register_external_order_claims` 認領該金融商品（instrument）的 strategy。
+- 作為預設後備的 `EXTERNAL` strategy。
+
+外部委託（external order）在回報含有 `client_order_id` 時使用之，否則從 `venue_order_id` 衍生一個。引擎將該委託（order）加入快取、註冊其 venue 委託（order）ID，並發出適用的 `OrderAccepted`、`OrderFilled`、`OrderCanceled` 或 `OrderExpired` 事件。部位（position）隨後經由正常事件管線更新。
+
+<!-- TODO(W2a): Reducing external positions（縮減外部部位；含 Position selection／Ownership and events／Linked reduction checks 三個 H4） -->
+
 ## 對帳（reconciliation）配置
 
 除非 `reconciliation` 設為 false，執行引擎（execution engine）會在啟動時對每個 venue 對帳（reconciliation）狀態。`reconciliation_lookback_mins` 參數控制引擎回溯請求歷史的時間長度。
@@ -42,13 +87,17 @@
 有界歷史窗口可能從開倉部位（position）的那筆成交（fill）之後才開始。當 adapter 在其大量狀態（mass status）中宣告下界時，引擎只有在有界回報集與保留狀態證明了連貫的部位（position）轉移時，才套用歷史成交（fill）經濟數字。未宣告下界的 adapter 會走相容的成交（fill）調整路徑，該路徑可能產生帶資訊損失的合成事件。部分 venue 也會過濾或捨棄較舊的執行資料。
 :::
 
+<!-- TODO(W2a): Order ownership and tags（EN 已將下列認領／標籤敘述拆為獨立 H3） -->
+
 每個 strategy 可透過 `external_order_claims` 配置參數，認領某個金融商品（instrument）ID 的 venue 來源外部委託（external order）與已物化（materialize）的對帳（reconciliation）活動。這讓 strategy 在沒有快取狀態時，仍能恢復管理未成交（fill）委託（open order）與部位（position）。
 
 未認領的外部委託（external order）使用 strategy ID `EXTERNAL` 與標籤 `VENUE`。部位（position）對帳（reconciliation）期間產生的未認領委託（order），使用 strategy ID `EXTERNAL` 與標籤 `RECONCILIATION`。已認領的委託（order）與成交（fill）使用認領者的 strategy ID，且不帶 external／reconciliation 標籤，因此該 strategy 可以繼續管理恢復的狀態。
 
 :::tip
-要在 strategy 中偵測未認領的外部委託（external order），檢查 `order.strategy_id.value == "EXTERNAL"`。無論歸屬為何，這些委託（order）仍參與部位（position）追蹤與投資組合（portfolio）計算。歷史成交（fill）在適用時仍遵循[有界歷史安全性](../../../docs/concepts/execution/reconciliation.md#bounded-history-safety)規則。
+要在 strategy 中偵測未認領的外部委託（external order），檢查 `order.strategy_id.value == "EXTERNAL"`。無論歸屬為何，這些委託（order）仍參與部位（position）追蹤與投資組合（portfolio）計算。歷史成交（fill）在適用時仍遵循[有界歷史安全性](../../../../docs/concepts/execution/reconciliation.md#bounded-history-safety)規則。
 :::
+
+<!-- TODO(W2a): Submission recovery（提交恢復；含 Exhaustion diagnostic／Recovery budget／Acknowledgement／Registration／Recovery limits 五個 H4） -->
 
 所有即時交易（live trading）選項，見 `LiveExecEngineConfig` [API 參考](https://nautilustrader.io/docs/python-api-latest/config.html#nautilus_trader.live.LiveExecEngineConfig)。
 
@@ -65,7 +114,7 @@ adapter 解析對帳（reconciliation）回報時需要金融商品（instrument
   > A live position that cannot be priced is never silently dropped.
 
   無法定價的 live 部位（position）絕不會被靜默丟棄。
-- 已關閉或歷史紀錄則記錄警告而不中止啟動。當 adapter 宣告有界歷史時，該紀錄還會將回報集標記為不完整，套用[有界歷史安全性](../../../docs/concepts/execution/reconciliation.md#bounded-history-safety)規則。到期結算經常讓較舊成交（fill）仍引用的金融商品（instrument）除名。
+- 已關閉或歷史紀錄則記錄警告而不中止啟動。當 adapter 宣告有界歷史時，該紀錄還會將回報集標記為不完整，套用[有界歷史安全性](../../../../docs/concepts/execution/reconciliation.md#bounded-history-safety)規則。到期結算經常讓較舊成交（fill）仍引用的金融商品（instrument）除名。
 
 ## 對帳（reconciliation）程序
 
@@ -115,6 +164,8 @@ flowchart TD
 - 為缺少的交易回報推斷 `OrderFilled` 事件。
 - 以基於容差（tolerance）的價格與手續費比較，驗證成交（fill）回報資料一致性。
 
+<!-- TODO(W2a): Event ordering（事件排序規則） -->
+
 ### 部位（position）對帳（reconciliation）
 
 - 以金融商品（instrument）精度，將每個帳戶與金融商品（instrument）的淨部位（position），與 venue 部位（position）回報比對。
@@ -131,11 +182,17 @@ flowchart TD
 
 當價格可判定（情況 1-3）時，引擎使用限價委託（limit order）以保留損益（PnL）精度，並在精度捨入後跳過數量為零的差異。
 
+<!-- TODO(W2a): Synthetic orders（合成委託定價與產生細節） -->
+<!-- TODO(W2a): Replayed fills（重放成交驗證） -->
+<!-- TODO(W2a): Startup position validation（啟動部位驗證） -->
+<!-- TODO(W2a): Reported entry averages（回報進場均價） -->
+<!-- TODO(W2a): Recovery prerequisites and filters（恢復前提與過濾器） -->
+
 ### 無明確回報下界的成交（fill）調整
 
 為了相容，未宣告明確 `lookback_start` 的大量狀態（mass status）遵循既有的成交（fill）調整路徑。當回報的成交（fill）無法解釋當前 venue 部位（position）時，引擎可分析零軸穿越（zero-crossing）、移除已關閉生命週期，並產生一筆合成成交（fill）。
 
-對歷史截斷的 adapter，應透過[大量狀態（mass status）歷史合約](../../../docs/concepts/execution/reconciliation.md#mass-status-history-contract)宣告，而不是依賴此推斷。
+對歷史截斷的 adapter，應透過[大量狀態（mass status）歷史合約](../../../../docs/concepts/execution/reconciliation.md#mass-status-history-contract)宣告，而不是依賴此推斷。
 
 ### 有界歷史安全性
 
@@ -158,13 +215,81 @@ flowchart TD
 
 #### 手續費失敗
 
-依 [adapter 合約](../../../docs/developer_guide/adapters.md#commission-failure-handling)，無法計算或表示的 adapter 成交（fill）手續費，會使回報請求失敗。adapter 不會丟棄該成交（fill），也不會以零或通用公式取代其手續費。啟動會在套用該客戶端的大量狀態（mass status）前停止。
+依 [adapter 合約](../../../../docs/developer_guide/adapters.md#commission-failure-handling)，無法計算或表示的 adapter 成交（fill）手續費，會使回報請求失敗。adapter 不會丟棄該成交（fill），也不會以零或通用公式取代其手續費。啟動會在套用該客戶端的大量狀態（mass status）前停止。
 
 當引擎要求負責的執行客戶端計算推斷成交（fill）的手續費時，失敗會使推斷數量與相依的終態轉移延後，直到稍後的對帳（reconciliation）週期成功。同一回報集中有效的明確成交（fill）仍可套用。對外部委託（external order），引擎會在將委託（order）加入快取或發布其初始事件前先解析手續費，因此失敗會延後整筆外部委託（external order）。無法連上的負責執行客戶端，會有相同的失敗封閉（fail closed）結果。
 
 套用其他方面成功的大量狀態（mass status）時，推斷成交（fill）手續費的失敗不會中止啟動。未解決的工作保持擱置，等待稍後的對帳（reconciliation）週期。
 
 若啟動對帳（reconciliation）因其他原因失敗，系統會記錄錯誤且不啟動。
+
+## runtime 檢查
+
+啟動對帳（reconciliation）完成後，持續對帳（reconciliation）隨即開始。它會：
+
+- 監控在途（in-flight）委託（order）是否出現超過配置門檻的延遲。
+- 依配置間隔與 venue 對帳（reconciliation）未成交（fill）委託（open order）。
+- 依配置間隔與 venue 檢查部位（position）狀態。
+- 將內部 *own* order book 與 venue 的公共 book 稽核比對。
+
+此迴圈會等啟動對帳（reconciliation）結束後，才開始週期檢查。`reconciliation_startup_delay_secs` 參數在啟動對帳（reconciliation）完成*之後*再加入延遲，給系統時間穩定。
+
+### 在途（in-flight）委託（order）逾時解析
+
+在途（in-flight）委託（order）逾時解析（venue 在最大重試後仍未回應）：
+
+| 當前狀態         | 解析為      | 理由                                                 |
+| ---------------- | ----------- | ----------------------------------------------------- |
+| `SUBMITTED`      | `REJECTED`  | 在重試上限前未收到接受。                              |
+| `PENDING_UPDATE` | `CANCELED`  | 在途（in-flight）檢查器套用終態對帳（reconciliation）事件。 |
+| `PENDING_CANCEL` | `CANCELED`  | 在途（in-flight）檢查器套用終態對帳（reconciliation）事件。 |
+
+> A missing open-order report does not by itself prove a pending modify or cancel outcome.
+
+這些終態結果來自在途（in-flight）逾時檢查器。缺少未成交（fill）委託（open order）回報本身並不能證明待定修改或取消的結果，因此下方的一致性檢查讓這些狀態保持未解決，直到另一項檢查能判定 venue 狀態。
+
+### 委託（order）一致性檢查
+
+委託（order）一致性檢查（當快取狀態與 venue 狀態不同時）：
+
+*Not found*（找不到）各列僅適用於完整歷史模式（`open_check_open_only=False`）；預設為 open-only 模式。
+
+| 快取狀態          | venue 狀態   | 解析            | 理由                                                       |
+| ----------------- | ------------ | --------------- | ----------------------------------------------------------- |
+| `SUBMITTED`       | *Not found*  | `REJECTED`      | 委託（order）從未被 venue 確認（例如在網路錯誤中遺失）。   |
+| `ACCEPTED`        | *Not found*  | `REJECTED`      | 委託（order）不存在於 venue，很可能從未成功下單。           |
+| `ACCEPTED`        | `CANCELED`   | `CANCELED`      | venue 取消了委託（order）（使用者操作或 venue 主動）。      |
+| `ACCEPTED`        | `EXPIRED`    | `EXPIRED`       | 委託（order）在 venue 到達 GTD 到期。                      |
+| `ACCEPTED`        | `REJECTED`   | `REJECTED`      | venue 在初始接受後駁回（rejected）（罕見但可能）。          |
+| `PENDING_UPDATE`  | *Not found*  | *Unresolved*    | 修改結果仍未知。                                             |
+| `PENDING_CANCEL`  | *Not found*  | *Unresolved*    | 取消結果仍未知。                                             |
+| `PARTIALLY_FILLED` | `CANCELED`  | `CANCELED`      | 委託（order）在 venue 被取消，成交（fill）保留。            |
+| `PARTIALLY_FILLED` | *Not found* | `CANCELED`      | 委託（order）不存在但曾有成交（fill）（會對帳（reconciliation）成交（fill）歷史）。 |
+
+:::note
+**runtime 對帳（reconciliation）注意事項：**
+
+- **Open-only 模式**：venue「open orders」端點設計上就排除已關閉委託（order），因此無法區分缺少的委託（order）與最近才關閉的委託（order）。當缺少委託（order）的檢查無法證明最終 venue 狀態時，待定取消／更新的委託（order）保持未解決。
+- **近期委託（order）保護**：引擎會跳過最後事件落在 `open_check_threshold_ms` 窗口內之委託（order）的對帳（reconciliation）。這能避免 venue 仍在處理時，因競爭情況（race condition）產生的誤判。
+- **定向查詢防護**：套用終態「找不到」解析之前，引擎會對 venue 發出一次單一委託（order）查詢。這能捕捉大量查詢限制或時序延遲造成的漏判。
+- **部位（position）回報失敗**：若 venue 部位（position）查詢失敗，引擎會在該週期跳過該 venue 的快取部位（position），而不是把缺少回報當作 FLAT。
+- 在 venue「找不到」的 **`FILLED` 委託（order）** 會被靜默忽略。venue 通常會將已完成委託（order）從查詢結果中剔除。
+
+:::
+
+<!-- TODO(W2a): Position checks（部位檢查程序與權威回報處理） -->
+
+### 重試協調
+
+在途（in-flight）迴圈會對每筆委託（order）依 `inflight_check_retries` 遞增自身的重試計數，並將該值映射到缺少委託（order）的追蹤。未成交（fill）委託（open order）迴圈則依 `open_check_missing_retries` 遞增缺少委託（order）的計數。兩個迴圈各套用各自的上限；任一設定都不會自動覆蓋另一個。
+
+當未成交（fill）委託（open order）迴圈耗盡重試時，引擎會在套用終態、或讓模糊的待定取消／更新保持未解決之前，發出一次定向 `GenerateOrderStatusReport` 探測。若 venue 回傳該委託（order），對帳（reconciliation）繼續並清除缺少委託（order）的追蹤。若待定狀態仍未解決，引擎也會重置在途（in-flight）計數，再於配置門檻後重新檢查。
+
+部位（position）檢查對每個金融商品（instrument）與帳戶使用獨立的重試計數器。部位（position）比對成功會清除計數器，而反覆未解決的差異會停止該配對地主動對帳（reconciliation），直到差異消除。
+
+### 單一委託（order）查詢節流（throttling）
+
+引擎透過 `max_single_order_queries_per_cycle` 限制每週期的單一委託（order）查詢數。剩餘的委託（order）延後到下一週期。`single_order_query_delay_ms` 將連續查詢拉開間隔以避免速率限制。這能處理橫跨數百筆委託（order）的大量查詢失敗，而不會壓垮 venue API。
 
 ## 常見對帳（reconciliation）情境
 
@@ -193,16 +318,7 @@ flowchart TD
 | **部位（position）方向翻轉**             | 內部部位（position）與 venue 相反（例如內部多頭 100、venue 空頭 50）。 | 產生限價委託（limit order）以平掉內部並建立外部部位（position）。 |
 | **內部對帳（reconciliation）委託（order）** | 為對齊部位（position）差異而產生的委託（order）。             | 有配置時使用認領；否則 `EXTERNAL` + `RECONCILIATION`。           |
 
-### runtime 檢查
-
-啟動對帳（reconciliation）完成後，持續對帳（reconciliation）隨即開始。它會：
-
-- 監控在途（in-flight）委託（order）是否出現超過配置門檻的延遲。
-- 依配置間隔與 venue 對帳（reconciliation）未成交（fill）委託（open order）。
-- 依配置間隔與 venue 檢查部位（position）狀態。
-- 將內部 *own* order book 與 venue 的公共 book 稽核比對。
-
-此迴圈會等啟動對帳（reconciliation）結束後，才開始週期檢查。`reconciliation_startup_delay_secs` 參數在啟動對帳（reconciliation）完成*之後*再加入延遲，給系統時間穩定。
+<!-- TODO(W2a): Runtime scenarios 節標題（EN 新增 H3；下表為其內容） -->
 
 | 情境                             | 說明                                        | 系統行動                                        |
 | -------------------------------- | -------------------------------------------- | ------------------------------------------------ |
@@ -213,84 +329,7 @@ flowchart TD
 | **手續費建構失敗**               | 必要的成交（fill）手續費無法表示。           | 將受影響的工作延後到稍後週期。                   |
 | **own books 稽核不符**           | own order book 與 venue 公共 book 出現分歧。 | 稽核並記錄不一致。                                |
 
-**在途（in-flight）委託（order）逾時解析**（venue 在最大重試後仍未回應）：
-
-| 當前狀態         | 解析為      | 理由                                                 |
-| ---------------- | ----------- | ----------------------------------------------------- |
-| `SUBMITTED`      | `REJECTED`  | 在重試上限前未收到接受。                              |
-| `PENDING_UPDATE` | `CANCELED`  | 在途（in-flight）檢查器套用終態對帳（reconciliation）事件。 |
-| `PENDING_CANCEL` | `CANCELED`  | 在途（in-flight）檢查器套用終態對帳（reconciliation）事件。 |
-
-> A missing open-order report does not by itself prove a pending modify or cancel outcome.
-
-這些終態結果來自在途（in-flight）逾時檢查器。缺少未成交（fill）委託（open order）回報本身並不能證明待定修改或取消的結果，因此下方的一致性檢查讓這些狀態保持未解決，直到另一項檢查能判定 venue 狀態。
-
-**委託（order）一致性檢查**（當快取狀態與 venue 狀態不同時）：
-
-*Not found*（找不到）各列僅適用於完整歷史模式（`open_check_open_only=False`）；預設為 open-only 模式。
-
-| 快取狀態          | venue 狀態   | 解析            | 理由                                                       |
-| ----------------- | ------------ | --------------- | ----------------------------------------------------------- |
-| `SUBMITTED`       | *Not found*  | `REJECTED`      | 委託（order）從未被 venue 確認（例如在網路錯誤中遺失）。   |
-| `ACCEPTED`        | *Not found*  | `REJECTED`      | 委託（order）不存在於 venue，很可能從未成功下單。           |
-| `ACCEPTED`        | `CANCELED`   | `CANCELED`      | venue 取消了委託（order）（使用者操作或 venue 主動）。      |
-| `ACCEPTED`        | `EXPIRED`    | `EXPIRED`       | 委託（order）在 venue 到達 GTD 到期。                      |
-| `ACCEPTED`        | `REJECTED`   | `REJECTED`      | venue 在初始接受後駁回（rejected）（罕見但可能）。          |
-| `PENDING_UPDATE`  | *Not found*  | *Unresolved*    | 修改結果仍未知。                                             |
-| `PENDING_CANCEL`  | *Not found*  | *Unresolved*    | 取消結果仍未知。                                             |
-| `PARTIALLY_FILLED` | `CANCELED`  | `CANCELED`      | 委託（order）在 venue 被取消，成交（fill）保留。            |
-| `PARTIALLY_FILLED` | *Not found* | `CANCELED`      | 委託（order）不存在但曾有成交（fill）（會對帳（reconciliation）成交（fill）歷史）。 |
-
-:::note
-**runtime 對帳（reconciliation）注意事項：**
-
-- **Open-only 模式**：venue「open orders」端點設計上就排除已關閉委託（order），因此無法區分缺少的委託（order）與最近才關閉的委託（order）。當缺少委託（order）的檢查無法證明最終 venue 狀態時，待定取消／更新的委託（order）保持未解決。
-- **近期委託（order）保護**：引擎會跳過最後事件落在 `open_check_threshold_ms` 窗口內之委託（order）的對帳（reconciliation）。這能避免 venue 仍在處理時，因競爭情況（race condition）產生的誤判。
-- **定向查詢防護**：套用終態「找不到」解析之前，引擎會對 venue 發出一次單一委託（order）查詢。這能捕捉大量查詢限制或時序延遲造成的漏判。
-- **部位（position）回報失敗**：若 venue 部位（position）查詢失敗，引擎會在該週期跳過該 venue 的快取部位（position），而不是把缺少回報當作 FLAT。
-- 在 venue「找不到」的 **`FILLED` 委託（order）** 會被靜默忽略。venue 通常會將已完成委託（order）從查詢結果中剔除。
-
-:::
-
-**重試協調。** 在途（in-flight）迴圈會對每筆委託（order）依 `inflight_check_retries` 遞增自身的重試計數，並將該值映射到缺少委託（order）的追蹤。未成交（fill）委託（open order）迴圈則依 `open_check_missing_retries` 遞增缺少委託（order）的計數。兩個迴圈各套用各自的上限；任一設定都不會自動覆蓋另一個。
-
-當未成交（fill）委託（open order）迴圈耗盡重試時，引擎會在套用終態、或讓模糊的待定取消／更新保持未解決之前，發出一次定向 `GenerateOrderStatusReport` 探測。若 venue 回傳該委託（order），對帳（reconciliation）繼續並清除缺少委託（order）的追蹤。若待定狀態仍未解決，引擎也會重置在途（in-flight）計數，再於配置門檻後重新檢查。
-
-部位（position）檢查對每個金融商品（instrument）與帳戶使用獨立的重試計數器。部位（position）比對成功會清除計數器，而反覆未解決的差異會停止該配對地主動對帳（reconciliation），直到差異消除。
-
-**單一委託（order）查詢節流（throttling）。** 引擎透過 `max_single_order_queries_per_cycle` 限制每週期的單一委託（order）查詢數。剩餘的委託（order）延後到下一週期。`single_order_query_delay_ms` 將連續查詢拉開間隔以避免速率限制。這能處理橫跨數百筆委託（order）的大量查詢失敗，而不會壓垮 venue API。
-
-## 常見對帳（reconciliation）問題
-
-- **缺少交易回報**：部分 venue 會過濾較舊的交易。調大 `reconciliation_lookback_mins` 或將所有事件本地持久化。明確有界的 adapter 會將歷史標記為不完整，使不受支援的成交（fill）不會改變部位（position）或投資組合（portfolio）經濟數字。
-- **部位（position）不符**：早於回看窗口的外部委託（external order）會造成部位（position）漂移（drift）。加大窗口、還原保留狀態，或讓權威部位（position）回報對帳（reconciliation）當前數量。只有作為深思熟慮的營運恢復步驟時，才將帳戶出清。
-- **NETTING 所有權（ownership）分裂**：多個 strategy 可為同一帳戶與金融商品（instrument）持有快取部位（position），但 venue 回報的是單一帳戶層級淨部位（position）。恢復外部狀態時，建議每個 NETTING 帳戶／金融商品（instrument）配對只用一個認領 strategy。
-- **重複的委託（order）ID**：去重並記錄警告。頻繁重複可能代表 venue 資料完整性（data integrity）問題。
-- **無法解析的金融商品（instrument）**：回報引用了 adapter 從未載入的金融商品（instrument）。將它加入 `load_ids` 或設定 `load_all=True`。位於明確 `load_ids` 範圍外的回報屬設計上丟棄，無需處理。
-- **精度差異**：以金融商品（instrument）精度處理微小的小數差異。巨大差異可能代表缺少委託（order）。
-- **亂序回報**：早於委託（order）狀態回報送達的成交（fill）回報，會被延後直到委託（order）狀態可用。
-
-:::tip
-面對持續問題時，在丟棄狀態或出清帳戶之前，先檢視 venue 回報與快取的所有權（ownership）。
-:::
-
-## 對帳（reconciliation）不變量（invariant）
-
-對帳（reconciliation）路徑對其處理的回報與部位（position），保留這些保證：
-
-1. **委託（order）狀態**：即使有界歷史無法支援經濟重放，權威回報仍能恢復精確的委託（order）狀態與已成交（fill）數量。
-1. **證據把關的經濟數字**：明確有界的歷史成交（fill），只有在完整且連貫的證據證明該轉移時，才會改變 NETTING 部位（position）與投資組合（portfolio）。
-1. **部位（position）數量**：對帳（reconciliation）後的部位（position），在金融商品（instrument）精度內與權威 venue 回報相符。
-1. **價格與損益（PnL）完整性**：套用或產生的經濟成交（fill），使用回報或計算的價格，保留對帳（reconciliation）後的平均進場價格與未實現損益（PnL）。
-1. **ID 確定性**：合成 `trade_id` 與 `venue_order_id` 是邏輯事件的確定性函數，因此重放會跨重啟對它們去重。
-
-> Incomplete or ambiguous bounded history therefore does not claim to reconstruct historical average
-> entry price or realized PnL. It recovers the order record and leaves unsupported historical
-> economics unapplied.
-
-因此，不完整或模糊的有界歷史不會宣稱能重構歷史平均進場價格或已實現損益（PnL）。它恢復委託（order）紀錄，並讓不受支援的歷史經濟數字保持未套用。
-
-## 無明確下界的成交（fill）調整情境
+### 無明確下界的成交（fill）調整情境
 
 這些情境適用於大量狀態（mass status）未宣告 `lookback_start` 時：
 
@@ -310,7 +349,7 @@ flowchart TD
 - **合成成交（fill）**：代表缺少活動的計算成交（fill）回報，定價以達到正確的平均部位（position）。
 - **容差（tolerance）**：部位（position）比對使用可配置的價格容差（預設 0.0001 = 0.01%），以吸收微小的計算差異。
 
-## 有界歷史情境
+### 有界歷史情境
 
 | 情境                                   | 證據                                                        | 經濟成交（fill）行為                       |
 | -------------------------------------- | ------------------------------------------------------------ | -------------------------------------------- |
@@ -323,12 +362,44 @@ flowchart TD
 | **缺少或模糊的部位（position）回報**   | 沒有單一權威 NETTING 回報能證明最終數量。                   | 只更新受影響的歷史委託（order）。            |
 | **明確的 venue 部位（position）身份**  | 回報帶有 `venue_position_id`。                               | 使用部位（position）專屬的對帳（reconciliation）路徑。 |
 
+## 常見對帳（reconciliation）問題
+
+- **缺少交易回報**：部分 venue 會過濾較舊的交易。調大 `reconciliation_lookback_mins` 或將所有事件本地持久化。明確有界的 adapter 會將歷史標記為不完整，使不受支援的成交（fill）不會改變部位（position）或投資組合（portfolio）經濟數字。
+- **部位（position）不符**：早於回看窗口的外部委託（external order）會造成部位（position）漂移（drift）。加大窗口、還原保留狀態，或讓權威部位（position）回報對帳（reconciliation）當前數量。只有作為深思熟慮的營運恢復步驟時，才將帳戶出清。
+- **NETTING 所有權（ownership）分裂**：多個 strategy 可為同一帳戶與金融商品（instrument）持有快取部位（position），但 venue 回報的是單一帳戶層級淨部位（position）。恢復外部狀態時，建議每個 NETTING 帳戶／金融商品（instrument）配對只用一個認領 strategy。
+- **重複的委託（order）ID**：去重並記錄警告。頻繁重複可能代表 venue 資料完整性（data integrity）問題。
+- **無法解析的金融商品（instrument）**：回報引用了 adapter 從未載入的金融商品（instrument）。將它加入 `load_ids` 或設定 `load_all=True`。位於明確 `load_ids` 範圍外的回報屬設計上丟棄，無需處理。
+- **精度差異**：以金融商品（instrument）精度處理微小的小數差異。巨大差異可能代表缺少委託（order）。
+- **亂序回報**：早於委託（order）狀態回報送達的成交（fill）回報，會被延後直到委託（order）狀態可用。
+
+:::tip
+面對持續問題時，在丟棄狀態或出清帳戶之前，先檢視 venue 回報與快取的所有權（ownership）。
+:::
+
+<!-- TODO(W2a): 常見問題——EN 已將上述清單拆為七個 H3（Missing trade reports／Position mismatches／Split NETTING ownership／Duplicate order IDs／Unresolved instruments／Precision differences／Out-of-order reports） -->
+
+## 對帳（reconciliation）不變量（invariant）
+
+對帳（reconciliation）路徑對其處理的回報與部位（position），保留這些保證：
+
+1. **委託（order）狀態**：即使有界歷史無法支援經濟重放，權威回報仍能恢復精確的委託（order）狀態與已成交（fill）數量。
+1. **證據把關的經濟數字**：明確有界的歷史成交（fill），只有在完整且連貫的證據證明該轉移時，才會改變 NETTING 部位（position）與投資組合（portfolio）。
+1. **部位（position）數量**：對帳（reconciliation）後的部位（position），在金融商品（instrument）精度內與權威 venue 回報相符。
+1. **價格與損益（PnL）完整性**：套用或產生的經濟成交（fill），使用回報或計算的價格，保留對帳（reconciliation）後的平均進場價格與未實現損益（PnL）。
+1. **ID 確定性**：合成 `trade_id` 與 `venue_order_id` 是邏輯事件的確定性函數，因此重放會跨重啟對它們去重。
+
+> Incomplete or ambiguous bounded history therefore does not claim to reconstruct historical average
+> entry price or realized PnL. It recovers the order record and leaves unsupported historical
+> economics unapplied.
+
+因此，不完整或模糊的有界歷史不會宣稱能重構歷史平均進場價格或已實現損益（PnL）。它恢復委託（order）紀錄，並讓不受支援的歷史經濟數字保持未套用。
+
 ## 相關指南
 
-- [即時交易（live trading）](../../../docs/concepts/live.md)：節點生命週期、配置、指標與關閉。
-- [配置即時交易（live trading）節點](../../../docs/how_to/configure_live_trading.md)：節點與引擎配置。
-- [Adapters](../../../docs/concepts/adapters.md)：venue 連線。
-- [Execution](../../../docs/concepts/execution/index.md)：命令結果與執行流程。
+- [即時交易（live trading）](../../../../docs/concepts/live.md)：節點生命週期、配置、指標與關閉。
+- [配置即時交易（live trading）節點](../../../../docs/how_to/configure_live_trading.md)：節點與引擎配置。
+- [Adapters](../../../../docs/concepts/adapters.md)：venue 連線。
+- [Execution](../../../../docs/concepts/execution/index.md)：命令結果與執行流程。
 
 ## 譯註
 
@@ -338,3 +409,4 @@ flowchart TD
 - 新詞處理（皆未動 glossary，建議見翻譯報告）：zero-crossing 譯「零軸穿越（zero-crossing）」、tolerance 譯「容差（tolerance）」、synthetic fill 譯「合成成交（fill）」、lifecycle 譯「生命週期」（corpus 既有 39 檔高頻自然化用法）。
 - 所有權（ownership）在 glossary 登錄為 Rust 語境；本頁用於 NETTING 委託（order）／部位（position）歸屬語境，仍每次括注以通過機械 gate。
 - 本頁無 Python import 語境，無 v1 `nautilus_trader.(model|common).` 深 import 殘留。
+- 本頁由 W0 結構遷移自查 concepts/reconciliation.md 遷入，並併入原 concepts/execution.md 的「對帳（reconciliation）回報」節族（回報變體表／各變體使用時機／僅委託成交投影／外部委託建立——兩頁無同一概念的重複整節，併入為唯一份）；節序已按 rc7 新骨架重排（runtime 檢查升為 H2、情境四表歸入常見情境），逐節內容對齊屬 W2a。

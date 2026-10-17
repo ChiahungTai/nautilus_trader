@@ -37,13 +37,13 @@
 | actors | [docs](../docs/concepts/actors.md) | [譯文](docs-zh/concepts/actors.md) | ✅ |
 | adapters | [docs](../docs/concepts/adapters.md) | [譯文](docs-zh/concepts/adapters.md) | ✅ |
 | architecture | [docs](../docs/concepts/architecture.md) | [譯文](docs-zh/concepts/architecture.md) | ✅ |
+| behavioral_models | [docs](../docs/concepts/behavioral_models.md) | — | ⬜ |
 | cache | [docs](../docs/concepts/cache.md) | [譯文](docs-zh/concepts/cache.md) | ✅ |
 | configuration | [docs](../docs/concepts/configuration.md) | [譯文](docs-zh/concepts/configuration.md) | ✅ |
 | continuous_futures | [docs](../docs/concepts/continuous_futures.md) | [譯文](docs-zh/concepts/continuous_futures.md) | ✅ |
 | custom_data | [docs](../docs/concepts/custom_data.md) | [譯文](docs-zh/concepts/custom_data.md) | ✅ |
 | dst | [docs](../docs/concepts/dst.md) | [譯文](docs-zh/concepts/dst.md) | ✅ |
 | event_sourcing | [docs](../docs/concepts/event_sourcing.md) | [譯文](docs-zh/concepts/event_sourcing.md) | ✅ |
-| execution | [docs](../docs/concepts/execution/index.md) | [譯文](docs-zh/concepts/execution.md) | ✅ |
 | greeks | [docs](../docs/concepts/greeks.md) | [譯文](docs-zh/concepts/greeks.md) | ✅ |
 | index | [docs](../docs/concepts/index.md) | [譯文](docs-zh/concepts/index.md) | ✅ |
 | live | [docs](../docs/concepts/live.md) | [譯文](docs-zh/concepts/live.md) | ✅ |
@@ -55,7 +55,7 @@
 | overview | [docs](../docs/concepts/overview.md) | [譯文](docs-zh/concepts/overview.md) | ✅ |
 | portfolio | [docs](../docs/concepts/portfolio.md) | [譯文](docs-zh/concepts/portfolio.md) | ✅ |
 | positions | [docs](../docs/concepts/positions.md) | [譯文](docs-zh/concepts/positions.md) | ✅ |
-| reconciliation | [docs](../docs/concepts/execution/reconciliation.md) | [譯文](docs-zh/concepts/reconciliation.md) | ✅ |
+| python | [docs](../docs/concepts/python.md) | — | ⬜ |
 | reports | [docs](../docs/concepts/reports.md) | [譯文](docs-zh/concepts/reports.md) | ✅ |
 | rust | [docs](../docs/concepts/rust.md) | [譯文](docs-zh/concepts/rust.md) | ✅ |
 | strategies | [docs](../docs/concepts/strategies.md) | [譯文](docs-zh/concepts/strategies.md) | ✅ |
@@ -63,7 +63,7 @@
 | value_types | [docs](../docs/concepts/value_types.md) | [譯文](docs-zh/concepts/value_types.md) | ✅ |
 | visualization | [docs](../docs/concepts/visualization.md) | [譯文](docs-zh/concepts/visualization.md) | ✅ |
 
-### concepts/backtesting（9）
+### concepts/backtesting（10）
 
 | 頁 | 原文 | 譯文 | 狀態 |
 |---|---|---|---|
@@ -75,13 +75,15 @@
 | fill-models | [docs](../docs/concepts/backtesting/fill-models.md) | [譯文](docs-zh/concepts/backtesting/fill-models.md) | ✅ |
 | fill-prices-and-matching | [docs](../docs/concepts/backtesting/fill-prices-and-matching.md) | [譯文](docs-zh/concepts/backtesting/fill-prices-and-matching.md) | ✅ |
 | index | [docs](../docs/concepts/backtesting/index.md) | [譯文](docs-zh/concepts/backtesting/index.md) | ✅ |
+| simulation-modules | [docs](../docs/concepts/backtesting/simulation-modules.md) | — | ⬜ |
 | trade-execution | [docs](../docs/concepts/backtesting/trade-execution.md) | [譯文](docs-zh/concepts/backtesting/trade-execution.md) | ✅ |
 
-### concepts/data（13）
+### concepts/data（14）
 
 | 頁 | 原文 | 譯文 | 狀態 |
 |---|---|---|---|
 | bar | [docs](../docs/concepts/data/bar.md) | [譯文](docs-zh/concepts/data/bar.md) | ✅ |
+| catalog | [docs](../docs/concepts/data/catalog.md) | — | ⬜ |
 | funding_rate_update | [docs](../docs/concepts/data/funding_rate_update.md) | [譯文](docs-zh/concepts/data/funding_rate_update.md) | ✅ |
 | index | [docs](../docs/concepts/data/index.md) | [譯文](docs-zh/concepts/data/index.md) | ✅ |
 | index_price_update | [docs](../docs/concepts/data/index_price_update.md) | [譯文](docs-zh/concepts/data/index_price_update.md) | ✅ |
@@ -91,7 +93,7 @@
 | option_greeks | [docs](../docs/concepts/data/option_greeks.md) | [譯文](docs-zh/concepts/data/option_greeks.md) | ✅ |
 | order_book_delta | [docs](../docs/concepts/data/order_book_delta.md) | [譯文](docs-zh/concepts/data/order_book_delta.md) | ✅ |
 | order_book_deltas | [docs](../docs/concepts/data/order_book_deltas.md) | [譯文](docs-zh/concepts/data/order_book_deltas.md) | ✅ |
-| order_book_depth10 | [docs](../docs/concepts/data/order_book_depth.md) | [譯文](docs-zh/concepts/data/order_book_depth10.md) | ✅ |
+| order_book_depth | [docs](../docs/concepts/data/order_book_depth.md) | [譯文](docs-zh/concepts/data/order_book_depth.md) | ✅ |
 | quote_tick | [docs](../docs/concepts/data/quote_tick.md) | [譯文](docs-zh/concepts/data/quote_tick.md) | ✅ |
 | trade_tick | [docs](../docs/concepts/data/trade_tick.md) | [譯文](docs-zh/concepts/data/trade_tick.md) | ✅ |
 
@@ -121,6 +123,15 @@
 | position_changed | [docs](../docs/concepts/events/position_changed.md) | [譯文](docs-zh/concepts/events/position_changed.md) | ✅ |
 | position_closed | [docs](../docs/concepts/events/position_closed.md) | [譯文](docs-zh/concepts/events/position_closed.md) | ✅ |
 | position_opened | [docs](../docs/concepts/events/position_opened.md) | [譯文](docs-zh/concepts/events/position_opened.md) | ✅ |
+
+### concepts/execution（4；W0 結構遷移自 concepts/{execution,reconciliation}.md——節 mapping 見 reports/docs-zh-reconciliation/w0-mapping.md）
+
+| 頁 | 原文 | 譯文 | 狀態 |
+|---|---|---|---|
+| index | [docs](../docs/concepts/execution/index.md) | [譯文](docs-zh/concepts/execution/index.md) | ✅ |
+| reconciliation | [docs](../docs/concepts/execution/reconciliation.md) | [譯文](docs-zh/concepts/execution/reconciliation.md) | ✅ |
+| algorithms | [docs](../docs/concepts/execution/algorithms.md) | [譯文](docs-zh/concepts/execution/algorithms.md) | ✅ |
+| policies | [docs](../docs/concepts/execution/policies.md) | — | ⬜ |
 
 ### concepts/instruments（20）
 
@@ -174,12 +185,13 @@
 | how_to/write_rust_strategy | [docs](../docs/how_to/write_rust_strategy.md) | [譯文](docs-zh/how_to/write_rust_strategy.md) | ✅ |
 | developer_guide/rust | [docs](../docs/developer_guide/rust.md) | [譯文](docs-zh/developer_guide/rust.md) | ✅ |
 
-### developer_guide 其餘（18；使用者 2026-08-19 決策全譯——學習 NT 開發與測試流程）
+### developer_guide 其餘（21；使用者 2026-08-19 決策全譯——學習 NT 開發與測試流程）
 
 | 頁 | 原文 | 譯文 | 狀態 |
 |---|---|---|---|
 | adapters | [docs](../docs/developer_guide/adapters.md) | [譯文](docs-zh/developer_guide/adapters.md) | ✅ |
 | benchmarking | [docs](../docs/developer_guide/benchmarking.md) | [譯文](docs-zh/developer_guide/benchmarking.md) | ✅ |
+| callback_dispatch | [docs](../docs/developer_guide/callback_dispatch.md) | — | ⬜ |
 | coding_standards | [docs](../docs/developer_guide/coding_standards.md) | [譯文](docs-zh/developer_guide/coding_standards.md) | ✅ |
 | design_principles | [docs](../docs/developer_guide/design_principles.md) | [譯文](docs-zh/developer_guide/design_principles.md) | ✅ |
 | docs | [docs](../docs/developer_guide/docs.md) | [譯文](docs-zh/developer_guide/docs.md) | ✅ |
@@ -189,7 +201,9 @@
 | markdown_style | [docs](../docs/developer_guide/markdown_style.md) | [譯文](docs-zh/developer_guide/markdown_style.md) | ✅ |
 | plugins | [docs](../docs/developer_guide/plugins.md) | [譯文](docs-zh/developer_guide/plugins.md) | ✅ |
 | python | [docs](../docs/developer_guide/python.md) | [譯文](docs-zh/developer_guide/python.md) | ✅ |
+| python_adapters | [docs](../docs/developer_guide/python_adapters.md) | — | ⬜ |
 | releases | [docs](../docs/developer_guide/releases.md) | [譯文](docs-zh/developer_guide/releases.md) | ✅ |
+| runtime_conformance | [docs](../docs/developer_guide/runtime_conformance.md) | — | ⬜ |
 | security | [docs](../docs/developer_guide/security.md) | [譯文](docs-zh/developer_guide/security.md) | ✅ |
 | shell | [docs](../docs/developer_guide/shell.md) | [譯文](docs-zh/developer_guide/shell.md) | ✅ |
 | spec_data_testing | [docs](../docs/developer_guide/spec_data_testing.md) | [譯文](docs-zh/developer_guide/spec_data_testing.md) | ✅ |

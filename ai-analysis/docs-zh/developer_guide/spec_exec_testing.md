@@ -2233,7 +2233,7 @@ Python `ExecTesterConfig` 全部參數的快速參考。預設值為建構後解
 
 ## 譯註
 
-1. denied 與 rejected 是兩個不同事件族：`OrderDenied` 是本地（adapter／引擎）拒絕，`OrderRejected`／`OrderCancelRejected`／`OrderModifyRejected` 是 venue 端駁回。譯文依 corpus 既定慣例（見 concepts/execution.md 譯註）以「拒絕（denied）」與「駁回（rejected）」區分，讀原文程式碼時請對照事件型別而非中文字面。
+1. denied 與 rejected 是兩個不同事件族：`OrderDenied` 是本地（adapter／引擎）拒絕，`OrderRejected`／`OrderCancelRejected`／`OrderModifyRejected` 是 venue 端駁回。譯文依 corpus 既定慣例（見 concepts/execution/index.md 譯註）以「拒絕（denied）」與「駁回（rejected）」區分，讀原文程式碼時請對照事件型別而非中文字面。
 2. 測試 ID 的跳號（如 Group 4 用 E30-E36、Group 5 用 E40-E44、Group 10 缺 E93/E95/E97/E98）是原文刻意採用的 spaced numbering——在既有編號間保留插入空間，便於新增測試而不重新編號，非譯文缺漏。
 3. 本頁未登錄於 glossary 的詞依以下方式處理（建議已列於翻譯報告，待裁決）：post-only／reduce-only／TOB／TIF／bracket／smoke test／mock／fixture 語境保留英文或沿用 corpus 既有譯法；「停損單（stop order）」「觸發價（trigger price）」「條件單（conditional order）」「取消重送（cancel-replace）」「選擇權（options）」「冪等（idempotent）」採自然化或首次括注譯法。
-4. 「Ambiguous outcome failures」（結果不明的失敗）一節的通過準則是本頁方法論核心：venue 結果未知時不得發出終態駁回事件——與 concepts/execution.md 的「命令結果依證據分類（確定本地失敗／確定結果／未知 live 結果）」同一設計原則，可互相對照閱讀。
+4. 「Ambiguous outcome failures」（結果不明的失敗）一節的通過準則是本頁方法論核心：venue 結果未知時不得發出終態駁回事件——與 concepts/execution/index.md 的「命令結果依證據分類（確定本地失敗／確定結果／未知 live 結果）」同一設計原則，可互相對照閱讀。

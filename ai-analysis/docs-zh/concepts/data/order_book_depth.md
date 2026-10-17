@@ -1,15 +1,16 @@
-# OrderBookDepth10（十檔深度快照）
+# OrderBookDepth（十檔深度快照）
 
 > 原文：[docs/concepts/data/order_book_depth.md](../../../../docs/concepts/data/order_book_depth.md) · 最後對齊 `2b5a5534e4`
+> W0 改名（2026-10-17）：`OrderBookDepth10` → `OrderBookDepth`（頁路徑同步由 order_book_depth10.md 改名）；正文術語已改、程式碼範例與敘述仍為舊語義，內容對齊屬後續波次——見 [w0-mapping.md](../../../reports/docs-zh-reconciliation/w0-mapping.md)
 > 譯名依據：[glossary](../../../glossary.md) · [目錄](../../../README.md)
 
 ## 導讀
 
-data/ 群的訂簿快照頁——`OrderBookDepth10` 承載固定 10 個買方與 10 個賣方檔位的自足式深度快照（depth snapshot）。當 venue 發布固定深度報價而非增量 delta 時由 adapter 產出；消費端不需維護遞增 book 狀態即可讀取當前十檔。與 [QuoteTick](../../../../docs/concepts/data/quote_tick.md)（逐筆報價）、[OrderBookDelta](../../../../docs/concepts/data/order_book_delta.md)（增量串流）互補。
+data/ 群的訂簿快照頁——`OrderBookDepth` 承載固定 10 個買方與 10 個賣方檔位的自足式深度快照（depth snapshot）。當 venue 發布固定深度報價而非增量 delta 時由 adapter 產出；消費端不需維護遞增 book 狀態即可讀取當前十檔。與 [QuoteTick](../../../../docs/concepts/data/quote_tick.md)（逐筆報價）、[OrderBookDelta](../../../../docs/concepts/data/order_book_delta.md)（增量串流）互補。
 
 ## 正文
 
-`OrderBookDepth10` 代表固定深度的 book 更新，最多包含 10 個買方檔位與 10 個賣方檔位。當 venue（交易場所）發布自足式深度快照（depth snapshot）而非增量 delta 時，使用此型別。
+`OrderBookDepth` 代表固定深度的 book 更新，最多包含 10 個買方檔位與 10 個賣方檔位。當 venue（交易場所）發布自足式深度快照（depth snapshot）而非增量 delta 時，使用此型別。
 
 > This type is not interchangeable with incremental `OrderBookDelta` streams.
 
