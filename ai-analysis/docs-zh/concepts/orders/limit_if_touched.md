@@ -84,7 +84,7 @@ order: LimitIfTouchedOrder = self.order_factory.limit_if_touched(
 
 - [Orders](../../../../docs/concepts/orders/index.md#trigger-type) — 觸發類型與其他執行指示。
 - [Emulated 委託（order）](../../../../docs/concepts/orders/emulated.md) — 在不原生支援的 venue 上模擬條件單（conditional order）。
-- [Execution](../../../../docs/concepts/execution.md) — 委託（order）如何送達 venue、成交（fill）如何被處理。
+- [Execution](../../../../docs/concepts/execution/index.md) — 委託（order）如何送達 venue、成交（fill）如何被處理。
 
 ## 譯註
 

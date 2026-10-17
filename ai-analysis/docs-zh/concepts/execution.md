@@ -1,6 +1,6 @@
 # 執行（Execution）
 
-> 原文：[docs/concepts/execution.md](../../../docs/concepts/execution.md) · 最後對齊 `77ca77bd8d`
+> 原文：[docs/concepts/execution.md](../../../docs/concepts/execution/index.md) · 最後對齊 `77ca77bd8d`
 > 譯名依據：[glossary](../../glossary.md) · [目錄](../../README.md)
 
 ## 導讀
@@ -119,7 +119,7 @@ live 引擎起初讓未知結果保持在途（inflight），同時以串流更�
 - `PENDING_UPDATE`：修改等待確認。
 - `PENDING_CANCEL`：取消等待確認。
 
-live 對帳（reconciliation）如何監控並解決這些狀態，見[runtime 檢查](../../../docs/concepts/reconciliation.md#runtime-checks)。
+live 對帳（reconciliation）如何監控並解決這些狀態，見[runtime 檢查](../../../docs/concepts/execution/reconciliation.md#runtime-checks)。
 
 ## 委託（order）拒絕（denied）原因
 
@@ -267,7 +267,7 @@ venue 部位（position）模式可能需要 adapter 專屬配置，例如 [Bina
 - 提交與修改速率限制。
 - 交易狀態限制（`ACTIVE`、`HALTED`、`REDUCING`）。
 
-若提交時的風控檢查失敗，系統會產生帶標準化[原因碼](../../../docs/concepts/execution.md#order-denied-reasons)的 `OrderDenied` 事件。若修改時的風控檢查失敗，則產生 `OrderModifyRejected` 事件。
+若提交時的風控檢查失敗，系統會產生帶標準化[原因碼](../../../docs/concepts/execution/index.md#order-denied-reasons)的 `OrderDenied` 事件。若修改時的風控檢查失敗，則產生 `OrderModifyRejected` 事件。
 
 ### 交易狀態
 
@@ -330,7 +330,7 @@ Python 執行演算法（execution algorithm）提供快取與 Portfolio 存取�
 註冊後，訊息匯流排（message bus）會將委託（order）路由到 `ExecAlgorithmId` 與其 `exec_algorithm_id` 相符的演算法。可選的 `exec_algorithm_params` 欄位是 `Mapping[str, str]`。覆寫 `on_order_list(...)` 可將清單作為單位處理；其預設實作會將每筆委託（order）傳給 `on_order(...)`。
 
 :::warning
-在執行委託（order）前，先驗證必要的 `exec_algorithm_params` 鍵並解析其字串值。當委託（order）無法執行時，以標準化[原因碼](../../../docs/concepts/execution.md#order-denied-reasons)呼叫 `deny_order(...)`，例如
+在執行委託（order）前，先驗證必要的 `exec_algorithm_params` 鍵並解析其字串值。當委託（order）無法執行時，以標準化[原因碼](../../../docs/concepts/execution/index.md#order-denied-reasons)呼叫 `deny_order(...)`，例如
 `VALIDATION_FAILED: horizon_secs not found in exec_algorithm_params`。
 :::
 
@@ -452,7 +452,7 @@ config = LiveExecEngineConfig(
 ```
 
 :::warning
-請依 venue 的執行合約選擇此設定。預設 `False` 保護本地狀態，但在 venue 合法超額成交（overfill）後可能留下差異。`True` 會套用超額數量，且不能取代重複成交（fill）偵測。請使用[執行對帳（reconciliation）](../../../docs/concepts/reconciliation.md)偵測差異。
+請依 venue 的執行合約選擇此設定。預設 `False` 保護本地狀態，但在 venue 合法超額成交（overfill）後可能留下差異。`True` 會套用超額數量，且不能取代重複成交（fill）偵測。請使用[執行對帳（reconciliation）](../../../docs/concepts/execution/reconciliation.md)偵測差異。
 :::
 
 ## 成交（fill）修正（fill correction）
@@ -481,7 +481,7 @@ adapter 必須在重開（reopen）型修正、或讓委託（order）保持可�
 
 該事件不會重述成交（fill）價格，因此 venue 的價格調整無法以單一修正表達。
 
-打斷（break）依 venue 以不同方式到達客戶端。FIX venue 透過 [`ExecType <150>`](https://www.onixs.biz/fix-dictionary/5.0.sp2/tagnum_150.html) 值 `H`（trade cancel）與 `G`（trade correct）發出訊號。以帶外方式通知的 venue，則讓打斷（break）透過[執行對帳（reconciliation）](../../../docs/concepts/reconciliation.md)浮現。
+打斷（break）依 venue 以不同方式到達客戶端。FIX venue 透過 [`ExecType <150>`](https://www.onixs.biz/fix-dictionary/5.0.sp2/tagnum_150.html) 值 `H`（trade cancel）與 `G`（trade correct）發出訊號。以帶外方式通知的 venue，則讓打斷（break）透過[執行對帳（reconciliation）](../../../docs/concepts/execution/reconciliation.md)浮現。
 
 ### venue 參考資料
 
@@ -500,7 +500,7 @@ Nautilus adapter 在 venue 於 adapter 消費的串流上發布作廢（void）�
 
 ## 對帳（reconciliation）回報
 
-執行引擎（execution engine）消費來自 live adapter 的四種對帳（reconciliation）回報變體。當快取中缺少對應委託（order）時，各變體有不同的正常角色。有明確界限的歷史可改用[僅委託（order）成交（fill）投影](../../../docs/concepts/execution.md#orderonly-fill-projection)。
+執行引擎（execution engine）消費來自 live adapter 的四種對帳（reconciliation）回報變體。當快取中缺少對應委託（order）時，各變體有不同的正常角色。有明確界限的歷史可改用[僅委託（order）成交（fill）投影](../../../docs/concepts/execution/reconciliation.md#order-only-fill-projection)。
 
 | 變體                 | 用途                    | 缺少委託（order）時的行動                  |
 | -------------------- | ----------------------- | ------------------------------------------- |
@@ -524,7 +524,7 @@ adapter 選擇與 venue 事件相符的變體：
 
 在啟動對帳（reconciliation）期間，有界限的歷史回報可以證明委託（order）的狀態與成交（fill）數量，但無法證明其成交（fill）屬於當前部位（position）生命週期。此時引擎只將 `OrderFilled` 事件投影到委託（order）上。委託（order）達到回報的精確狀態，而該成交（fill）不會建立或改變部位（position），也不更新投資組合（portfolio）經濟數字。
 
-此投影僅適用於對帳（reconciliation）恢復。原始回報仍可用，且權威的部位（position）回報可另行對帳（reconciliation）當前 venue 部位（position）。所需證據見[界限歷史安全性](../../../docs/concepts/reconciliation.md#bounded-history-safety)。
+此投影僅適用於對帳（reconciliation）恢復。原始回報仍可用，且權威的部位（position）回報可另行對帳（reconciliation）當前 venue 部位（position）。所需證據見[界限歷史安全性](../../../docs/concepts/execution/reconciliation.md#bounded-history-safety)。
 
 ### 外部委託（external order）的建立
 
@@ -545,7 +545,7 @@ adapter 選擇與 venue 事件相符的變體：
 ## 相關指南
 
 - [Events](../../../docs/concepts/events/)：委託（order）與部位（position）事件型別與派發。
-- [執行對帳（reconciliation）](../../../docs/concepts/reconciliation.md)：live 狀態恢復與 runtime 一致性檢查。
+- [執行對帳（reconciliation）](../../../docs/concepts/execution/reconciliation.md)：live 狀態恢復與 runtime 一致性檢查。
 - [Order book](../../../docs/concepts/order_book.md)：公共與 own order book 行為。
 - [Orders](../../../docs/concepts/orders/)：委託（order）型別與管理。
 - [Positions](../../../docs/concepts/positions.md)：從執行追蹤部位（position）。

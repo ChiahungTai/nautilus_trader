@@ -214,7 +214,7 @@ Strategy 透過特定回呼（callback）（如 `on_order_filled()`）或彙總�
 
 - [Orders](../../../../docs/concepts/orders/) — 委託（order）型別與狀態機。
 - [Positions](../../../../docs/concepts/positions.md) — 部位（position）生命週期與損益（PnL）。
-- [Execution](../../../../docs/concepts/execution.md) — 執行流程與風控檢查。
+- [Execution](../../../../docs/concepts/execution/index.md) — 執行流程與風控檢查。
 - [Strategies](../../../../docs/concepts/strategies.md) — strategy 中的處理器（handler）實作。
 - [Architecture](../../../../docs/concepts/architecture.md) — 資料與執行流模式。
 

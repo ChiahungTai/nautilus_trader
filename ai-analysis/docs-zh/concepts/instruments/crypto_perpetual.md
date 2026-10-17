@@ -142,7 +142,6 @@ ethusdt_perp = CryptoPerpetual(
 建立或消費 `CryptoPerpetual` 金融商品（instrument）的代表性 adapter 包括：
 
 - [Binance](../../../../docs/integrations/binance.md) — USD-M 與 COIN-M 永續期貨。
-- [BitMEX](../../../../docs/integrations/bitmex.md) — 反向與線性永續合約。
 - [Bybit](../../../../docs/integrations/bybit.md) — 線性與反向永續產品。
 - [dYdX](../../../../docs/integrations/dydx.md) — 永續市場。
 - [Hyperliquid](../../../../docs/integrations/hyperliquid.md) — 永續市場。
@@ -154,7 +153,7 @@ ethusdt_perp = CryptoPerpetual(
 
 - [Data](../../../../docs/concepts/data/) — 涵蓋標記價格（mark price）、指數價格（index price）與資金費率（funding rate）更新。
 - [Options](../../../../docs/concepts/options.md) — 涵蓋選擇權專屬的金融商品（instrument）型別。
-- [Execution](../../../../docs/concepts/execution.md) — 說明委託（order）抵達 venue 前的精度與名目金額（notional）檢查。
+- [Execution](../../../../docs/concepts/execution/index.md) — 說明委託（order）抵達 venue 前的精度與名目金額（notional）檢查。
 
 ## 譯註
 

@@ -5,7 +5,7 @@
 
 ## 導讀
 
-data/ 群的逐筆資料頁之一——`QuoteTick` 承載單一金融商品（instrument）最佳報價層（top of book）的買賣價量。由 venue 端 adapter 發布、資料引擎（data engine）分派給訂閱者；回測中 L1 撮合以 quote 為基準，它也是 quote 對 bar 聚合的輸入。與 [TradeTick](../../../../docs/concepts/data/trade_tick.md)（撮合事件逐筆）、[OrderBookDepth10](../../../../docs/concepts/data/order_book_depth10.md)（固定十檔快照）互補。
+data/ 群的逐筆資料頁之一——`QuoteTick` 承載單一金融商品（instrument）最佳報價層（top of book）的買賣價量。由 venue 端 adapter 發布、資料引擎（data engine）分派給訂閱者；回測中 L1 撮合以 quote 為基準，它也是 quote 對 bar 聚合的輸入。與 [TradeTick](../../../../docs/concepts/data/trade_tick.md)（撮合事件逐筆）、[OrderBookDepth10](../../../../docs/concepts/data/order_book_depth.md)（固定十檔快照）互補。
 
 ## 正文
 
@@ -72,7 +72,7 @@ quote = QuoteTick(
 
 ## 相關指南
 
-- [OrderBookDepth10](../../../../docs/concepts/data/order_book_depth10.md) 涵蓋含頂部檔位的固定深度快照（depth snapshot）。
+- [OrderBookDepth10](../../../../docs/concepts/data/order_book_depth.md) 涵蓋含頂部檔位的固定深度快照（depth snapshot）。
 - [bar 與聚合](../../../../docs/concepts/data/index.md#bars-and-aggregation) 涵蓋 quote 對 bar 的聚合。
 - [Python API 參考](https://nautilustrader.io/docs/python-api-latest/model/data.html) 列出 Python 成員。
 

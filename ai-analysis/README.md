@@ -43,7 +43,7 @@
 | custom_data | [docs](../docs/concepts/custom_data.md) | [譯文](docs-zh/concepts/custom_data.md) | ✅ |
 | dst | [docs](../docs/concepts/dst.md) | [譯文](docs-zh/concepts/dst.md) | ✅ |
 | event_sourcing | [docs](../docs/concepts/event_sourcing.md) | [譯文](docs-zh/concepts/event_sourcing.md) | ✅ |
-| execution | [docs](../docs/concepts/execution.md) | [譯文](docs-zh/concepts/execution.md) | ✅ |
+| execution | [docs](../docs/concepts/execution/index.md) | [譯文](docs-zh/concepts/execution.md) | ✅ |
 | greeks | [docs](../docs/concepts/greeks.md) | [譯文](docs-zh/concepts/greeks.md) | ✅ |
 | index | [docs](../docs/concepts/index.md) | [譯文](docs-zh/concepts/index.md) | ✅ |
 | live | [docs](../docs/concepts/live.md) | [譯文](docs-zh/concepts/live.md) | ✅ |
@@ -55,7 +55,7 @@
 | overview | [docs](../docs/concepts/overview.md) | [譯文](docs-zh/concepts/overview.md) | ✅ |
 | portfolio | [docs](../docs/concepts/portfolio.md) | [譯文](docs-zh/concepts/portfolio.md) | ✅ |
 | positions | [docs](../docs/concepts/positions.md) | [譯文](docs-zh/concepts/positions.md) | ✅ |
-| reconciliation | [docs](../docs/concepts/reconciliation.md) | [譯文](docs-zh/concepts/reconciliation.md) | ✅ |
+| reconciliation | [docs](../docs/concepts/execution/reconciliation.md) | [譯文](docs-zh/concepts/reconciliation.md) | ✅ |
 | reports | [docs](../docs/concepts/reports.md) | [譯文](docs-zh/concepts/reports.md) | ✅ |
 | rust | [docs](../docs/concepts/rust.md) | [譯文](docs-zh/concepts/rust.md) | ✅ |
 | strategies | [docs](../docs/concepts/strategies.md) | [譯文](docs-zh/concepts/strategies.md) | ✅ |
@@ -91,7 +91,7 @@
 | option_greeks | [docs](../docs/concepts/data/option_greeks.md) | [譯文](docs-zh/concepts/data/option_greeks.md) | ✅ |
 | order_book_delta | [docs](../docs/concepts/data/order_book_delta.md) | [譯文](docs-zh/concepts/data/order_book_delta.md) | ✅ |
 | order_book_deltas | [docs](../docs/concepts/data/order_book_deltas.md) | [譯文](docs-zh/concepts/data/order_book_deltas.md) | ✅ |
-| order_book_depth10 | [docs](../docs/concepts/data/order_book_depth10.md) | [譯文](docs-zh/concepts/data/order_book_depth10.md) | ✅ |
+| order_book_depth10 | [docs](../docs/concepts/data/order_book_depth.md) | [譯文](docs-zh/concepts/data/order_book_depth10.md) | ✅ |
 | quote_tick | [docs](../docs/concepts/data/quote_tick.md) | [譯文](docs-zh/concepts/data/quote_tick.md) | ✅ |
 | trade_tick | [docs](../docs/concepts/data/trade_tick.md) | [譯文](docs-zh/concepts/data/trade_tick.md) | ✅ |
 

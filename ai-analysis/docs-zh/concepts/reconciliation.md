@@ -1,6 +1,6 @@
 # 執行對帳（Execution Reconciliation）
 
-> 原文：[docs/concepts/reconciliation.md](../../../docs/concepts/reconciliation.md) · 最後對齊 `1c9513641e`
+> 原文：[docs/concepts/reconciliation.md](../../../docs/concepts/execution/reconciliation.md) · 最後對齊 `1c9513641e`
 > 譯名依據：[glossary](../../glossary.md) · [目錄](../../README.md)
 
 ## 導讀
@@ -11,7 +11,7 @@
 
 執行對帳（reconciliation）讓 venue 實際的委託（order）與部位（position）狀態，和系統內部的事件溯源（event sourcing）狀態對齊。本指南說明啟動時的狀態恢復，以及偵測 runtime 差異的持續檢查。
 
-未解決的 live 命令結果是狀態分歧的來源之一。Nautilus 如何分類本地失敗、確定結果與未知結果，見[命令結果](../../../docs/concepts/execution.md#command-outcomes)。
+未解決的 live 命令結果是狀態分歧的來源之一。Nautilus 如何分類本地失敗、確定結果與未知結果，見[命令結果](../../../docs/concepts/execution/index.md#command-outcomes)。
 
 完整的節點生命週期見[即時交易（live trading）](../../../docs/concepts/live.md)。可用設定與建議值見[配置即時交易（live trading）節點](../../../docs/how_to/configure_live_trading.md#executionengine-configuration)。
 
@@ -47,7 +47,7 @@
 未認領的外部委託（external order）使用 strategy ID `EXTERNAL` 與標籤 `VENUE`。部位（position）對帳（reconciliation）期間產生的未認領委託（order），使用 strategy ID `EXTERNAL` 與標籤 `RECONCILIATION`。已認領的委託（order）與成交（fill）使用認領者的 strategy ID，且不帶 external／reconciliation 標籤，因此該 strategy 可以繼續管理恢復的狀態。
 
 :::tip
-要在 strategy 中偵測未認領的外部委託（external order），檢查 `order.strategy_id.value == "EXTERNAL"`。無論歸屬為何，這些委託（order）仍參與部位（position）追蹤與投資組合（portfolio）計算。歷史成交（fill）在適用時仍遵循[有界歷史安全性](../../../docs/concepts/reconciliation.md#bounded-history-safety)規則。
+要在 strategy 中偵測未認領的外部委託（external order），檢查 `order.strategy_id.value == "EXTERNAL"`。無論歸屬為何，這些委託（order）仍參與部位（position）追蹤與投資組合（portfolio）計算。歷史成交（fill）在適用時仍遵循[有界歷史安全性](../../../docs/concepts/execution/reconciliation.md#bounded-history-safety)規則。
 :::
 
 所有即時交易（live trading）選項，見 `LiveExecEngineConfig` [API 參考](https://nautilustrader.io/docs/python-api-latest/config.html#nautilus_trader.live.LiveExecEngineConfig)。
@@ -65,7 +65,7 @@ adapter 解析對帳（reconciliation）回報時需要金融商品（instrument
   > A live position that cannot be priced is never silently dropped.
 
   無法定價的 live 部位（position）絕不會被靜默丟棄。
-- 已關閉或歷史紀錄則記錄警告而不中止啟動。當 adapter 宣告有界歷史時，該紀錄還會將回報集標記為不完整，套用[有界歷史安全性](../../../docs/concepts/reconciliation.md#bounded-history-safety)規則。到期結算經常讓較舊成交（fill）仍引用的金融商品（instrument）除名。
+- 已關閉或歷史紀錄則記錄警告而不中止啟動。當 adapter 宣告有界歷史時，該紀錄還會將回報集標記為不完整，套用[有界歷史安全性](../../../docs/concepts/execution/reconciliation.md#bounded-history-safety)規則。到期結算經常讓較舊成交（fill）仍引用的金融商品（instrument）除名。
 
 ## 對帳（reconciliation）程序
 
@@ -135,7 +135,7 @@ flowchart TD
 
 為了相容，未宣告明確 `lookback_start` 的大量狀態（mass status）遵循既有的成交（fill）調整路徑。當回報的成交（fill）無法解釋當前 venue 部位（position）時，引擎可分析零軸穿越（zero-crossing）、移除已關閉生命週期，並產生一筆合成成交（fill）。
 
-對歷史截斷的 adapter，應透過[大量狀態（mass status）歷史合約](../../../docs/concepts/reconciliation.md#massstatus-history-contract)宣告，而不是依賴此推斷。
+對歷史截斷的 adapter，應透過[大量狀態（mass status）歷史合約](../../../docs/concepts/execution/reconciliation.md#mass-status-history-contract)宣告，而不是依賴此推斷。
 
 ### 有界歷史安全性
 
@@ -328,7 +328,7 @@ flowchart TD
 - [即時交易（live trading）](../../../docs/concepts/live.md)：節點生命週期、配置、指標與關閉。
 - [配置即時交易（live trading）節點](../../../docs/how_to/configure_live_trading.md)：節點與引擎配置。
 - [Adapters](../../../docs/concepts/adapters.md)：venue 連線。
-- [Execution](../../../docs/concepts/execution.md)：命令結果與執行流程。
+- [Execution](../../../docs/concepts/execution/index.md)：命令結果與執行流程。
 
 ## 譯註
 

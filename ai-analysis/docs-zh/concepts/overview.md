@@ -77,7 +77,7 @@ NautilusTrader 為 Python 與 Rust 都提供回測與 live 節點實作。sandbo
 
 ## Live 交易
 
-`LiveNode` 從多個資料與執行 client 攝取資料與事件，支援 demo、paper 與真實帳戶。Rust 原生節點（含其 PyO3 介面）在呼叫執行緒上運行 kernel 事件迴圈，非同步 I/O 與背景工作則使用共享的多執行緒 Tokio runtime。節點生命週期與風險考量見 [Live trading](../../../docs/concepts/live.md)，狀態恢復見[執行 對帳（reconciliation）](../../../docs/concepts/reconciliation.md)。
+`LiveNode` 從多個資料與執行 client 攝取資料與事件，支援 demo、paper 與真實帳戶。Rust 原生節點（含其 PyO3 介面）在呼叫執行緒上運行 kernel 事件迴圈，非同步 I/O 與背景工作則使用共享的多執行緒 Tokio runtime。節點生命週期與風險考量見 [Live trading](../../../docs/concepts/live.md)，狀態恢復見[執行 對帳（reconciliation）](../../../docs/concepts/execution/reconciliation.md)。
 
 ## 領域模型
 

@@ -13,9 +13,9 @@
 OKX 為例，帶你走完一整套即時交易（live trading）設定。
 
 關於節點生命週期，請參閱 [Live trading](../../../docs/concepts/live.md)；關於命令
-結果，請參閱 [Execution](../../../docs/concepts/execution.md#command-outcomes)；關於
+結果，請參閱 [Execution](../../../docs/concepts/execution/index.md#command-outcomes)；關於
 狀態恢復，請參閱
-[Execution reconciliation](../../../docs/concepts/reconciliation.md)；關於專案設定與
+[Execution reconciliation](../../../docs/concepts/execution/reconciliation.md)；關於專案設定與
 功能旗標（feature flag），請參閱
 [Rust](../../../docs/concepts/rust.md#project-setup) 概念指南。
 
@@ -92,7 +92,7 @@ let mut node = LiveNode::builder(trader_id, Environment::Live)?
 :::warning
 本範例為了簡化而停用對帳（reconciliation）。在生產環境中，請移除
 `.with_reconciliation(false)`，讓引擎在啟動時將快取狀態與 venue 對齊。請參閱
-[Execution reconciliation](../../../docs/concepts/reconciliation.md)。
+[Execution reconciliation](../../../docs/concepts/execution/reconciliation.md)。
 :::
 
 ## 新增 strategy 並執行

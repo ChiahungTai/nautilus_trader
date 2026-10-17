@@ -132,7 +132,7 @@ BinanceInstrumentProviderConfig(
 
 > Subscriptions, order submission, and execution reconciliation do not load instruments by themselves.
 
-訂閱、委託（order）提交與執行對帳（reconciliation）本身不會載入金融商品（instrument）。請將 adapter 配置為在啟動時載入每個需要的金融商品（instrument），或明確請求它，並等它進入快取之後再使用。對帳（reconciliation）如何處理金融商品（instrument）未載入的回報，見[金融商品（instrument）可用性](../../../docs/concepts/reconciliation.md#instrument-availability)。
+訂閱、委託（order）提交與執行對帳（reconciliation）本身不會載入金融商品（instrument）。請將 adapter 配置為在啟動時載入每個需要的金融商品（instrument），或明確請求它，並等它進入快取之後再使用。對帳（reconciliation）如何處理金融商品（instrument）未載入的回報，見[金融商品（instrument）可用性](../../../docs/concepts/execution/reconciliation.md#instrument-availability)。
 
 ## 資料 client
 
@@ -212,14 +212,14 @@ class MyStrategy(Strategy):
 > When an adapter supplies this contract, the engine can recover authoritative order state without
 > applying historical position or portfolio economics that the available evidence cannot support.
 
-當 adapter 提供此合約時，引擎能夠恢復權威的委託（order）狀態，而不套用現有證據無法支持的歷史部位（position）或投資組合（portfolio）經濟數字。見[界限歷史安全性](../../../docs/concepts/reconciliation.md#bounded-history-safety)。
+當 adapter 提供此合約時，引擎能夠恢復權威的委託（order）狀態，而不套用現有證據無法支持的歷史部位（position）或投資組合（portfolio）經濟數字。見[界限歷史安全性](../../../docs/concepts/execution/reconciliation.md#bounded-history-safety)。
 
 > Order commands and venue results are asynchronous. `OrderSubmitted` means that the adapter has
 > started the submission path, not that the venue has accepted the order.
 
 委託（order）命令與 venue 結果是非同步的。`OrderSubmitted` 表示 adapter 已展開提交路徑，不代表 venue 已接受該委託（order）。傳輸失敗可能讓結果維持未知，因此 adapter 會使用串流更新、查詢或對帳（reconciliation），而不是假定已被駁回（rejected）。
 
-對新的委託（order），`ExecutionEngine` 會使用明確選定的 client、venue 路由或配置的預設值。對既有委託（order）的後續命令，在已知來源時會回到其原始 client。從 strategy 視角管理委託（order），見[執行（Execution）](../../../docs/concepts/execution.md)指南。
+對新的委託（order），`ExecutionEngine` 會使用明確選定的 client、venue 路由或配置的預設值。對既有委託（order）的後續命令，在已知來源時會回到其原始 client。從 strategy 視角管理委託（order），見[執行（Execution）](../../../docs/concepts/execution/index.md)指南。
 
 :::tip
 要打造自訂 adapter，請見 [Adapter 開發者指南](../../../docs/developer_guide/adapters.md)。
@@ -228,7 +228,7 @@ class MyStrategy(Strategy):
 ## 相關指南
 
 - [即時交易（live trading）](../../../docs/concepts/live.md)：以 adapter 配置並執行即時交易（live trading）。
-- [執行（Execution）](../../../docs/concepts/execution.md)：經由 adapter 的委託（order）執行。
+- [執行（Execution）](../../../docs/concepts/execution/index.md)：經由 adapter 的委託（order）執行。
 - [資料](../../../docs/concepts/data/)：adapter 提供的市場資料。
 
 ## 譯註

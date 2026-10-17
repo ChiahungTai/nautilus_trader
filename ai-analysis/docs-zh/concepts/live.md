@@ -47,7 +47,7 @@ config 結構如何處理預設值、`T` 與 `Option<T>` 的語義差異，以�
 
 ## 執行對帳（reconciliation）
 
-提交、修改與取消命令的結果如何判定，見[命令結果](../../../docs/concepts/execution.md#command-outcomes)。
+提交、修改與取消命令的結果如何判定，見[命令結果](../../../docs/concepts/execution/index.md#command-outcomes)。
 
 啟動時，對帳（reconciliation）會在 trader 元件啟動之前，將快取中的委託（order）與部位（position）狀態，和 venue 回報對齊。之後可在節點運行期間，以持續檢查監控在途（in-flight）委託（order）、未成交（fill）委託（open order）、部位（position）與 own order book。
 
@@ -58,7 +58,7 @@ config 結構如何處理預設值、`T` 與 `Option<T>` 的語義差異，以�
 
 不完整或語義模糊的歷史，仍可在不改變部位（position）或投資組合（portfolio）經濟數字的前提下，恢復精確的委託（order）狀態。
 
-配置、恢復程序、runtime 檢查、情境與不變量（invariant），見[執行對帳（reconciliation）](../../../docs/concepts/reconciliation.md)。
+配置、恢復程序、runtime 檢查、情境與不變量（invariant），見[執行對帳（reconciliation）](../../../docs/concepts/execution/reconciliation.md)。
 
 ## Rust live runner 指標
 
@@ -201,7 +201,7 @@ actor 以 `subscribe_queue_state(...)` 訂閱，並透過 `on_queue_state(...)` 
 
 > Socket state is operational evidence, not an execution-command outcome.
 
-socket 傳輸狀態（socket transport state）是營運證據，不是執行命令的結果。斷線本身不會拒絕、取消或結案一筆在途（in-flight）命令；在[命令結果政策](../../../docs/concepts/execution.md#command-outcomes)之下，串流更新、查詢或對帳（reconciliation）才提供該證據。
+socket 傳輸狀態（socket transport state）是營運證據，不是執行命令的結果。斷線本身不會拒絕、取消或結案一筆在途（in-flight）命令；在[命令結果政策](../../../docs/concepts/execution/index.md#command-outcomes)之下，串流更新、查詢或對帳（reconciliation）才提供該證據。
 
 ### 端點標籤
 
@@ -240,11 +240,11 @@ config = LiveNodeConfig(shutdown_on_error=True)
 
 ## 相關指南
 
-- [執行對帳（reconciliation）](../../../docs/concepts/reconciliation.md)：狀態恢復與 runtime 一致性檢查。
+- [執行對帳（reconciliation）](../../../docs/concepts/execution/reconciliation.md)：狀態恢復與 runtime 一致性檢查。
 - [設定即時交易（live trading）節點](../../../docs/how_to/configure_live_trading.md)：節點與引擎配置。
 - [以 Rust 執行即時交易（live trading）](../../../docs/how_to/run_rust_live_trading.md)：Rust 節點設定與 venue 連線。
 - [Adapter](../../../docs/concepts/adapters.md)：venue 連線。
-- [執行（Execution）](../../../docs/concepts/execution.md)：命令結果與委託（order）執行。
+- [執行（Execution）](../../../docs/concepts/execution/index.md)：命令結果與委託（order）執行。
 - [訊息匯流排（message bus）](../../../docs/concepts/message_bus.md)：行程內的型別化發布（typed publish）與訂閱行為。
 - [回測（backtesting）](../../../docs/concepts/backtesting/)：部署前測試 strategy。
 

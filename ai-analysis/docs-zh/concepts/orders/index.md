@@ -284,7 +284,7 @@ NautilusTrader 可以在本地模擬 venue 原生不支援的委託（order）�
 ## 相關指南
 
 - [Events](../../../../docs/concepts/events/) — 委託（order）事件、部位（position）事件與處理器（handler）派發。
-- [Execution](../../../../docs/concepts/execution.md) — 委託（order）執行與成交（fill）處理。
+- [Execution](../../../../docs/concepts/execution/index.md) — 委託（order）執行與成交（fill）處理。
 - [Positions](../../../../docs/concepts/positions.md) — 由委託（order）成交（fill）建立的部位（position）。
 - [Strategies](../../../../docs/concepts/strategies.md) — 從 strategy 管理委託（order）。
 

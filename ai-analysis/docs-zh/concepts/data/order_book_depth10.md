@@ -1,6 +1,6 @@
 # OrderBookDepth10（十檔深度快照）
 
-> 原文：[docs/concepts/data/order_book_depth10.md](../../../../docs/concepts/data/order_book_depth10.md) · 最後對齊 `2b5a5534e4`
+> 原文：[docs/concepts/data/order_book_depth.md](../../../../docs/concepts/data/order_book_depth.md) · 最後對齊 `2b5a5534e4`
 > 譯名依據：[glossary](../../../glossary.md) · [目錄](../../../README.md)
 
 ## 導讀

@@ -70,4 +70,4 @@ mark = MarkPriceUpdate(
 - 原文對 API 參考站的站內絕對連結（`/docs/python-api-latest/...`）在譯文中改寫為完整的 `https://nautilustrader.io/docs/...` URL，連結目標相同（站內相對前綴在譯文位置無法解析；同 execution.md／strategies.md 慣例）。
 
 - 本頁 Python 範例用 v2 頂層 `nautilus_trader.model` import，無 v1 殘留。
-- 「強制平倉（liquidation）」沿用 [execution](../../../../docs/concepts/execution.md) 頁譯法（venue 主動的 ADL、強制平倉（liquidation）與結算事件家族）；「liquidation checks」指 venue 以標記價格（mark price）判斷部位（position）是否觸及維持保證金門檻。
+- 「強制平倉（liquidation）」沿用 [execution](../../../../docs/concepts/execution/index.md) 頁譯法（venue 主動的 ADL、強制平倉（liquidation）與結算事件家族）；「liquidation checks」指 venue 以標記價格（mark price）判斷部位（position）是否觸及維持保證金門檻。

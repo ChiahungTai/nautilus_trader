@@ -5,7 +5,7 @@
 
 ## 導讀
 
-orders/ 群最基礎的委託（order）型別頁——市價委託（market order）不指定價格，指示 venue 立即以最佳可得價格成交（fill）。適合「執行速度優先於精確價格」的場景（緊急風險削減、進入流動性佳且變動快速的市場），代價是沒有價格保護：價差成本、滑價與無市場可交易的風險都由下單方承擔。與 [Orders 索引](../../../../docs/concepts/orders/index.md)（委託（order）概念總覽與 order factory）、[Execution](../../../../docs/concepts/execution.md)（委託（order）送達 venue 的流程）互補。
+orders/ 群最基礎的委託（order）型別頁——市價委託（market order）不指定價格，指示 venue 立即以最佳可得價格成交（fill）。適合「執行速度優先於精確價格」的場景（緊急風險削減、進入流動性佳且變動快速的市場），代價是沒有價格保護：價差成本、滑價與無市場可交易的風險都由下單方承擔。與 [Orders 索引](../../../../docs/concepts/orders/index.md)（委託（order）概念總覽與 order factory）、[Execution](../../../../docs/concepts/execution/index.md)（委託（order）送達 venue 的流程）互補。
 
 ## 正文
 
@@ -67,7 +67,7 @@ order: MarketOrder = self.order_factory.market(
 ## 相關指南
 
 - [Orders](../../../../docs/concepts/orders/index.md) — 委託（order）概念、執行指示與 order factory。
-- [Execution](../../../../docs/concepts/execution.md) — 委託（order）如何送達 venue、成交（fill）如何被處理。
+- [Execution](../../../../docs/concepts/execution/index.md) — 委託（order）如何送達 venue、成交（fill）如何被處理。
 
 ## 譯註
 

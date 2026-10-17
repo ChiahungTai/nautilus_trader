@@ -69,7 +69,7 @@ order: MarketToLimitOrder = self.order_factory.market_to_limit(
 ## 相關指南
 
 - [Orders](../../../../docs/concepts/orders/index.md) — 委託（order）概念、執行指示與 order factory。
-- [Execution](../../../../docs/concepts/execution.md) — 委託（order）如何送達 venue、成交（fill）如何被處理。
+- [Execution](../../../../docs/concepts/execution/index.md) — 委託（order）如何送達 venue、成交（fill）如何被處理。
 
 ## 譯註
 

@@ -78,7 +78,7 @@ order: StopMarketOrder = self.order_factory.stop_market(
 
 - [Orders](../../../../docs/concepts/orders/index.md#trigger-type) — 觸發型別與其他執行指示。
 - [Emulated orders](../../../../docs/concepts/orders/emulated.md) — 在 venue 原生不支援條件單（conditional order）時，以 emulation 提供這類委託（order）。
-- [Execution](../../../../docs/concepts/execution.md) — 委託（order）如何送達 venue、成交（fill）如何被處理。
+- [Execution](../../../../docs/concepts/execution/index.md) — 委託（order）如何送達 venue、成交（fill）如何被處理。
 
 ## 譯註
 

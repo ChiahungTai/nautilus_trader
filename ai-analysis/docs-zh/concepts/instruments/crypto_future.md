@@ -135,7 +135,6 @@ btcusdt_future = CryptoFuture(
 
 建立或消費 `CryptoFuture` 金融商品（instrument）的代表性 adapter 包括：
 
-- [BitMEX](../../../../docs/integrations/bitmex.md) — 反向與線性的有日期期貨。
 - [Bybit](../../../../docs/integrations/bybit.md) — 加密期貨市場。
 - [Deribit](../../../../docs/integrations/deribit.md) — 有日期的加密期貨。
 - [OKX](../../../../docs/integrations/okx.md) — 有日期的加密期貨。

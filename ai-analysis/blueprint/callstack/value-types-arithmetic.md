@@ -3,7 +3,7 @@
 > **讀者**：排查「算術結果怪／精度不符／溢出崩潰」、或評估「改 core 型別誰受影響」的人。
 > **定位**：callstack-plan mech-4——精度／溢出行為的底層不變量（[plan](../callstack-plan.md)）。
 > **行號快照**：本 working tree 實讀（fork 持續 rebase on upstream nightly——行號會漂，符號名為主鍵，pattern 雙錨自動校正）。
-> **交叉引用**：[.tours value-types tour](../../../.tours/value-types.tour)（Findings #17 來源）、[docs/concepts/value_types.md](../../../docs/concepts/value_types.md)（行為契約；import 路徑仍 v1）、[crates/model/AGENTS.md](../../../crates/model/AGENTS.md)（fixed-point 所在 crate）。
+> **交叉引用**：[.tours value-types tour](../../../.tours/archived/value-types.tour)（Findings #17 來源）、[docs/concepts/value_types.md](../../../docs/concepts/value_types.md)（行為契約；import 路徑仍 v1）、[crates/model/AGENTS.md](../../../crates/model/AGENTS.md)（fixed-point 所在 crate）。
 
 ## 1. 入口總表
 

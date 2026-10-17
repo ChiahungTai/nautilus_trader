@@ -5,7 +5,7 @@
 
 ## 導讀
 
-events 群的成交（fill）作廢（void）事件頁——v2 的成交（fill）修正（fill correction）機制：venue 事後宣告一筆已申報的成交（fill）全部或部分失效，Nautilus 以本事件記錄、絕不以反向成交（fill）沖銷。委託（order）生命週期上，它可以把已成交（fill）的委託（order）推入 `VOIDED` 終態，或在重開（reopen）時讓數量回到運作中。與 [Events 索引](../../../../docs/concepts/events/index.md)（事件總覽與共通欄位）、[Execution](../../../../docs/concepts/execution.md)（成交（fill）修正（fill correction）節）互補。
+events 群的成交（fill）作廢（void）事件頁——v2 的成交（fill）修正（fill correction）機制：venue 事後宣告一筆已申報的成交（fill）全部或部分失效，Nautilus 以本事件記錄、絕不以反向成交（fill）沖銷。委託（order）生命週期上，它可以把已成交（fill）的委託（order）推入 `VOIDED` 終態，或在重開（reopen）時讓數量回到運作中。與 [Events 索引](../../../../docs/concepts/events/index.md)（事件總覽與共通欄位）、[Execution](../../../../docs/concepts/execution/index.md)（成交（fill）修正（fill correction）節）互補。
 
 ## 正文
 
@@ -91,12 +91,12 @@ def on_order_fill_voided(self, event: OrderFillVoided) -> None:
 
 ## 相關指南
 
-- [Execution](../../../../docs/concepts/execution.md) — 修正的套用與發布順序。
+- [Execution](../../../../docs/concepts/execution/index.md) — 修正的套用與發布順序。
 - [OrderFilled](../../../../docs/concepts/events/order_filled.md) — 原始成交（fill）事件。
 - [Orders](../../../../docs/concepts/orders/) — 委託（order）狀態與狀態流。
 
 ## 譯註
 
 - 「運作中（working）」指委託（order）仍可執行的剩餘量（leaves）；「重開（reopen）」對應 `is_reopened=true`——venue 證明被修正的數量可再次執行。兩者為本頁語境詞，未入 glossary。
-- 已譯的 [Execution](../../../../docs/concepts/execution.md) 頁「成交（fill）修正（fill correction）」節與本頁契約互相印證，並直接連結本頁的 `#contract` 錨點。
+- 已譯的 [Execution](../../../../docs/concepts/execution/index.md) 頁「成交（fill）修正（fill correction）」節與本頁契約互相印證，並直接連結本頁的 `#contract` 錨點。
 - `:::note` 的實務含義：讀取 Parquet catalog 或串流的下游消費端（回測重放、分析 pipeline）須先升級到認得 `VOIDED` 事件的版本，否則讀取修正後的資料會失敗。

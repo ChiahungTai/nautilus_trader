@@ -78,7 +78,7 @@ order: LimitOrder = self.order_factory.limit(
 
 - [Orders](../../../../docs/concepts/orders/index.md) — 委託（order）概念、執行指示與 order factory。
 - [Emulated orders](../../../../docs/concepts/orders/emulated.md) — 對限價委託（limit order）做 emulation，觸發時釋出（release）為市價委託（market order）。
-- [Execution](../../../../docs/concepts/execution.md) — 委託（order）如何送達 venue、成交（fill）如何被處理。
+- [Execution](../../../../docs/concepts/execution/index.md) — 委託（order）如何送達 venue、成交（fill）如何被處理。
 
 ## 譯註
 

@@ -552,7 +552,7 @@ client trait 使用 `#[async_trait(?Send)]`。client 物件不打算跨執行緒
 
 因此，以 `Ok(None)` 回傳的失敗查找，可能拒絕或取消一筆在 venue 上仍活躍的委託（order）。trait 的預設，是在記錄處理器（handler）未實作之後回傳 `Ok(None)`，因此，要在未成交（fill）委託（order）檢查以完整歷史模式執行之前，先實作此方法。
 
-[執行對帳（reconciliation）](../../../docs/concepts/reconciliation.md)說明引擎如何處理這些回報，包括啟動程序、驅動週期性與定向請求的 runtime 檢查，以及其重試與節流（throttling）規則。[執行測試規格](../../../docs/developer_guide/spec_exec_testing.md)中的 TC-E84 到 TC-E87 與 TC-E101 案例，會對 venue 鍛鍊啟動對帳（reconciliation）。TC-E88 與 TC-E89 使用確定性夾具（fixture），鍛鍊 REST 與私有串流的手續費失敗。
+[執行對帳（reconciliation）](../../../docs/concepts/execution/reconciliation.md)說明引擎如何處理這些回報，包括啟動程序、驅動週期性與定向請求的 runtime 檢查，以及其重試與節流（throttling）規則。[執行測試規格](../../../docs/developer_guide/spec_exec_testing.md)中的 TC-E84 到 TC-E87 與 TC-E101 案例，會對 venue 鍛鍊啟動對帳（reconciliation）。TC-E88 與 TC-E89 使用確定性夾具（fixture），鍛鍊 REST 與私有串流的手續費失敗。
 
 #### 手續費失敗處理
 
@@ -600,7 +600,7 @@ client trait 使用 `#[async_trait(?Send)]`。client 物件不打算跨執行緒
 
 當部位（position）來自已快取的串流時，只有當來自目前連線世代（epoch）的完整快照，明確涵蓋該金融商品（instrument）時，缺席才證明零部位（flat）。重連時使快照涵蓋失效，並在某一列無法解析或映射時，保持其未涵蓋。只有在該涵蓋確立之後，才對缺席的已觸及商品，發出明確的無部位（flat）回報。
 
-在 live 派發與大量狀態（mass status）之間，保持穩定的 venue 委託（order）與交易身分。在 venue 提供時，納入 client 端委託（order）連結與 `venue_position_id`，讓執行引擎（execution engine）能區分連貫的生命週期與歧義的歷史。引擎的經濟套用規則，見[有界歷史安全性](../../../docs/concepts/reconciliation.md#bounded-history-safety)。
+在 live 派發與大量狀態（mass status）之間，保持穩定的 venue 委託（order）與交易身分。在 venue 提供時，納入 client 端委託（order）連結與 `venue_position_id`，讓執行引擎（execution engine）能區分連貫的生命週期與歧義的歷史。引擎的經濟套用規則，見[有界歷史安全性](../../../docs/concepts/execution/reconciliation.md#bounded-history-safety)。
 
 #### 對帳（reconciliation）期間的金融商品（instrument）解析
 
@@ -635,7 +635,7 @@ client trait 使用 `#[async_trait(?Send)]`。client 物件不打算跨執行緒
 - 對由本 client 提交並追蹤的委託（order），透過正常的委託（order）狀態機，發布型別化的委託（order）事件。
 - 對未追蹤或外部的委託（order），發布 `OrderStatusReport` 與 `FillReport` 值，讓執行引擎（execution engine）可以對帳（reconciliation），或建立該外部委託（order）。
 
-不要為未追蹤的委託（order），捏造 strategy 或 client 身分。在回報中保留可用的 venue 身分，讓引擎套用[外部委託（order）建立](../../../docs/concepts/execution.md#external-order-creation)。adapter 可以使用任何能證明此路由決策的狀態結構。
+不要為未追蹤的委託（order），捏造 strategy 或 client 身分。在回報中保留可用的 venue 身分，讓引擎套用[外部委託（order）建立](../../../docs/concepts/execution/reconciliation.md#external-order-creation)。adapter 可以使用任何能證明此路由決策的狀態結構。
 
 以兩個概念層，建模追蹤中的擁有權（ownership）。委託（order）身分包含將更新關聯到已提交委託（order）的穩定欄位：客戶端委託（order） ID（client order ID）、strategy、金融商品（instrument）、方向與委託（order）類型。委託（order）情境則將該身分，與建構後續事件所需的已提交委託（order）形狀結合——如數量、價格與觸發細節、有效時間（time-in-force）與執行旗標——而不需存取引擎快取。將 venue 委託（order）綁定、請求關聯、累計成交（fill）與取代狀態，放在該共同介面周圍的 adapter 自有情境中。
 

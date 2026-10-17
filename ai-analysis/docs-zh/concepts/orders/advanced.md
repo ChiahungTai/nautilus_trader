@@ -204,7 +204,7 @@ orders = self.order_factory.bracket(
 
 - [Orders](../../../../docs/concepts/orders/index.md) — 委託（order）概念、執行指令與 order factory。
 - [Emulated orders](../../../../docs/concepts/orders/emulated.md) — 在沒有原生支援的 venue 上模擬委託（order）型別。
-- [Execution](../../../../docs/concepts/execution.md) — 委託（order）執行與成交（fill）處理。
+- [Execution](../../../../docs/concepts/execution/index.md) — 委託（order）執行與成交（fill）處理。
 
 ## 譯註
 

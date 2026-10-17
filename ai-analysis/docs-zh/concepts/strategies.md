@@ -464,7 +464,7 @@ def is_completely_net_flat(self, account_id: AccountId | None = None) -> bool
 ### 交易命令
 
 以下交易命令可用於委託（order）管理。
-命令貫穿系統的完整流程另見 [Execution](../../../docs/concepts/execution.md) 指南。
+命令貫穿系統的完整流程另見 [Execution](../../../docs/concepts/execution/index.md) 指南。
 
 #### 提交委託（order）
 
@@ -685,7 +685,7 @@ config = StrategyConfig(manage_stop=True)
 #### 部位（position）平倉
 
 使用 `close_position(...)` 與 `close_all_positions(...)` 可直接出清，而不執行完整的市場退出（market exit）流程。兩者都提交平倉市價委託（market order），且 strategy 仍可自由提交新委託（order）。
-見 [Execution](../../../docs/concepts/execution.md) 指南。
+見 [Execution](../../../docs/concepts/execution/index.md) 指南。
 
 ## Strategy 配置
 

@@ -142,7 +142,7 @@ btcusdt = CurrencyPair(
 ## 相關指南
 
 - [Data](../../../../docs/concepts/data/) — 說明引用金融商品（instrument）的市場資料。
-- [Execution](../../../../docs/concepts/execution.md) — 說明使用金融商品（instrument）精度的委託（order）檢查。
+- [Execution](../../../../docs/concepts/execution/index.md) — 說明使用金融商品（instrument）精度的委託（order）檢查。
 - [Value types](../../../../docs/concepts/value_types.md) — 說明 `Price`、`Quantity` 與 `Money`。
 
 ## 譯註

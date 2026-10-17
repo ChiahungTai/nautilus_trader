@@ -131,7 +131,7 @@ signed_qty = 0  # Position FLAT (closed)
 
 ## OMS 類型與部位（position）管理
 
-NautilusTrader 支援兩種部位（position）管理模式。以 `OmsType.UNSPECIFIED` 配置的 strategy 使用 venue 的 OMS 類型。配置細節與部位（position）ID 規則見[執行指南](../../../docs/concepts/execution.md#order-management-system-oms)。
+NautilusTrader 支援兩種部位（position）管理模式。以 `OmsType.UNSPECIFIED` 配置的 strategy 使用 venue 的 OMS 類型。配置細節與部位（position）ID 規則見[執行指南](../../../docs/concepts/execution/index.md#order-management-system-oms)。
 
 ### `NETTING`
 
@@ -194,7 +194,7 @@ Strategy 與 venue 的 OMS 類型可能不同：
 
 快取以部位（position）ID 儲存快照。作用中的快取條目代表新週期，而先前的快照仍可存取。Portfolio 會將其已實現損益（PnL）計入金融商品（instrument）總計。
 
-修正較早週期成交（fill）的作廢（void）是唯一例外。該修正會移動已儲存快照所描述的週期邊界，因此引擎會以修正後歷史實際關閉的週期取代它們，確保每個週期只計一次。見[跨 NETTING 週期的部位（position）重放](../../../docs/concepts/execution.md#position-replay-across-netting-cycles)。
+修正較早週期成交（fill）的作廢（void）是唯一例外。該修正會移動已儲存快照所描述的週期邊界，因此引擎會以修正後歷史實際關閉的週期取代它們，確保每個週期只計一次。見[跨 NETTING 週期的部位（position）重放](../../../docs/concepts/execution/index.md#position-replay-across-netting-cycles)。
 
 :::note
 此已關閉週期封存與可選的部位（position）狀態快照不同。設定 `snapshot_positions=true` 會在部位（position）開倉或變動時發布狀態，而 `snapshot_positions_interval_secs` 會定期發布所有未平倉部位（position）。備有後備資料庫的快取也會持久化這些快照。Rust live runtime 沒有快取資料庫 adapter，因此會拒絕 `snapshot_positions=true`；間隔設定仍會發布快照。支援的設定見 [`LiveExecEngineConfig`](https://nautilustrader.io/docs/python-api-latest/live.html#nautilus_trader.live.LiveExecEngineConfig)。
@@ -368,7 +368,7 @@ notional = position.notional_value(current_price)
 - 稽核軌跡。
 
 :::tip
-使用 `position.events()` 存取當前週期保留的成交（fill）以進行對帳（reconciliation）。`position.trade_ids()` 的結果有助於與經紀商結單核對。對帳（reconciliation）最佳實務見[執行指南](../../../docs/concepts/execution.md)。
+使用 `position.events()` 存取當前週期保留的成交（fill）以進行對帳（reconciliation）。`position.trade_ids()` 的結果有助於與經紀商結單核對。對帳（reconciliation）最佳實務見[執行指南](../../../docs/concepts/execution/index.md)。
 :::
 
 ## 數值精度
@@ -405,7 +405,7 @@ notional = position.notional_value(current_price)
 
 - [Events](../../../docs/concepts/events/)：成交（fill）如何產生部位（position）事件。
 - [Orders](../../../docs/concepts/orders/)：建立與修改部位（position）的委託（order）。
-- [Execution](../../../docs/concepts/execution.md)：更新部位（position）的成交（fill）處理。
+- [Execution](../../../docs/concepts/execution/index.md)：更新部位（position）的成交（fill）處理。
 - [Portfolio](../../../docs/concepts/portfolio.md)：Portfolio 層級的部位（position）彙總。
 
 ## 譯註

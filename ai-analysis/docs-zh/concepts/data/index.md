@@ -19,7 +19,7 @@ NautilusTrader 支援細粒度的 order book 資料、quote、trade、bar、參�
 | --------------------------------------------- | --------------------- | ---------------------------------------------------- |
 | [`OrderBookDelta`](../../../../docs/concepts/data/order_book_delta.md)       | Order book           | 單筆漸進式 order book 變更。                |
 | [`OrderBookDeltas`](../../../../docs/concepts/data/order_book_deltas.md)     | Order book           | 一批相關的 order book deltas。                  |
-| [`OrderBookDepth10`](../../../../docs/concepts/data/order_book_depth10.md)   | Order book           | 固定的買賣兩側前 10 檔價位。                     |
+| [`OrderBookDepth10`](../../../../docs/concepts/data/order_book_depth.md)   | Order book           | 固定的買賣兩側前 10 檔價位。                     |
 | [`QuoteTick`](../../../../docs/concepts/data/quote_tick.md)                  | 最佳報價層（top of book） | 最佳買賣價與量。                   |
 | [`TradeTick`](../../../../docs/concepts/data/trade_tick.md)                  | Trades               | 單筆 venue 交易或撮合事件。                |
 | [`Bar`](../../../../docs/concepts/data/bar.md)                               | 聚合          | 對應特定 `BarType` 的 OHLCV bar。                  |

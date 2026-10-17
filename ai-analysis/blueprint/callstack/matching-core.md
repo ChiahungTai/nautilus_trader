@@ -3,7 +3,7 @@
 > **讀者**：要改撮合判定（limit 成交／stop 觸發條件）或 order emulator 釋放邏輯、需要評估「改了 core 到底誰會變」的人。
 > **定位**：callstack-plan mech-3——`OrderMatchingCore` 被 matching engine 與 order emulator **重用同一實作**（重用非平行：兩消費者各持實例、共用同一型別與判定函式）的影響域（[plan](../callstack-plan.md)）。
 > **行號快照**：本 working tree 實讀（fork 持續 rebase on upstream nightly——行號會漂，符號名為主鍵，pattern 雙錨自動校正）。
-> **交叉引用**：[.tours/order-emulator.tour](../../../.tours/order-emulator.tour)（Findings #14：兩套觸發兩套事件）、[risk-engine.md](risk-engine.md)（mech-1——非模擬路徑的另一半）、[msgbus-routing.md](msgbus-routing.md)（mech-2——endpoint 導送的底層）。
+> **交叉引用**：[.tours/archived/order-emulator.tour](../../../.tours/archived/order-emulator.tour)（Findings #14：兩套觸發兩套事件）、[risk-engine.md](risk-engine.md)（mech-1——非模擬路徑的另一半）、[msgbus-routing.md](msgbus-routing.md)（mech-2——endpoint 導送的底層）。
 
 ## 1. 入口總表
 

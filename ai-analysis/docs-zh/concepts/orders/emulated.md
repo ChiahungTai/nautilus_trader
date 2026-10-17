@@ -5,7 +5,7 @@
 
 ## 導讀
 
-orders/ 群的訂單模擬機制專頁——`OrderEmulator` 監控由 `emulation_trigger` 選定的市場資料，在 venue（交易場所）不原生支援某些委託（order）類型時於本地代為觸發：委託（order）滿足釋出（release）條件時被轉換為 `MARKET` 或 `LIMIT` 委託（order），並走正常的風控與執行路徑。頁面依序涵蓋：`emulation_trigger` 的四個本地可用值、emulated 委託（order）的生命週期（持有 → 釋出（release） → 再風控）、可 emulation 的委託（order）類型對照、`Cache` 查詢，以及重啟後的恢復。與 [Execution](../../../../docs/concepts/execution.md)（命令路由全貌）、[Strategies](../../../../docs/concepts/strategies.md)（提交端視角）互補。
+orders/ 群的訂單模擬機制專頁——`OrderEmulator` 監控由 `emulation_trigger` 選定的市場資料，在 venue（交易場所）不原生支援某些委託（order）類型時於本地代為觸發：委託（order）滿足釋出（release）條件時被轉換為 `MARKET` 或 `LIMIT` 委託（order），並走正常的風控與執行路徑。頁面依序涵蓋：`emulation_trigger` 的四個本地可用值、emulated 委託（order）的生命週期（持有 → 釋出（release） → 再風控）、可 emulation 的委託（order）類型對照、`Cache` 查詢，以及重啟後的恢復。與 [Execution](../../../../docs/concepts/execution/index.md)（命令路由全貌）、[Strategies](../../../../docs/concepts/strategies.md)（提交端視角）互補。
 
 ## 正文
 

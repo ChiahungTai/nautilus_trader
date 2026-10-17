@@ -5,7 +5,7 @@
 
 ## 導讀
 
-events 群的拒絕（denied）事件頁——委託（order）生命週期最早的否決節點：發生在委託（order）離開 Nautilus 系統之前（`INITIALIZED` -> `DENIED`），與 venue 端的駁回（rejected）（`OrderRejected`）相對。與 [Events 索引](../../../../docs/concepts/events/index.md)（事件總覽與共通欄位）、[Execution](../../../../docs/concepts/execution.md)（風控檢查）互補。
+events 群的拒絕（denied）事件頁——委託（order）生命週期最早的否決節點：發生在委託（order）離開 Nautilus 系統之前（`INITIALIZED` -> `DENIED`），與 venue 端的駁回（rejected）（`OrderRejected`）相對。與 [Events 索引](../../../../docs/concepts/events/index.md)（事件總覽與共通欄位）、[Execution](../../../../docs/concepts/execution/index.md)（風控檢查）互補。
 
 ## 正文
 
@@ -33,10 +33,10 @@ def on_order_denied(self, event: OrderDenied) -> None:
 ## 相關指南
 
 - [Events](../../../../docs/concepts/events/index.md) — 事件分類、派送與共通的委託（order）事件欄位。
-- [Execution](../../../../docs/concepts/execution.md) — 風控檢查與委託（order）拒絕（denied）原因。
+- [Execution](../../../../docs/concepts/execution/index.md) — 風控檢查與委託（order）拒絕（denied）原因。
 - [Orders](../../../../docs/concepts/orders/) — 委託（order）類型與狀態機。
 
 ## 譯註
 
 - denied 與 rejected 是 NT 的刻意區分：`OrderDenied` 是 Nautilus 系統**本地**否決（風控限額、不支援的功能等——委託（order）從未送達 venue）；`OrderRejected` 是 venue 端否決。glossary 分立「拒絕（denied）」「駁回（rejected）」兩詞即反映此設計。
-- denied 原因碼總表見已譯的 [Execution](../../../../docs/concepts/execution.md) 頁（`OrderDenied` 原因碼節）。
+- denied 原因碼總表見已譯的 [Execution](../../../../docs/concepts/execution/index.md) 頁（`OrderDenied` 原因碼節）。

@@ -115,6 +115,6 @@ gold = Commodity(
 
 ## 譯註
 
-- 「允許負價格」是 `Commodity` 相對於多數型別的顯著差異（`Equity`、`CurrencyPair` 等要求正值價格）——對應 2020 年 WTI 原油期貨結算價轉負那類情境；見 [execution.md](../../../../docs/concepts/execution.md) 的委託（order）價格驗證規則。
+- 「允許負價格」是 `Commodity` 相對於多數型別的顯著差異（`Equity`、`CurrencyPair` 等要求正值價格）——對應 2020 年 WTI 原油期貨結算價轉負那類情境；見 [execution.md](../../../../docs/concepts/execution/index.md) 的委託（order）價格驗證規則。
 - 範例的 `GOLD.COMEX` 為文件示意（COMEX 實際掛牌的是期貨；IB 的現貨貴金屬走 `IDEALPRO` 代號（symbol）如 `XAUUSD`），建模時以 venue 實際公布的定義為準。
 - 本頁範例為 v2 頂層 `nautilus_trader.model` import，無 v1 殘留。

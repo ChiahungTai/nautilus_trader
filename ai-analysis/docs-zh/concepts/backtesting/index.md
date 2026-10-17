@@ -9,7 +9,7 @@
 
 ## 正文
 
-回測（backtesting）以歷史資料模擬交易，並使用與即時交易（live trading）相同的核心系統元件：內建各引擎、`Cache`、[MessageBus](../../../../docs/concepts/message_bus.md)、`Portfolio`、[Actors](../../../../docs/concepts/actors.md)、[Strategies](../../../../docs/concepts/strategies.md)、[執行演算法（execution algorithm）](../../../../docs/concepts/execution.md)以及使用者自訂模組。
+回測（backtesting）以歷史資料模擬交易，並使用與即時交易（live trading）相同的核心系統元件：內建各引擎、`Cache`、[MessageBus](../../../../docs/concepts/message_bus.md)、`Portfolio`、[Actors](../../../../docs/concepts/actors.md)、[Strategies](../../../../docs/concepts/strategies.md)、[執行演算法（execution algorithm）](../../../../docs/concepts/execution/index.md)以及使用者自訂模組。
 
 > Backtesting simulates trading against historical data using the same core system components used in
 > live trading.

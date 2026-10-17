@@ -40,4 +40,4 @@ def on_order_rejected(self, event: OrderRejected) -> None:
 
 ## 譯註
 
-- `due_post_only` 語意：只有當 venue 證據證明 post-only 委託（order）會交叉或立即撮合時才為 `true`（見 execution 頁[已證明失敗](../../../../docs/concepts/execution.md)的說明）；其他駁回（rejection）原因保持 `false`。
+- `due_post_only` 語意：只有當 venue 證據證明 post-only 委託（order）會交叉或立即撮合時才為 `true`（見 execution 頁[已證明失敗](../../../../docs/concepts/execution/index.md)的說明）；其他駁回（rejection）原因保持 `false`。
