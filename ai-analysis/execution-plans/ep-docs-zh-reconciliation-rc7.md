@@ -62,3 +62,12 @@ rc7 merge（`ca61072532`）後 docs-zh 語料 drift 盤點：5 clean / 120 drift
 - [ ] Pilot：3 頁完成＋模板定稿（含 consistency 步驟）＋負向演練紀錄
 - [ ] W2a/W1/W2b：137 頁全部 coverage receipt 齊；execution family 4 頁有獨立 reviewer 簽核
 - [ ] Final：`0 drift / 0 manual / 0 missing / 0 orphan` @ `55c0e82053`；跨頁術語抽查 10 頁
+
+## 進度 checkpoint（2026-10-17 22:05，/at 結算）
+
+- **已收線 commits**：G0 `6803934d5b`｜W0 `ef668b0b17`｜Pilot `5b6529245a`｜W2a 批次一 execution family `d5ee2b8da6`｜批次二五大頁 `1c4ed111e8`。
+- **Gate 現態**：`114 drifted / 0 manual / 7 missing / 0 orphan` @ `55c0e82053`、clean 16／137（`link_check.py --drift --en-ref 55c0e82053`）；term_gate 275 pairs 0 bare；link_check 1753 全解析。
+- **在飛**：W2a 批次三五頁（spec_data_testing／architecture／live／dst／strategies）impl-lite 平行中——落地後照既有驗收節奏（每頁 consistency＋風險頁 R5→fix 批→glossary 批→gates→commit）。
+- **剩餘地圖**：W2a 還有 ~14 頁（>150 行：message_bus 339 起）；W1（≤50 行 ~68 頁）＋W2b（51-150 行 ~27 頁＋7 新頁——`concepts/data/catalog.md` 須吸收 data/index 頁尾待分流 11 節，見其 banner 分歧清單）→ Final。派工底冊＝`reports/docs-zh-reconciliation/wave-plan.md`；單頁模板＝同目錄 `per-page-workorder.md`；receipt/consistency 報告同目錄 `receipts/`、`consistency/`。
+- **執行指令（user 已裁定）**：全部派 flash（impl-lite）；每頁 gate 第 7 項 consistency 必跑；高風險 C 類 R5 獨立對照；每批 commit（授權基礎＝「更新doc zh OK，codex討論後開卡實作」＋「context夠你全跑完」——resume session 依 outward rule 重新驗證後續用）。
+- **順手清清單**：glossary 6 詞 C 表標「補注後升 B」（lead-in／建構間距／流量控制視窗／事件段／進場均價／重述——各 1-9 處補注即可升）；`proxy` 與 `process-local` 未入表待裁決。
