@@ -1,0 +1,14 @@
+scip|Function|63224
+treesitter-legacy|Test|22229
+treesitter-legacy|Function|16671
+treesitter-legacy|Class|5816
+treesitter-legacy|File|3166
+=== edges: provenance x kind ===
+scip|REFERENCES|232052
+treesitter-legacy|CALLS|678829
+treesitter-legacy|TESTED_BY|333915
+treesitter-legacy|CONTAINS|84227
+treesitter-legacy|IMPORTS_FROM|43651
+treesitter-legacy|REFERENCES|7833
+treesitter-legacy|IMPLEMENTS|6984
+treesitter-legacy|INHERITS|229

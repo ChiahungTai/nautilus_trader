@@ -1,0 +1,49 @@
+{
+ "title": "01 - 場景 1：Python 消費端起一顆 live node（PyO3 shell 鏈）",
+ "description": "6 幀 → 6 步；0 幀跳過（無——例：無）。\ngraph 重錨分佈：same:6",
+ "steps": [
+  {
+   "file": "examples/live/betfair/data_tester.py",
+   "line": 41,
+   "title": "main",
+   "description": "graph ✓ 行號一致\n文檔錨 examples/live/betfair/data_tester.py:41\n註：Python 消費端範例：argparse→builder→add client→run",
+   "pattern": "^[ \\t]*def\\ main\\(\\)\\ \\->\\ None:[ \\t]*$"
+  },
+  {
+   "file": "crates/live/src/python/node.rs",
+   "line": 114,
+   "title": "├── py_builder",
+   "description": "graph ✓ 行號一致\n文檔錨 crates/live/src/python/node.rs:114\n註：LiveNode.builder(name, trader_id, env)→LiveNodeBuilderPy（比 Rust 簽名多 name 首參）",
+   "pattern": "^[ \\t]*fn\\ py_builder\\([ \\t]*$"
+  },
+  {
+   "file": "crates/live/src/python/node.rs",
+   "line": 1442,
+   "title": "│   └── py_add_data_client",
+   "description": "graph ✓ 行號一致\n文檔錨 crates/live/src/python/node.rs:1442\n註：registry 把 Py factory/config 解成 Box<dyn> trait 物件",
+   "pattern": "^[ \\t]*fn\\ py_add_data_client\\([ \\t]*$"
+  },
+  {
+   "file": "crates/live/src/python/node.rs",
+   "line": 1583,
+   "title": "├── py_build",
+   "description": "graph ✓ 行號一致\n文檔錨 crates/live/src/python/node.rs:1583\n註：LiveNodeBuilderPy.build 消費 builder→LiveNode",
+   "pattern": "^[ \\t]*fn\\ py_build\\(\\&self\\)\\ \\->\\ PyResult<LiveNode>\\ \\{[ \\t]*$"
+  },
+  {
+   "file": "crates/live/src/python/node.rs",
+   "line": 226,
+   "title": "└── py_run",
+   "description": "graph ✓ 行號一致\n文檔錨 crates/live/src/python/node.rs:226\n註：node.run()：改裝 Python SIGINT handler→handle.stop()",
+   "pattern": "^[ \\t]*fn\\ py_run\\(\\&mut\\ self,\\ py:\\ Python\\)\\ \\->\\ PyResult<\\(\\)>\\ \\{[ \\t]*$"
+  },
+  {
+   "file": "crates/live/src/python/node.rs",
+   "line": 1034,
+   "title": "    └── run_live_node_detached",
+   "description": "graph ✓ 行號一致\n文檔錨 crates/live/src/python/node.rs:1034\n註：py.detach（放掉 GIL）＋get_runtime().block_on(LiveNode::run)",
+   "pattern": "^[ \\t]*fn\\ run_live_node_detached\\(py:\\ Python<'_>,\\ node:\\ \\&mut\\ LiveNode\\)\\ \\->\\ PyResult<\\(\\)>\\ \\{[ \\t]*$"
+  }
+ ],
+ "isPrimary": true
+}

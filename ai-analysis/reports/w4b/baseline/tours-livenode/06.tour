@@ -1,0 +1,41 @@
+{
+ "title": "06 - 場景 6：手動 stop（Python stop() 同路徑）",
+ "description": "5 幀 → 5 步；0 幀跳過（無——例：無）。\ngraph 重錨分佈：moved:1 same:4",
+ "steps": [
+  {
+   "file": "crates/live/src/python/node.rs",
+   "line": 273,
+   "title": "py_stop",
+   "description": "graph ✓ 行號一致\n文檔錨 crates/live/src/python/node.rs:273\n註：Python stop()：未 running 直接報錯",
+   "pattern": "^[ \\t]*fn\\ py_stop\\(\\&mut\\ self,\\ py:\\ Python<'_>\\)\\ \\->\\ PyResult<\\(\\)>\\ \\{[ \\t]*$"
+  },
+  {
+   "file": "crates/live/src/python/node.rs",
+   "line": 1050,
+   "title": "└── stop_live_node_detached",
+   "description": "graph ✓ 行號一致\n文檔錨 crates/live/src/python/node.rs:1050\n註：SendPtr 跨 detach 邊界後 block_on",
+   "pattern": "^[ \\t]*fn\\ stop_live_node_detached\\(py:\\ Python<'_>,\\ node:\\ \\&mut\\ LiveNode\\)\\ \\->\\ PyResult<\\(\\)>\\ \\{[ \\t]*$"
+  },
+  {
+   "file": "crates/live/src/node/mod.rs",
+   "line": 167,
+   "title": "    └── LiveNode::stop",
+   "description": "graph -330 → :167\n文檔錨 crates/live/src/node/mod.rs:497\n註：手動停止：grace 消費→finalize（幀同場景 5）→drain；錯誤彙總",
+   "pattern": "^[ \\t]*pub\\ struct\\ LiveNode\\ \\{[ \\t]*$"
+  },
+  {
+   "file": "crates/live/src/node/mod.rs",
+   "line": 542,
+   "title": "        ├── process_runner_for",
+   "description": "graph ✓ 行號一致\n文檔錨 crates/live/src/node/mod.rs:542\n註：grace 期（delay_post_stop）biased select 消費殘留事件",
+   "pattern": "^[ \\t]*async\\ fn\\ process_runner_for\\(\\&mut\\ self,\\ duration:\\ Duration\\)\\ \\->\\ usize\\ \\{[ \\t]*$"
+  },
+  {
+   "file": "crates/live/src/node/mod.rs",
+   "line": 573,
+   "title": "        └── drain_runner_pending",
+   "description": "graph ✓ 行號一致\n文檔錨 crates/live/src/node/mod.rs:573\n註：finalize 後剩餘 queue 再清一輪",
+   "pattern": "^[ \\t]*fn\\ drain_runner_pending\\(\\&mut\\ self\\)\\ \\->\\ usize\\ \\{[ \\t]*$"
+  }
+ ]
+}

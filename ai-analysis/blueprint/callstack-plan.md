@@ -2,7 +2,7 @@
 
 > 狀態：✅ 14/14 鏈生成完成（agent 群模式）——589 幀／588 步（步化率 99.8%）／graph same 531（90.2%）／moved 47（工具重錨校正）／not-in-graph 8（macro 生成與索引器設計性）／skip 1（Makefile shell 設計性）。76 場景 tour 落地 `.tours/arch/` 14 族；全 corpus 106 tours validate 0 fails。edu 軌 P3† 未生成（重複度盤點裁定）
 > 錨點慣例：path + symbol（fork 持續 rebase on upstream nightly；生成期才逐幀實讀落實 path:line）
-> 枚舉環境：CRG graph.db 在場（`.code-review-graph/graph.db`，1.4G；fd 偵測曾因該目錄自帶 .gitignore 而漏——工具產物目錄須 ls 直查）。圖 build 早於近期 rebase，消費前先 `code-review-graph status` 驗新鮮度。機制軌仍以 Cargo workspace 依賴統計為主（透明可重算：`rg -l "nautilus-<dep>" --glob 'crates/**/Cargo.toml'` 計數）；graph 已知盲區＝Python↔Rust 邊 0、.pyi 節點 0（見 .tours/README.md 生成日誌），跨縫靠 boundary_build.py sidecar 補。
+> 枚舉環境：corpus 生成期用 CRG graph.db（`.code-review-graph/`——工具已除役、目錄已移除；fd 偵測曾因其自帶 .gitignore 而漏——「工具產物目錄須 ls 直查」教訓仍通用）。圖譜面現走 code-reality（`.code-reality/`：graph.db＋SCIP 索引；MCP refs/callers/closure，消費前照樣驗新鮮度）。機制軌仍以 Cargo workspace 依賴統計為主（透明可重算：`rg -l "nautilus-<dep>" --glob 'crates/**/Cargo.toml'` 計數）；生成期 graph 已知盲區＝Python↔Rust 邊 0、.pyi 節點 0（見 .tours/README.md 生成日誌），跨縫靠 boundary_build.py sidecar 補。
 
 ## 軌①入口鏈（ops——「這入口失敗去哪查」）
 

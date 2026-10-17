@@ -1,0 +1,9 @@
+[OK] chain tour -> ai-analysis/reports/w4b/baseline/tours-livenode/01.tour
+[OK] chain tour -> ai-analysis/reports/w4b/baseline/tours-livenode/02.tour
+[OK] chain tour -> ai-analysis/reports/w4b/baseline/tours-livenode/03.tour
+[OK] chain tour -> ai-analysis/reports/w4b/baseline/tours-livenode/04.tour
+[OK] chain tour -> ai-analysis/reports/w4b/baseline/tours-livenode/05.tour
+[OK] chain tour -> ai-analysis/reports/w4b/baseline/tours-livenode/06.tour
+[WARN] manifest skip: out-dir 不在 .tours/ 樹內（resolved root=/）——tour 檔照寫，provenance 不記（暫存/dry-run 目錄零 manifest 副作用）
+[OK] chain tours: 6 場景 / 60 幀 / 60 步 / skipped 0
+[LOG] graph 重錨分佈: {"moved": 16, "same": 44}

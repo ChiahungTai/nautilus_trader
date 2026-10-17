@@ -1,0 +1,204 @@
+[WARN] working tree has uncommitted changes under crates/ — installed binary may lag (commit triggers auto-reinstall)
+[OK] graph_query hub
+[
+ {
+  "name": "from",
+  "qualified_name": "/Users/ctai/Github/nautilus_trader/crates/model/src/types/price.rs::from",
+  "kind": "Function",
+  "file": "/Users/ctai/Github/nautilus_trader/crates/model/src/types/price.rs",
+  "in_degree": 6552,
+  "out_degree": 1,
+  "total_degree": 6553,
+  "community_id": 14
+ },
+ {
+  "name": "from",
+  "qualified_name": "/Users/ctai/Github/nautilus_trader/crates/core/src/nanos.rs::from",
+  "kind": "Function",
+  "file": "/Users/ctai/Github/nautilus_trader/crates/core/src/nanos.rs",
+  "in_degree": 5590,
+  "out_degree": 0,
+  "total_degree": 5590,
+  "community_id": 6
+ },
+ {
+  "name": "from",
+  "qualified_name": "/Users/ctai/Github/nautilus_trader/crates/model/src/types/quantity.rs::from",
+  "kind": "Function",
+  "file": "/Users/ctai/Github/nautilus_trader/crates/model/src/types/quantity.rs",
+  "in_degree": 4829,
+  "out_degree": 1,
+  "total_degree": 4830,
+  "community_id": 14
+ },
+ {
+  "name": "from",
+  "qualified_name": "/Users/ctai/Github/nautilus_trader/crates/model/src/identifiers/instrument_id.rs::from",
+  "kind": "Function",
+  "file": "/Users/ctai/Github/nautilus_trader/crates/model/src/identifiers/instrument_id.rs",
+  "in_degree": 3439,
+  "out_degree": 1,
+  "total_degree": 3440,
+  "community_id": 14
+ },
+ {
+  "name": "new",
+  "qualified_name": "/Users/ctai/Github/nautilus_trader/crates/core/src/uuid.rs::new",
+  "kind": "Function",
+  "file": "/Users/ctai/Github/nautilus_trader/crates/core/src/uuid.rs",
+  "in_degree": 2870,
+  "out_degree": 2,
+  "total_degree": 2872,
+  "community_id": 6
+ },
+ {
+  "name": "from",
+  "qualified_name": "/Users/ctai/Github/nautilus_trader/crates/model/src/types/quantity.rs::from",
+  "kind": "Function",
+  "file": "/Users/ctai/Github/nautilus_trader/crates/model/src/types/quantity.rs",
+  "in_degree": 2337,
+  "out_degree": 1,
+  "total_degree": 2338,
+  "community_id": 14
+ },
+ {
+  "name": "build",
+  "qualified_name": "/Users/ctai/Github/nautilus_trader/crates/model/src/orders/builder.rs::build",
+  "kind": "Function",
+  "file": "/Users/ctai/Github/nautilus_trader/crates/model/src/orders/builder.rs",
+  "in_degree": 1348,
+  "out_degree": 235,
+  "total_degree": 1583,
+  "community_id": 14
+ },
+ {
+  "name": "new",
+  "qualified_name": "/Users/ctai/Github/nautilus_trader/crates/model/src/orders/builder.rs::new",
+  "kind": "Function",
+  "file": "/Users/ctai/Github/nautilus_trader/crates/model/src/orders/builder.rs",
+  "in_degree": 1348,
+  "out_degree": 0,
+  "total_degree": 1348,
+  "community_id": 14
+ },
+ {
+  "name": "instrument_id",
+  "qualified_name": "/Users/ctai/Github/nautilus_trader/crates/model/src/orders/builder.rs::instrument_id",
+  "kind": "Function",
+  "file": "/Users/ctai/Github/nautilus_trader/crates/model/src/orders/builder.rs",
+  "in_degree": 1348,
+  "out_degree": 0,
+  "total_degree": 1348,
+  "community_id": 14
+ },
+ {
+  "name": "quantity",
+  "qualified_name": "/Users/ctai/Github/nautilus_trader/crates/model/src/orders/builder.rs::quantity",
+  "kind": "Function",
+  "file": "/Users/ctai/Github/nautilus_trader/crates/model/src/orders/builder.rs",
+  "in_degree": 1348,
+  "out_degree": 0,
+  "total_degree": 1348,
+  "community_id": 14
+ },
+ {
+  "name": "side",
+  "qualified_name": "/Users/ctai/Github/nautilus_trader/crates/model/src/orders/builder.rs::side",
+  "kind": "Function",
+  "file": "/Users/ctai/Github/nautilus_trader/crates/model/src/orders/builder.rs",
+  "in_degree": 1219,
+  "out_degree": 0,
+  "total_degree": 1219,
+  "community_id": 14
+ },
+ {
+  "name": "wait_until_async",
+  "qualified_name": "/Users/ctai/Github/nautilus_trader/crates/common/src/testing.rs::wait_until_async",
+  "kind": "Function",
+  "file": "/Users/ctai/Github/nautilus_trader/crates/common/src/testing.rs",
+  "in_degree": 1196,
+  "out_degree": 0,
+  "total_degree": 1196,
+  "community_id": 5
+ },
+ {
+  "name": "from",
+  "qualified_name": "/Users/ctai/Github/nautilus_trader/crates/model/src/types/money.rs::from",
+  "kind": "Function",
+  "file": "/Users/ctai/Github/nautilus_trader/crates/model/src/types/money.rs",
+  "in_degree": 1167,
+  "out_degree": 1,
+  "total_degree": 1168,
+  "community_id": 14
+ },
+ {
+  "name": "to_pyvalue_err",
+  "qualified_name": "/Users/ctai/Github/nautilus_trader/crates/core/src/python/mod.rs::to_pyvalue_err",
+  "kind": "Function",
+  "file": "/Users/ctai/Github/nautilus_trader/crates/core/src/python/mod.rs",
+  "in_degree": 1157,
+  "out_degree": 0,
+  "total_degree": 1157,
+  "community_id": 6
+ },
+ {
+  "name": "as_u64",
+  "qualified_name": "/Users/ctai/Github/nautilus_trader/crates/core/src/nanos.rs::as_u64",
+  "kind": "Function",
+  "file": "/Users/ctai/Github/nautilus_trader/crates/core/src/nanos.rs",
+  "in_degree": 1115,
+  "out_degree": 0,
+  "total_degree": 1115,
+  "community_id": 6
+ },
+ {
+  "name": "add_order",
+  "qualified_name": "/Users/ctai/Github/nautilus_trader/crates/common/src/cache/mod.rs::add_order",
+  "kind": "Function",
+  "file": "/Users/ctai/Github/nautilus_trader/crates/common/src/cache/mod.rs",
+  "in_degree": 851,
+  "out_degree": 5,
+  "total_degree": 856,
+  "community_id": 5
+ },
+ {
+  "name": "new",
+  "qualified_name": "/Users/ctai/Github/nautilus_trader/crates/model/src/types/price.rs::new",
+  "kind": "Function",
+  "file": "/Users/ctai/Github/nautilus_trader/crates/model/src/types/price.rs",
+  "in_degree": 839,
+  "out_degree": 2,
+  "total_degree": 841,
+  "community_id": 14
+ },
+ {
+  "name": "USD",
+  "qualified_name": "/Users/ctai/Github/nautilus_trader/crates/model/src/currencies.rs::USD",
+  "kind": "Function",
+  "file": "/Users/ctai/Github/nautilus_trader/crates/model/src/currencies.rs",
+  "in_degree": 800,
+  "out_degree": 0,
+  "total_degree": 800,
+  "community_id": 14
+ },
+ {
+  "name": "new",
+  "qualified_name": "/Users/ctai/Github/nautilus_trader/crates/model/src/data/order.rs::new",
+  "kind": "Function",
+  "file": "/Users/ctai/Github/nautilus_trader/crates/model/src/data/order.rs",
+  "in_degree": 798,
+  "out_degree": 0,
+  "total_degree": 798,
+  "community_id": 14
+ },
+ {
+  "name": "get_time_ns",
+  "qualified_name": "/Users/ctai/Github/nautilus_trader/crates/core/src/time.rs::get_time_ns",
+  "kind": "Function",
+  "file": "/Users/ctai/Github/nautilus_trader/crates/core/src/time.rs",
+  "in_degree": 791,
+  "out_degree": 2,
+  "total_degree": 793,
+  "community_id": 6
+ }
+]
