@@ -1,4 +1,4 @@
-# EP: docs-zh 對帳——rc3→rc7 merge 後 128→130 頁同步
+# EP: docs-zh 對帳——rc3→rc7 merge 後 128→137 頁同步
 
 > **ep_type**: implementation（docs mode 主體＋一支 stdlib-only 工具腳本強化）
 >
@@ -16,7 +16,7 @@ rc7 merge（`ca61072532`）後 docs-zh 語料 drift 盤點：5 clean / 120 drift
 2. `docs/concepts/reconciliation.md` → `execution/reconciliation.md`
 3. `docs/concepts/data/order_book_depth10.md` → `order_book_depth.md`
 
-**目標集合＝130 頁**（128 − 2 舊頁 + 4 新頁：execution/index、execution/reconciliation、execution/algorithms〔新〕、execution/policies〔新〕）；舊 65/58 工作包分母在 W0 後重算，不直接沿用。
+**目標集合＝137 頁**。構成：現有 128 − 3 舊頁（execution.md、reconciliation.md、order_book_depth10.md 遷移）＋ 4 execution family 新頁（index、reconciliation、algorithms、policies）＋ 7 範圍內新增 EN 頁（concepts 4：simulation-modules、behavioral_models、data/catalog、python；developer_guide 3：callback_dispatch、python_adapters、runtime_conformance）＋ order_book_depth 改名。EN universe＝**原翻譯 EP 宣告範圍**（concepts 全量＋developer_guide 全量＋四支 how_to Rust authoring 頁）——api_reference/getting_started/how_to 其餘不屬範圍；G0 gate 以此 universe 對帳（2026-10-17 裁定）。舊 65/58 工作包分母在 W0 後重算，不直接沿用。
 
 ## 已決策勿重辯
 
@@ -35,7 +35,7 @@ rc7 merge（`ca61072532`）後 docs-zh 語料 drift 盤點：5 clean / 120 drift
 | **Pilot** 驗收校準 | 1 輕度頁＋1 高風險頁＋1 搬移頁，驗證 A/B/C 分類、coverage receipt 模板、獨立 reviewer 抽查流程 | 工單模板可重複；故意漏節/壞錨點能被 gate 抓到（負向演練） |
 | **W2a** 高風險優先 | execution/{reconciliation,policies,algorithms,index}＋其餘 >150 行頁；每批 3-5 頁 | 每頁 coverage receipt＋獨立語義審核；檔頭 hash 最後寫入 |
 | **W1+W2b** 滾動補齊 | 輕/中風險 8-10 頁批次，與 W2a 平行（每檔單 writer）；W0 後重算分組 | 每批機械 gate＋README 更新＋receipt |
-| **Final** 全集閉合 | 全 corpus 雙向計數、全域 term/link/anchor、target-ref drift、跨頁術語/不變量抽查 | `0 drift / 0 manual / 0 missing / 0 orphan`（130 頁基準變動須附原因） |
+| **Final** 全集閉合 | 全 corpus 雙向計數、全域 term/link/anchor、target-ref drift、跨頁術語/不變量抽查 | `0 drift / 0 manual / 0 missing / 0 orphan`（137 頁基準變動須附原因） |
 
 ## 紅燈（任一存在只能報「結構已移轉/翻譯仍待校」，禁報 aligned）
 
@@ -56,8 +56,8 @@ rc7 merge（`ca61072532`）後 docs-zh 語料 drift 盤點：5 clean / 120 drift
 
 ## AC
 
-- [ ] G0：負向測例（漏節、壞 blob hash、未提交來源變動）皆被非零退出攔下；正向 130 頁集合對帳輸出
+- [ ] G0：負向測例（漏節、壞 blob hash、未提交來源變動）皆被非零退出攔下；正向 137 頁集合對帳輸出
 - [ ] W0：3 筆遷移＋節 mapping 表落地；舊路徑殘留 rg 0 命中；新頁 pending
 - [ ] Pilot：3 頁完成＋模板定稿＋負向演練紀錄
-- [ ] W2a/W1/W2b：130 頁全部 coverage receipt 齊；execution family 4 頁有獨立 reviewer 簽核
+- [ ] W2a/W1/W2b：137 頁全部 coverage receipt 齊；execution family 4 頁有獨立 reviewer 簽核
 - [ ] Final：`0 drift / 0 manual / 0 missing / 0 orphan` @ `55c0e82053`；跨頁術語抽查 10 頁
