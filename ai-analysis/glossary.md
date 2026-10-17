@@ -41,6 +41,7 @@
 | book / order book deltas | 訂簿語境 |
 | workspace / release build / node runner | Rust/部署生態詞 |
 | quote / trade | tick 資料族（`QuoteTick`/`TradeTick`） |
+| out-of-tree / in-tree | 樹外／樹內 adapter（保留英文；prose 首現括注一次，如「樹外（out-of-tree）adapter」） |
 
 ## B. 中譯＋每次括注
 
@@ -104,7 +105,7 @@
 | resident memory | 常駐記憶體（resident memory） |
 | system boundary | 系統邊界（system boundary） |
 | high-assurance | 高保證（high-assurance） |
-| ownership | 所有權（ownership）（Rust 語境） |
+| ownership | 所有權（ownership）（Rust 語境；2026-10-17 批次二起全 corpus 統一此形） |
 | property test | 屬性測試（property test） |
 | fuzzer | 模糊測試器（fuzzer） |
 | backtest-live parity | 回測-live 一致性（backtest-live parity） |
@@ -308,6 +309,15 @@
 | hosted runs | 託管執行（hosted runs）（提交恢復語境） |
 | flat | 空倉（flat）——對帳與執行域；code 識別字 FLAT 依機械規則保留原文形態不入表 |
 | execution-client origin | 執行客戶端來源（execution-client origin）（reconciliation write-once 繫結語境） |
+| string interning | 字串駐留（string interning） |
+| resident set | 常駐集（resident set）（有別於 B 詞「常駐記憶體（resident memory）」） |
+| quiescent point | 靜默點（quiescent point） |
+| out-of-line | 行外（out-of-line）（模組宣告語境） |
+| module root | 模組根（module root） |
+| session token | 工作階段權杖（session token） |
+| barrier | 屏障（barrier）（strategy 啟動語境） |
+| full-history order | 全歷史（full-history）委託（order） |
+| fill window | 成交（fill）窗口 |
 
 
 ## C. 自然化中譯（不括注）
@@ -356,5 +366,17 @@
 | base asset | 基準資產（accounting 與執行語境，與 quote asset 對舉；instruments 與 portfolio 未對帳頁已自然化多處使用） |
 | short-selling | 放空（accounting 模擬放空檢查語境；instrument_status「放空限制」等自然化複合已通行） |
 | allowance | 寬限（進場均價精度語境；與既有自然化「寬限期（grace period）」同形） |
+| lead-in | 引導語（rustdoc 條件句語境；rust.md 尚有一處裸用——待補注後升 B） |
+| construction spacing | 建構間距（rustfmt 語境；rust.md 尚有一處裸用——待補注後升 B） |
+| flow-control window | 流量控制視窗（HTTP/2 語境；networking.md 尚有裸用——待補注後升 B） |
+| flap / flapping | 震盪（重連語境；options 頁「反覆震盪」為自然化同形） |
+| backstop | 後盾（TCP keepalive 選項語境；apis-and-runs「以 catalog 為後盾」為自然化同形） |
+| connector | 連接器（Hyper connector 語境自然化——networking receipt 建議） |
+| episode | 事件段（order book 恢復／`BookSync` 語境；adapters.md 多數已括注、尚有裸用——待補注後升 B） |
+| push / pull | 推送／拉取（order book 恢復家族；與 git push／拉取式查詢等日常用法同形，自然化） |
+| entry average | 進場均價（對帳回報語境；reconciliation/adapters 連結文字尚有裸用——待補注後升 B） |
+| safety test | 安全測試（execution policies 正文自然化——receipt 建議） |
+| zeroizing owner / redacting type | 會歸零的擁有者／具遮蔽能力的型別（憑證處理描述性譯法） |
+| restatement / price restatement | 重述／價格重述（execution 語境；index.md 正文尚有裸用——待補注後升 B） |
 
 **拼法註記**：原文 `in-flight`／`acknowledgement`（英式）與本表 `inflight`／`acknowledgment` 為同一詞，譯文括注跟隨原文拼法。

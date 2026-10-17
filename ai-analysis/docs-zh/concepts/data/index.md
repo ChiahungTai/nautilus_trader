@@ -1,11 +1,12 @@
 # 資料（Data）
 
-> 原文：[docs/concepts/data/index.md](../../../../docs/concepts/data/index.md) · 最後對齊 `2b5a5534e4`
+> 原文：[docs/concepts/data/index.md](../../../../docs/concepts/data/index.md) · 最後對齊 `55c0e82053`
+> EN blob: `164a830c414569bafa7021dcef8f73a0d11ae7aa`
 > 譯名依據：[glossary](../../../glossary.md) · [目錄](../../../README.md)
 
 ## 導讀
 
-data 群的大本營頁：十二種內建市場資料型別的總表（各型別另有專屬指南），加上所有跨型別共用概念——order book 的 L1/L2/L3 模態與 delta 旗標事件邊界、bar 聚合的規則中心（18 種聚合方法、`BarType` 字串語法、時間 bar 配置）、`ts_event`／`ts_init` 雙時間戳語意、資料載入（wrangler 與定點原始值）、資料目錄（data catalog）的寫入／查詢／整併／刪除／遷移全流程，以及自訂資料與訊號。本頁也是 catalog 與 bar aggregation 的規則權威來源：`ParquetDataCatalog` 的檔案組織、`BacktestDataConfig` 參數、聚合來源（INTERNAL/EXTERNAL）語意全在此定義。對 mosaic 數據鏈的意義：catalog 消費點（P0）的概念總集——數據鏈設計（寫入約束、時間戳語意、bar 型別選擇）應以本頁為第一手依據。
+data 群的大本營頁：十二種內建市場資料型別的總表（各型別另有專屬指南），加上所有跨型別共用概念——order book 的 L1/L2/L3 模態與 delta 旗標事件邊界、bar 聚合的規則中心（18 種聚合方法、`BarType` 字串語法、時間 bar 配置含時區覆寫與日曆邊界）、`ts_event`／`ts_init` 雙時間戳語意、資料載入（wrangler 與定點原始值），以及自訂資料與訊號。本頁仍是 bar 聚合的規則權威來源：聚合來源（INTERNAL/EXTERNAL）語意與 `BarType` 字串語法全在此定義。catalog 的寫入／查詢／整併／刪除細節已由 EN 拆往新頁 [docs/concepts/data/catalog.md](../../../../docs/concepts/data/catalog.md)（ZH 譯頁待建立，舊譯暫存本頁頁尾「待分流」小節）；資料遷移改由 `nautilus catalog migrate-parquet` CLI 承擔（見 EN [Migrate a Parquet catalog](../../../../docs/how_to/migrate_parquet_catalog.md)）。對 mosaic 數據鏈的意義：時間戳語意與 bar 型別選擇仍以本頁為第一手依據；catalog 寫入約束與 `BacktestDataConfig` 參數以 catalog.md 頁為準。
 
 ## 正文
 
@@ -19,7 +20,7 @@ NautilusTrader 支援細粒度的 order book 資料、quote、trade、bar、參�
 | --------------------------------------------- | --------------------- | ---------------------------------------------------- |
 | [`OrderBookDelta`](../../../../docs/concepts/data/order_book_delta.md)       | Order book           | 單筆漸進式 order book 變更。                |
 | [`OrderBookDeltas`](../../../../docs/concepts/data/order_book_deltas.md)     | Order book           | 一批相關的 order book deltas。                  |
-| [`OrderBookDepth10`](../../../../docs/concepts/data/order_book_depth.md)   | Order book           | 固定的買賣兩側前 10 檔價位。                     |
+| [`OrderBookDepth`](../../../../docs/concepts/data/order_book_depth.md)     | Order book           | 變動深度的買賣兩側快照。                     |
 | [`QuoteTick`](../../../../docs/concepts/data/quote_tick.md)                  | 最佳報價層（top of book） | 最佳買賣價與量。                   |
 | [`TradeTick`](../../../../docs/concepts/data/trade_tick.md)                  | Trades               | 單筆 venue 交易或撮合事件。                |
 | [`Bar`](../../../../docs/concepts/data/bar.md)                               | 聚合          | 對應特定 `BarType` 的 OHLCV bar。                  |
@@ -30,7 +31,12 @@ NautilusTrader 支援細粒度的 order book 資料、quote、trade、bar、參�
 | [`InstrumentStatus`](../../../../docs/concepts/data/instrument_status.md)    | 金融商品（instrument）事件     | 交易、報價與停牌狀態變更。           |
 | [`InstrumentClose`](../../../../docs/concepts/data/instrument_close.md)      | 金融商品（instrument）事件     | 收盤、結算或其他 venue 收盤價事件。 |
 
-資料流經訊息匯流排（message bus）時，可依主題（topic）定址的資料位於 `data` 根之下。live 串流使用 `data.<kind>...`；資料 pipeline 路徑使用 `data.pipeline.<kind>...`。主題（topic）階層見 [Message Bus](../../../../docs/concepts/message_bus.md#topic-hierarchy)。
+訊息匯流排（message bus）上可依主題（topic）定址的資料位於 `data` 根之下：
+
+- live 串流使用 `data.<kind>...`。
+- 資料 pipeline 使用 `data.pipeline.<kind>...`。
+
+主題（topic）階層見 [Message Bus](../../../../docs/concepts/message_bus.md#topic-hierarchy)。
 
 ## Order books
 
@@ -40,20 +46,18 @@ NautilusTrader 支援細粒度的 order book 資料、quote、trade、bar、參�
 - `L2_MBP`：Level 2 market-by-price（MBP）資料，依價位層聚合。
 - `L1_MBP`：Level 1 market-by-price（MBP）最佳報價層（top of book）資料，又稱 best bid and offer（BBO）。
 
-:::note
 quote、trade 與 bar 資料（`QuoteTick`、`TradeTick` 與 `Bar`）在回測中也能驅動 `L1_MBP` book。
-:::
 
 ### Delta 旗標與事件邊界
 
 每個 `OrderBookDelta` 帶有 `flags` 欄位，以 `RecordFlag` 位元遮罩值向 `DataEngine` 標示事件邊界：
 
-- `F_LAST`：標記邏輯事件群組的最後一筆 delta。啟用 `buffer_deltas` 時，`DataEngine` 會累積 delta，直到遇到 `F_LAST` 才發布給訂閱者。每個事件群組**必須**以設有 `F_LAST` 的 delta 結尾。
+- `F_LAST`：標記邏輯事件群組的最後一筆 delta。啟用 `buffer_deltas` 時，`DataEngine` 會累積 delta，直到遇到 `F_LAST` 才發布給訂閱者。每個事件群組**必須**以設有 `F_LAST` 的 delta 結尾。`BacktestNode` 也會在此旗標處收批每個重放的 `OrderBookDeltas`。見 [order book delta 重放](../../../../docs/concepts/backtesting/apis-and-runs.md#order-book-delta-replay)。
 - `F_SNAPSHOT`：標記屬於快照（而非漸進更新）的 delta。快照序列以 `Clear` 動作開始，其後跟著重建完整 book 狀態的 `Add` delta。快照的最後一筆 delta 同時設有 `F_SNAPSHOT | F_LAST`。
 
 > Every event group **must** end with a delta that has `F_LAST` set.
 
-:::warning
+:::warning[缺少 F_LAST 會讓受緩衝的消費者停滯]
 事件群組最後一筆 delta 缺少 `F_LAST` 時，受緩衝的消費者會無限期累積 delta 而不發布。這一點同樣適用於漸進更新與快照，包括只發出單筆 `Clear` delta 的空 book 快照。
 :::
 
@@ -67,7 +71,7 @@ quote、trade 與 bar 資料（`QuoteTick`、`TradeTick` 與 `Bar`）在回測�
 
 ### Bar 簡介
 
-*bar*——又稱 candle、candlestick 或 kline（皆指 K 線（candlestick），或稱蠟燭線）——摘要一段區間內的價格與成交（fill）量：
+**bar**——又稱 candle、candlestick 或 kline（皆指 K 線（candlestick），或稱蠟燭線）——摘要一段區間內的價格與成交（fill）量：
 
 - 開盤價
 - 最高價
@@ -75,7 +79,7 @@ quote、trade 與 bar 資料（`QuoteTick`、`TradeTick` 與 `Bar`）在回測�
 - 收盤價
 - 成交（fill）量（或以 tick 數作為成交（fill）量代理）
 
-*聚合方法*（aggregation method）定義 NautilusTrader 如何將輸入資料分組成 bar。
+**聚合方法**（aggregation method）定義 NautilusTrader 如何將輸入資料分組成 bar。
 
 ### 資料聚合的目的
 
@@ -110,15 +114,15 @@ NautilusTrader 支援以下聚合方法：
 | `MONTH`            | 月粒度的時間區間。              | 時間        |
 | `YEAR`             | 年粒度的時間區間。              | 時間        |
 
-門檻、資訊與時間等分類對應 `BarSpecification` 的判斷述詞（predicate）。`RENKO` 由價格驅動，沒有對應的判斷述詞（predicate）。下方更廣義的資訊驅動概念同時涵蓋失衡 bar（imbalance bars / runs bars） 與連續 bar（imbalance bars / runs bars）。
+門檻、資訊與時間等分類對應 `BarSpecification` 的判斷述詞（predicate）。`RENKO` 由價格驅動，沒有對應的判斷述詞（predicate）。下方更廣義的資訊驅動概念同時涵蓋失衡 bar（imbalance bars）與連續 bar（runs bars）兩個家族。
 
 ### 資訊驅動 bar
 
-資訊驅動 bar 依市場活躍程度調整取樣頻率，而非使用固定區間。它們以主動方（aggressor side）概念（交易發起者是買方還是賣方）為基礎，分為兩個家族：**失衡（imbalance）**與**連續（runs）**。
+資訊驅動 bar 依市場活躍程度調整取樣頻率，而非使用固定區間。它們以**主動方（aggressor side）**概念（交易發起者是買方還是賣方）為基礎，分為兩個家族：**失衡（imbalance）**與**連續（runs）**。
 
-**失衡 bar（imbalance bars）**在買賣**淨**活動達到門檻時收盤。每筆交易貢獻一個帶符號的值：買方發起的交易為正，賣方發起的交易為負。當絕對失衡達到設定的步長時 bar 收盤。這意味著方向相反的交易會互相抵銷，因此失衡 bar（imbalance bars / runs bars） 在均衡市場中形成較慢、在趨勢行情中形成較快。
+**失衡 bar（imbalance bars）**在買賣**淨**活動的絕對值達到設定的步長時收盤。每筆交易貢獻一個帶符號的值：買方發起的交易為正，賣方發起的交易為負。方向相反的交易會互相抵銷，因此這類 bar 在均衡市場中形成較慢、在趨勢行情中形成較快。
 
-**連續 bar（runs bars）**在來自同一主動方（aggressor side）的**連續**活動達到門檻時收盤。與失衡 bar（imbalance bars / runs bars） 不同，連續 bar（imbalance bars / runs bars） 會在主動方（aggressor side）改變時重置計數器。這使它們對持續的單邊壓力敏感，而非對淨失衡敏感。
+**連續 bar（runs bars）**在來自同一主動方（aggressor side）的**連續**活動達到門檻時收盤。它們會在主動方（aggressor side）改變時重置計數器，因此對持續的單邊壓力敏感，而非對淨失衡敏感。
 
 兩個家族依衡量對象各有三種變體：
 
@@ -128,9 +132,7 @@ NautilusTrader 支援以下聚合方法：
 | Volume  | `VOLUME_IMBALANCE` | `VOLUME_RUNS` | 交易數量。              |
 | Value   | `VALUE_IMBALANCE`  | `VALUE_RUNS`  | 價格乘以數量。 |
 
-:::note
 資訊驅動 bar 需要 `TradeTick` 資料，因為它們需要 `aggressor_side` 欄位來分類每筆交易。它們無法僅從 `QuoteTick` 資料聚合而成。
-:::
 
 ### 聚合的輸入類型
 
@@ -153,9 +155,16 @@ NautilusTrader 支援三種聚合輸入：
   - `price_type`：價格基準，如 bid、ask、mid 或 last。
 - **聚合來源**（`AggregationSource`）：bar 由 NautilusTrader 聚合，或由外部 venue／資料供應商聚合。
 
-:::note
-Rust/PyO3 的 `BarSpecification` 會驗證固定子單位的時間聚合，讓 bar 與其母時鐘或日曆單位精準對齊。`MILLISECOND` 步長必須整除 1000 且小於 1000；`SECOND` 與 `MINUTE` 步長必須整除 60 且小於 60；`HOUR` 步長必須整除 24 且小於 24；`MONTH` 步長必須整除 12 且可等於 12。除 `12-MONTH` 外，當步長等於母單位時請改用上一級聚合，例如用 `1-HOUR` 而非 `60-MINUTE`。在此模型中，`DAY`、`WEEK`、`YEAR`、門檻、資訊驅動與 `RENKO` bar 不受此固定子單位規則限制。
-:::
+Rust/PyO3 的 `BarSpecification` 會驗證固定子單位的時間聚合，讓 bar 與其母時鐘或日曆單位精準對齊：
+
+- `MILLISECOND` 步長必須整除 1000 且小於 1000。
+- `SECOND` 與 `MINUTE` 步長必須整除 60 且小於 60。
+- `HOUR` 步長必須整除 24 且小於 24。
+- `MONTH` 步長必須整除 12 且可等於 12。
+
+除 `12-MONTH` 外，當步長等於母單位時請改用上一級聚合，例如用 `1-HOUR` 而非 `60-MINUTE`。
+
+在此模型中，`DAY`、`WEEK`、`YEAR`、門檻、資訊驅動與 `RENKO` bar 不受此固定子單位規則限制。時間聚合還必須可轉換為 duration 與奈秒區間，因此超大的 `DAY`、`WEEK` 或 `YEAR` 步長會被拒絕。
 
 bar 類型也可分為*標準*（standard）與*複合*（composite）兩類：
 
@@ -295,7 +304,7 @@ NautilusTrader 提供兩種操作 bar 的方法：
 1. `request_bars()` 載入歷史資料以初始化指標或策略狀態。
 1. `subscribe_bars()` 以 live bar 接續資料流。
 
-請求會回傳關聯 ID（correlation ID）。歷史資料以 `Sequence[Bar]` 形式經 `on_historical_bars()` 送達；live 資料經 `on_bar()` 一次一個 bar 送達。
+請求會回傳關聯 ID（correlation ID）。歷史資料以 `Sequence[Bar]` 形式經 `on_historical_bars()` 送達。live 資料經 `on_bar()` 一次一個 bar 送達。
 
 ```python
 from collections.abc import Sequence
@@ -344,15 +353,15 @@ self.register_indicator_for_bars(bar_type, self.ema)
 
 bar 聚合器以定點 `Price` 型別追蹤 OHLC 價格。聚合方法決定每次更新的額外工作：
 
-- **時間 bar**每次更新累積 OHLCV 狀態，並以計時器發出 bar。
-- **門檻 bar**（tick、volume、value）每次更新增加一次計數器或累加器檢查。當單筆大交易超過剩餘門檻時，volume 與 value bar 可能把該交易拆分到多個 bar。
-- **資訊驅動 bar**（失衡、連續）追蹤主動方（aggressor side）與帶符號的累加。
-- **Renko bar** 由價格驅動，單次大幅價格變動可發出多個 bar。
-- **複合 bar**處理已聚合的來源 bar，而非每個底層 tick。
+- **時間 bar**：每次更新累積 OHLCV 狀態，並以計時器發出 bar。
+- **門檻 bar**：tick、volume、value bar 每次更新增加一次計數器或累加器檢查。當單筆大交易超過剩餘門檻時，volume 與 value bar 可能把該交易拆分到多個 bar。
+- **資訊驅動 bar**：失衡 bar（imbalance bars）與連續 bar（runs bars）追蹤主動方（aggressor side）與帶符號的累加。
+- **Renko bar**：由價格驅動，單次大幅價格變動可發出多個 bar。
+- **複合 bar**：處理已聚合的來源 bar，而非每個底層 tick。
 
 ### 時間 bar 配置
 
-時間 bar 行為由 `DataEngineConfig` 控制。以下選項適用於從毫秒到年的所有時間聚合：
+`DataEngineConfig` 控制時間 bar 行為。以下選項適用於從毫秒到年的所有時間聚合：
 
 | 選項                              | 型別                        | 預設     | 說明                                                                                                                                                  |
 | :-------------------------------- | :-------------------------- | :---------- | :-----------------------------------------------------------------------------------------------------------------------------------------------------------|
@@ -362,6 +371,7 @@ bar 聚合器以定點 `Price` 型別追蹤 OHLC 價格。聚合方法決定每�
 | `time_bars_build_with_no_updates`   | `bool`                      | `True`      | `True` 時，即使區間內沒有任何市場更新仍會發出 bar。                                                                         |
 | `time_bars_origin_offset`           | `dict[BarAggregation, int]` | `{}`        | 將聚合類型映射到奈秒偏移，平移 bar 對齊。                                                                                       |
 | `time_bars_build_delay`             | `int`                       | `0`         | 建立 bar 前的延遲（微秒）。在回測中有用，確保 bar 邊界時間戳上的資料在計時器觸發前先被處理。              |
+| `time_bars_time_zone`               | `str` 或 `None`             | `None`      | 日與更長日曆邊界使用的 IANA 時區，預設為 UTC。                                                                            |
 
 例如 `BarAggregation.DAY` 設 `34_200_000_000_000` 奈秒偏移，可將日 bar 邊界對齊到 09:30 UTC。
 
@@ -374,6 +384,37 @@ config = DataEngineConfig(
     time_bars_skip_first_non_full_bar=True,
 )
 ```
+
+設定 `time_bars_time_zone` 可讓日、週、月與年 bar 對齊本地日曆。例如下列配置讓日 bar 在紐約時間 09:30 收盤，且跨日光節約時間（daylight saving time，DST）變更保持一致：
+
+```python
+from nautilus_trader.config import DataEngineConfig
+from nautilus_trader.model import BarAggregation
+
+config = DataEngineConfig(
+    time_bars_time_zone="America/New_York",
+    time_bars_origin_offset={BarAggregation.DAY: 34_200_000_000_000},
+)
+```
+
+#### 時區覆寫
+
+對內部聚合的 bar，可透過請求或訂閱參數覆寫引擎已設定的時區：
+
+- 訂閱時傳 `params={"time_zone": "UTC"}`。
+- 歷史聚合請求時，在 `"bar_types"` 請求參數旁附帶 `"time_zone"`。
+
+明確指定 `"UTC"` 會覆寫非 UTC 的配置。共用同一 live bar 類型的訂閱必須使用相同時區。帶 `"update_subscriptions": True` 的歷史請求也會共用該實例，因此指定不同時區會被拒絕。獨立的請求聚合器可使用其他時區。
+
+#### 日曆邊界
+
+origin 偏移套用於 DST 解析前的名目本地邊界：
+
+- **DST 空隙**：落在空隙內的邊界向前平移該空隙的長度。
+- **重複邊界**：重複出現的邊界使用其第一次出現。
+- **月末鉗制（clamp）**：只有受影響的邊界會被鉗制，後續月份保持名目 origin。
+
+建立延遲會在每個解析完成的邊界之後加上經過的微秒數。bar 時間戳保持 UTC UNIX 奈秒，且短於一天的期間保持 UTC 對齊。這些日曆邊界不含交易所交易時段、假日或提早收盤。
 
 ## 時間戳
 
@@ -422,7 +463,7 @@ config = DataEngineConfig(
 
 ### 其他備註與考量
 
-- 對來自外部來源的資料，`ts_init` 通常是本地接收或正規化時間，但時鐘偏移意味著它不保證大於或等於 `ts_event`。
+- 對來自外部來源的資料，`ts_init` 通常是本地接收或正規化時間。時鐘偏移意味著它不保證大於或等於 `ts_event`。
 - 對 NautilusTrader 內部建立的資料，`ts_init` 與 `ts_event` 可以相同。
 - 有些帶 `ts_init` 的型別沒有 `ts_event`，原因如下：
   - 物件初始化與事件本身同時發生。
@@ -434,7 +475,12 @@ config = DataEngineConfig(
 
 ## 資料流
 
-從 `DataEngine` 開始，無論[環境情境（environment context）](../../../../docs/concepts/architecture.md#environment-contexts)為何（backtest、sandbox、live），資料都走同一條路徑。在 live 與 sandbox 模式，venue adapter 會建立正規化資料物件並經 channel 送出；在回測中，引擎直接餵入資料。無論哪種方式，`DataEngine` 都會將其存入 `Cache`（針對可快取型別）並在 `MessageBus` 上發布給已訂閱的處理器（handler）。逐步追蹤與時序圖見 [Data flow: life of a quote tick](../../../../docs/concepts/architecture.md#data-flow-life-of-a-quote-tick)。
+從 `DataEngine` 開始，資料在每個[環境情境（environment context）](../../../../docs/concepts/architecture.md#environment-contexts)——backtest、sandbox 與 live——都走同一條路徑。進入路徑則有所不同：
+
+- live 與 sandbox 模式中，venue adapter 建立正規化資料物件並經 channel 送出。
+- 回測中，引擎直接餵入資料。
+
+在每個環境中，`DataEngine` 都會將可快取型別存入 `Cache`，並在 `MessageBus` 上發布資料給已訂閱的處理器（handler）。逐步追蹤與時序圖見 [Data flow: life of a quote tick](../../../../docs/concepts/architecture.md#data-flow-life-of-a-quote-tick)。
 
 定義並發布其他資料型別見[自訂資料](../../../../docs/concepts/data/index.md#custom-data)。
 
@@ -450,7 +496,7 @@ config = DataEngineConfig(
 
 資料載入器針對特定來源格式。例如 Binance order book CSV 資料就不同於 [Databento Binary Encoding（DBN）](https://databento.com/docs/knowledge-base/new-users/dbn-encoding/getting-started-with-dbn)。
 
-例如 `load_binance_order_book_deltas(...)` 將 Binance depth CSV 檔讀入正規化 DataFrame。再以金融商品（instrument）的價格與數量精度將這些資料列轉換為 `OrderBookDelta` 物件。完整的 catalog 與回測工作流程見[教學](../../../../docs/tutorials/)。
+`load_binance_order_book_deltas(...)` 將 Binance depth CSV 檔讀入正規化 DataFrame。再以金融商品（instrument）的價格與數量精度將這些資料列轉換為 `OrderBookDelta` 物件。完整的 catalog 與回測工作流程見[教學](../../../../docs/tutorials/)。
 
 ### Arrow IPC wrangler
 
@@ -459,7 +505,7 @@ PyO3 persistence 模組為 schema 相容的 Arrow IPC 串流提供以下 wrangle
 | Wrangler                       | 建構身分               | 回傳型別              |
 | ------------------------------ | ---------------------------------- | ------------------------ |
 | `OrderBookDeltaDataWrangler`   | 金融商品（instrument）ID 與兩種精度。 | `list[OrderBookDelta]`   |
-| `OrderBookDepth10DataWrangler` | 金融商品（instrument）ID 與兩種精度。 | `list[OrderBookDepth10]` |
+| `OrderBookDepthDataWrangler` | 金融商品（instrument）ID 與兩種精度。 | `list[OrderBookDepth]` |
 | `QuoteTickDataWrangler`        | 金融商品（instrument）ID 與兩種精度。 | `list[QuoteTick]`        |
 | `TradeTickDataWrangler`        | 金融商品（instrument）ID 與兩種精度。 | `list[TradeTick]`        |
 | `BarDataWrangler`              | bar 類型與兩種精度。      | `list[Bar]`              |
@@ -476,19 +522,18 @@ NautilusTrader 對 `Price` 與 `Quantity` 使用定點算術。原始值必須�
 
 - 既有值的 `.raw` 欄位，如 `price.raw`。
 - NautilusTrader 的定點轉換函式。
-- 來自 Nautilus 產出的 Arrow 資料。
 
-:::warning
+對來自現行 Arrow 欄位的 decimal 值，請使用 `Price.from_decimal` 或 `Quantity.from_decimal`，而非 `from_raw()`。
+
+:::warning[未驗證的原始值]
 精度低於 `FIXED_PRECISION` 時，原始值必須可被 `10^(FIXED_PRECISION - precision)` 整除。目前建構不會拒絕無效倍數，可能產生錯誤值。
 :::
 
+目前 catalog 的定點市場資料價格與數量欄位使用 `Decimal128(38, 16)`。其解碼值為 decimal；其物理 mantissa 使用儲存 scale，可能不同於 model 的原始整數 scale。`from_raw()` 僅用於已以現行 model scale 編碼的整數。
+
 #### 舊版原始值修正
 
-較舊的 catalog 寫入器以 `int(value * FIXED_SCALAR)` 計算原始值，可能引入浮點誤差。Arrow 解碼會將受影響的價格與數量值修正到其精度最近的有效 scale 倍數，哨兵值（sentinel）則保持不變。因此這些 catalog 無需遷移即可讀取。
-
-:::note
-相容性修正會在 Arrow 解碼時增加少量工作。
-:::
+較舊的 catalog 寫入器以 `int(value * FIXED_SCALAR)` 計算原始值，可能引入浮點誤差。明確遷移會將受影響的價格與數量值修正到其精度最近的有效 scale 倍數，哨兵值（sentinel）則保持不變。這些 catalog 在執行時查詢前必須先完成明確遷移。修正會在 Arrow 解碼時增加少量工作。
 
 ### 轉換 pipeline
 
@@ -517,15 +562,168 @@ flowchart LR
 
 ## 資料目錄（data catalog）
 
-資料目錄（data catalog）以 [Parquet](https://parquet.apache.org) 檔案儲存 NautilusTrader 資料，供回測、即時交易（live trading）與研究使用。
+資料目錄（data catalog）以 [Parquet](https://parquet.apache.org) 檔案儲存 NautilusTrader 資料，供回測、即時交易（live trading）與研究使用。初始化、儲存選項、寫入、查詢與檔案操作見 [data catalog 指南](../../../../docs/concepts/data/catalog.md)。
 
-### 總覽與架構
+## 資料遷移
+
+`nautilus_model` crate 定義內部資料格式。NautilusTrader 將這些 model 序列化為 Arrow record batch 並儲存在 Parquet 檔案中。
+
+使用 `nautilus catalog migrate-parquet` 可將以較舊 schema 或[精度模式（precision mode）](../../../../docs/getting_started/installation.md#precision-mode)寫入的 catalog 重寫為現行 Arrow 格式。dry run、遠端儲存選項與遷移報告見 [Migrate a Parquet catalog](../../../../docs/how_to/migrate_parquet_catalog.md)。
+
+## 自訂資料
+
+自訂 payload 以 `DataType` 作為身分與路由、以 `CustomData` 作為共用包裝器（wrapper）：
+
+- **Python payload**：純 Python payload 可免註冊使用 fallback 包裝器（wrapper）進行同進程路由。每個以 `CustomData` 包裝的 Python payload（包括未註冊的同進程 payload）都必須以 UNIX 奈秒時間戳暴露 `ts_event` 與 `ts_init`。
+- **註冊**：從 JSON 重構型別、或使用 Arrow、Parquet 或 Feather 持久化之前，必須先註冊該型別。
+- **Rust payload**：同 binary 的 Rust 型別可註冊原生處理器（handler）；僅 live 使用的 Rust 型別可省略 Arrow 支援。
+
+登錄表（registry）、包裝器（wrapper）與持久化架構見[自訂資料](../../../../docs/concepts/custom_data.md)。
+
+### 純 Python catalog 範例
+
+與 catalog 搭配使用的 Python class 供應時間戳、JSON 回呼（callback）、Arrow schema 與 Arrow batch 回呼（callback）。`@customdataclass` 會從 class annotations 生成序列化方法與 schema，並供應 `ts_event` 與 `ts_init`——建構時直接傳入即可，無須宣告為 dataclass 欄位。
+
+在啟動時註冊一次：
+
+```python
+from nautilus_trader.model import CustomData
+from nautilus_trader.model import DataType
+from nautilus_trader.model import NautilusDataType
+from nautilus_trader.model import register_custom_data_class
+from nautilus_trader.model.custom import customdataclass
+from nautilus_trader.persistence import ParquetDataCatalog
+
+
+@customdataclass()
+class MarketTickPython:
+    symbol: str = ""
+    price: float = 0.0
+    volume: int = 0
+
+
+register_custom_data_class(MarketTickPython)
+
+catalog = ParquetDataCatalog("/path/to/catalog")
+data_type = DataType("MarketTickPython", metadata={"exchange": "NASDAQ"})
+wrapped = [
+    CustomData(
+        data_type,
+        MarketTickPython(ts_event=1, ts_init=1, symbol="AAPL", price=150.5, volume=1000),
+    ),
+]
+
+catalog.write_custom_data(wrapped)
+result = catalog.query_custom_data(NautilusDataType.Custom("MarketTickPython"))
+ticks = [item.data for item in result]
+```
+
+手寫的 class 可自行供應相同介面：`ts_event` 與 `ts_init`、`type_name_static()`、`to_json()`、`from_json()`、`encode_record_batch_py()` 與 `decode_record_batch_py()`。
+
+**Arrow schema 要求**：
+
+- 註冊時從 `_schema` class 屬性讀取 schema，若無則退回 `arrow_schema_py()` class 方法。`encode_record_batch_py` 產生的 batch 必須與該 schema 相符。
+- schema 必須包含 `ts_init`，catalog 以此做時間過濾。
+- 任何 `ts_event` 或 `ts_init` 欄位都必須使用 `timestamp("ns", tz="UTC")`。
+
+若 `ts_init` 缺失或任一時間戳欄位型別錯誤，`write_custom_data` 會直接報錯，而不是寫出無法查詢的檔案。
+
+先前以整數時間戳寫入的檔案，請使用 `nautilus catalog migrate-parquet` 轉換。自訂寫入必須依 `ts_init` 升序。
+
+`BacktestDataConfig` 接受內建 catalog 資料型別，不接受任意自訂型別。要重放查詢所得的 `CustomData` 包裝器（wrapper），請直接將其加入已配置的 `BacktestEngine`：
+
+```python
+engine.add_data(result)
+```
+
+`BacktestEngine.add_data` 預設依 `ts_init` 排序。只有在輸入已處於所需重放順序時才傳 `sort=False`。
+
+### 發布與訂閱
+
+actor 與 strategy 發布並接收 `CustomData` 包裝器（wrapper）：
+
+```python
+from nautilus_trader.model import CustomData
+from nautilus_trader.model import DataType
+
+
+data_type = DataType("MarketTickPython", metadata={"exchange": "NASDAQ"})
+custom = CustomData(data_type, MarketTickPython(ts_event=1, ts_init=1))
+self.subscribe_data(data_type)
+self.publish_data(data_type, custom)
+
+
+def on_data(self, data: CustomData) -> None:
+    if data.data_type == data_type:
+        tick = data.data
+```
+
+`publish_data` 從其 `data_type` 引數（含該引數的 metadata）推導訊息匯流排（message bus）主題（topic）。此引數可覆寫 `CustomData` 包裝器（wrapper）自身的 `data_type`；除非刻意覆寫，兩者請使用相同值。
+
+`on_data` 會收到所有已訂閱的自訂資料，因此使用 `.data` 前先檢查 `data_type`。
+
+對 `subscribe_data`：
+
+- 不給 `client_id` 時，只安裝本地訊息匯流排（message bus）訂閱。
+- 提供 `client_id` 時，還會向該資料 client 發送訂閱請求。
+
+### `Cache` 儲存
+
+泛用 `Cache` 以應用程式定義的鍵儲存序列化位元組。註冊 payload 型別後，actor 或 strategy 可完整往返（round-trip）整個 `CustomData` 包裝器（wrapper）：
+
+```python
+cache_key = "market_tick:AAPL"
+self.cache.add(cache_key, custom.to_json_bytes())
+
+cached = self.cache.get(cache_key)
+if cached is not None:
+    restored = CustomData.from_json_bytes(cached)
+```
+
+### 發布與接收訊號資料
+
+**訊號**是一種具名的自訂資料訊息，其 Python 值會被轉為字串。在 actor 或 strategy 中發布與訂閱：
+
+```python
+self.subscribe_signal("signal_name")
+self.publish_signal("signal_name", value, ts_event)
+
+
+def on_signal(self, signal):
+    print("Signal", signal)
+```
+
+`ts_event` 為零時，`publish_signal` 使用當前時鐘時間。訊號訊息內部使用自訂資料 pipeline，`subscribe_signal` 則將其分發到 `on_signal`。
+
+## 相關指南
+
+- [自訂資料](../../../../docs/concepts/custom_data.md)：執行時註冊、包裝器（wrapper）、路由與持久化。
+- [金融商品（Instruments）](../../../../docs/concepts/instruments/)：資料所引用的金融商品（instrument）。
+- [選擇權](../../../../docs/concepts/options.md)：選擇權金融商品（instrument）、鏈訂閱與履約價（strike）過濾。
+- [Greeks](../../../../docs/concepts/greeks.md)：venue 提供與本地計算的選擇權 Greeks。
+- [Cache](../../../../docs/concepts/cache.md)：資料儲存與讀取。
+- [Adapters](../../../../docs/concepts/adapters.md)：資料來源與連線。
+
+## 譯註
+
+- 聚合方法表（18 種）與 overview.md 的 bar 聚合清單同源——afml ch2 的 bars 家族（imbalance/runs/value/dollar bars）在 NT 引擎層有直接對應。資訊驅動 bar 硬性依賴 `TradeTick.aggressor_side`（主動方（aggressor side）分類），僅有 quote 資料時無法使用這些聚合。
+- 時間 bar 的 `ts_event` 預設為收盤時間（`time_bars_timestamp_on_close=True`）；以開盤時間戳的外部資料未換算時，完整 bar 會提早在回測可見，造成前視（look-ahead）污染——與 bar-execution.md 譯註同一慣例的規則來源。新增的 `time_bars_time_zone` 讓日曆邊界先以名目本地時間解析再處理 DST（空隙前移、重複取首現、月末鉗制），bar 時間戳仍為 UTC 奈秒；共用 live bar 類型的訂閱必須同時區，帶 `update_subscriptions` 的歷史請求亦然。
+- `F_LAST` 硬規則對自建 order book 重放流程直接相關：每個事件群組（含空 book 快照——只發出單筆 `Clear` delta）都必須以 `F_LAST` 收尾，否則啟用 `buffer_deltas` 的消費者會無限期累積不發布（飢餓、無錯誤訊號）；`BacktestNode` 重放 `OrderBookDeltas` 時也以 `F_LAST` 作為每批的收批邊界。
+- catalog 細節已拆往 EN 新頁 `docs/concepts/data/catalog.md`（ZH 譯頁待建立）：本頁 rc7 前的 catalog 各節譯文暫存於下方「待分流」，其硬約束（單次呼叫單一身分＋`ts_init` 升序＋重疊保護 `OSError`＋檔名承載時間戳範圍）待搬移時併入該頁。
+- 定點原始值陷阱：`from_raw()` 的整除性錯誤「不會被拒絕、但值會錯」；現行 catalog 欄位為 `Decimal128(38, 16)`，decimal 值應走 `Price.from_decimal`／`Quantity.from_decimal`。舊 catalog（`int(value * FIXED_SCALAR)` 浮點誤差）的處置已反轉——須先以 `nautilus catalog migrate-parquet` 明確遷移才能執行時查詢（rc7 前文件為 Arrow 解碼自動修正、免遷移可讀）。
+- 自訂資料範例改用 `@customdataclass()`：序列化方法與 schema 由 class annotations 生成，`ts_event`／`ts_init` 欄位須為 `timestamp("ns", tz="UTC")`，否則 `write_custom_data` 直接報錯；舊整數時間戳檔案同樣走 `nautilus catalog migrate-parquet` 遷移。
+
+## 待分流
+
+> **EN 去向**：本頁 rc7 前的「資料目錄（data catalog）」完整內容已由 EN 搬移至新頁 [docs/concepts/data/catalog.md](../../../../docs/concepts/data/catalog.md)（ZH 譯頁待 W2b 建立）。以下既有譯文暫存不刪；搬移時必須以當時 EN 為準重對齊——EN 搬移時同步改寫（`OrderBookDepth10`→`OrderBookDepth` 型別改名、`delete_data_range(...)` 改收 `NautilusDataType`、`LiveNodeConfig` 新增 `streaming` 欄位、暫存譯文稱「並未為 `BacktestNode` 提供 `StreamingConfig`」——現行 EN 已明載 `StreamingConfig(writer_path=..., catalog=DataCatalogConfig(...))` 存在（否定反轉，搬移時須改寫）、暫存範例 `data_type="QuoteTick"` 字串形——現行 EN 已改收 `NautilusDataType` 列舉（如 `NautilusDataType.QuoteTick`）、Jiff 0.2.35→0.2.38 等），不可逐字照搬。
+
+### 資料目錄：總覽與架構（待搬移至 catalog.md）
 
 `ParquetDataCatalog` 是 Rust catalog 與 DataFusion 查詢引擎的 Python 介面（interface）。Rust 的 model 與 persistence crate 定義內建資料的 Arrow schema。已註冊的自訂資料在執行時供應其 schema 與編碼/解碼處理器（handler）。
 
 Parquet 提供壓縮的列式儲存與跨語言存取。catalog 將這些檔案儲存於單一根目錄下，無需獨立的資料庫服務。以本地路徑或物件儲存 URI 選擇儲存後端。
 
-### 初始化
+### 初始化（待搬移至 catalog.md）
 
 將本地路徑或 URI 作為第一個建構子引數：
 
@@ -539,7 +737,7 @@ CATALOG_PATH = Path.cwd() / "catalog"
 catalog = ParquetDataCatalog(str(CATALOG_PATH))
 ```
 
-### 檔案系統協定與儲存選項
+### 檔案系統協定與儲存選項（待搬移至 catalog.md）
 
 catalog 接受其 Rust object-store 後端支援的儲存協定。
 
@@ -571,7 +769,7 @@ azure_catalog = ParquetDataCatalog(
 )
 ```
 
-### 寫入資料
+### 寫入資料（待搬移至 catalog.md）
 
 使用對應具體資料型別的寫入器。金融商品（instrument）定義與自訂資料另有專屬寫入器。
 
@@ -601,7 +799,7 @@ catalog.write_bars(bars, skip_disjoint_check=True)
 
 每個寫入器接受可選的 `start` 與 `end` 覆寫，單位為 UNIX 奈秒。單次呼叫中的資料必須具有單一身分（如單一金融商品（instrument）ID 或 bar 類型），且必須依 `ts_init` 排序。
 
-### 檔案命名與資料組織
+### 檔案命名與資料組織（待搬移至 catalog.md）
 
 catalog 依時間戳範圍以 `{start_timestamp}_{end_timestamp}.parquet` 模式命名檔案。它將每個 ISO 8601 時間戳轉換為檔名安全形式：把 `:` 與 `.` 換成 `-`。
 
@@ -626,7 +824,7 @@ catalog/
 
 > By default, overlapping writes raise an `OSError` to maintain data integrity.
 
-### 讀取資料
+### 讀取資料（待搬移至 catalog.md）
 
 已知預期回傳型別時使用型別化查詢。`start` 與 `end` 為 UNIX 奈秒：
 
@@ -644,7 +842,7 @@ trades = catalog.query_trade_ticks(
 )
 ```
 
-### `BacktestDataConfig`：回測資料
+### `BacktestDataConfig`：回測資料（待搬移至 catalog.md）
 
 `BacktestDataConfig` 定義 `BacktestNode` 在單次運行中載入的 catalog 資料。
 
@@ -759,11 +957,11 @@ run_config = BacktestRunConfig(
 1. 依配置欄位建立並執行 DataFusion 查詢。
 1. 將合併後的資料依 `ts_init` 排序並加入回測引擎。
 
-### 直接存取 catalog
+### 直接存取 catalog（待搬移至 catalog.md）
 
 直接查詢或寫入 catalog 時使用 `ParquetDataCatalog`。當 `BacktestNode` 需為某次運行載入 catalog 資料時使用 `BacktestDataConfig`。`LiveNodeConfig` 不接受 catalog 配置；請透過已配置的資料 client 請求歷史資料，或直接查詢 catalog。
 
-### 查詢與過濾
+### 查詢與過濾（待搬移至 catalog.md）
 
 通用查詢接受 catalog 目錄名，如 `quotes`、`trades` 或 `bars`。需要 `files` 或 `optimize_file_loading` 控制時使用：
 
@@ -786,7 +984,7 @@ catalog.query(
 若 RustSec 對 `chrono` 或 `chrono-tz` 提出未維護警示（unmaintained advisories），請在 `.cargo/audit.toml` 與 `deny.toml` 維護相符且有文件說明的忽略項，直到 DataFusion 遷移。
 :::
 
-### Catalog 操作
+### Catalog 操作（待搬移至 catalog.md）
 
 catalog 操作可重新命名、整併或刪除資料檔案。
 
@@ -887,267 +1085,6 @@ catalog.delete_data_range(
 
 > Delete operations cannot be undone. The catalog splits partially overlapping files to preserve data outside the range.
 
-### Feather 串流與轉換
+### Feather 串流與轉換（待搬移至 catalog.md）
 
 Python API 提供 `StreamingFeatherWriter` 供直接串流；並未為 `BacktestNode` 提供 `StreamingConfig`。當應用程式自行管理寫入器生命週期時，可用 `ParquetDataCatalog.convert_stream_to_data()` 將已完成的 Feather 串流轉換為 Parquet。
-
-## 資料遷移
-
-`nautilus_model` crate 定義內部資料格式。NautilusTrader 將這些 model 序列化為 Arrow record batch 並儲存在 Parquet 檔案中。
-
-變更[精度模式（precision mode）](../../../../docs/getting_started/installation.md#precision-mode)或 schema 時使用遷移工具。
-
-### 遷移工具
-
-`nautilus_persistence` crate 提供兩個工具：
-
-#### `to_json`
-
-`to_json` 將 Parquet 檔轉為 JSON 並保留其 metadata：
-
-- 建立兩個檔案：
-
-  - `<input>.json`：反序列化的資料。
-  - `<input>.metadata.json`：schema metadata 與列群組配置。
-
-- 從檔名自動偵測資料型別：
-
-  - `OrderBookDelta`：檔名含 `deltas` 或 `order_book_delta`。
-  - `QuoteTick`：檔名含 `quotes` 或 `quote_tick`。
-  - `TradeTick`：檔名含 `trades` 或 `trade_tick`。
-  - `Bar`：檔名含 `bars`。
-
-#### `to_parquet`
-
-`to_parquet` 將 JSON 轉回 Parquet：
-
-- 同時讀取資料 JSON 與 metadata JSON 檔。
-- 保留原始 metadata 的列群組大小。
-- 使用 ZSTD 壓縮。
-- 建立 `<input>.parquet`。
-
-### 遷移流程
-
-以下範例使用 trade 資料。請在 `crates/persistence` 目錄下執行各命令。
-
-#### 從標準精度（64 位元）遷移至高精度（128 位元）
-
-將標準精度 schema 轉換為高精度 schema：
-
-:::note
-對價格與數量曾使用 `Int64` 與 `UInt64` Arrow 資料型別的 catalog，請從 [commit `e284162`](https://github.com/nautechsystems/nautilus_trader/commit/e284162cf27a3222115aeb5d10d599c8cf09cf50) 建置初始的 `to_json` 轉換。
-:::
-
-1. 將標準精度 Parquet 轉為 JSON：
-
-   ```bash
-   cargo run --features python --bin to_json -- trades.parquet
-   ```
-
-   這會建立 `trades.json` 與 `trades.metadata.json`。
-
-1. 將 JSON 轉為高精度 Parquet：
-
-   ```bash
-   cargo run --features "python high-precision" --bin to_parquet -- trades.json
-   ```
-
-   這會建立帶高精度 schema 的 `trades.parquet`。
-
-#### 遷移 schema 變更
-
-將資料從一個 schema 版本轉換到另一個：
-
-1. 將舊 schema Parquet 檔轉為 JSON：
-
-   來源為高精度時，將 `--features python` 換成 `--features "python high-precision"`。
-
-   ```bash
-   cargo run --features python --bin to_json -- trades.parquet
-   ```
-
-   這會建立 `trades.json` 與 `trades.metadata.json`。
-
-1. 切換到新 schema 版本：
-
-   ```bash
-   git checkout <new-version>
-   ```
-
-1. 以新 schema 將 JSON 轉為 Parquet：
-
-   ```bash
-   cargo run --features "python high-precision" --bin to_parquet -- trades.json
-   ```
-
-   這會建立帶新 schema 的 `trades.parquet`。
-
-### 最佳實務
-
-- 先以小資料集測試遷移。
-- 備份原始檔案。
-- 遷移後驗證資料完整性（data integrity）。
-- 先在 staging 環境執行遷移，再套用到生產資料。
-
-## 自訂資料
-
-自訂 payload 以 `DataType` 作為身分與路由、以 `CustomData` 作為共用包裝器（wrapper）。純 Python payload 可免註冊使用 fallback 包裝器（wrapper）進行同進程路由。從 JSON 重構型別、或使用 Arrow、Parquet、Feather 持久化之前，必須先註冊該型別。同 binary 的 Rust 型別可註冊原生處理器（handler）；僅 live 使用的 Rust 型別可省略 Arrow 支援。每個以 `CustomData` 包裝的 Python payload（包括未註冊的同進程 payload）都必須以 UNIX 奈秒時間戳暴露 `ts_event` 與 `ts_init`。
-
-登錄表（registry）、包裝器（wrapper）與持久化架構見[自訂資料](../../../../docs/concepts/custom_data.md)。
-
-### 純 Python catalog 範例
-
-與 catalog 搭配使用的 Python class 供應時間戳、JSON 回呼（callback）、Arrow schema 與 Arrow batch 回呼（callback）。在啟動時註冊一次：
-
-```python
-import json
-from dataclasses import asdict
-from dataclasses import dataclass
-from typing import ClassVar
-
-import pyarrow as pa
-
-from nautilus_trader.model import CustomData
-from nautilus_trader.model import DataType
-from nautilus_trader.model import register_custom_data_class
-from nautilus_trader.persistence import ParquetDataCatalog
-
-
-@dataclass
-class MarketTickPython:
-    _schema: ClassVar[pa.Schema] = pa.schema(
-        {
-            "symbol": pa.string(),
-            "price": pa.float64(),
-            "volume": pa.int64(),
-            "ts_event": pa.uint64(),
-            "ts_init": pa.uint64(),
-        },
-    )
-
-    symbol: str = ""
-    price: float = 0.0
-    volume: int = 0
-    ts_event: int = 0
-    ts_init: int = 0
-
-    @classmethod
-    def type_name_static(cls) -> str:
-        return cls.__name__
-
-    def to_json(self) -> str:
-        return json.dumps(asdict(self))
-
-    @classmethod
-    def from_json(cls, data: dict) -> "MarketTickPython":
-        return cls(**data)
-
-    def encode_record_batch_py(self, items: list) -> pa.RecordBatch:
-        return pa.RecordBatch.from_pylist(
-            [asdict(item) for item in items],
-            schema=self._schema,
-        )
-
-    @classmethod
-    def decode_record_batch_py(
-        cls,
-        metadata: dict,
-        batch: pa.RecordBatch,
-    ) -> list["MarketTickPython"]:
-        return [cls(**row) for row in batch.to_pylist()]
-
-
-register_custom_data_class(MarketTickPython)
-
-catalog = ParquetDataCatalog("/path/to/catalog")
-data_type = DataType("MarketTickPython", metadata={"exchange": "NASDAQ"})
-wrapped = [
-    CustomData(
-        data_type,
-        MarketTickPython(ts_event=1, ts_init=1, symbol="AAPL", price=150.5, volume=1000),
-    ),
-]
-
-catalog.write_custom_data(wrapped)
-result = catalog.query_custom_data("MarketTickPython")
-ticks = [item.data for item in result]
-```
-
-註冊的 Arrow schema 必須包含 `ts_init`，catalog 以此做時間過濾。自訂寫入必須依 `ts_init` 升序。
-
-`BacktestDataConfig` 接受內建 catalog 資料型別，不接受任意自訂型別。要重放查詢所得的 `CustomData` 包裝器（wrapper），請直接將其加入已配置的 `BacktestEngine`：
-
-```python
-engine.add_data(result)
-```
-
-`BacktestEngine.add_data` 預設依 `ts_init` 排序。只有在輸入已處於所需重放順序時才傳 `sort=False`。
-
-### 發布與訂閱
-
-actor 與 strategy 發布並接收 `CustomData` 包裝器（wrapper）：
-
-```python
-from nautilus_trader.model import CustomData
-from nautilus_trader.model import DataType
-
-
-data_type = DataType("MarketTickPython", metadata={"exchange": "NASDAQ"})
-custom = CustomData(data_type, MarketTickPython(ts_event=1, ts_init=1))
-self.subscribe_data(data_type)
-self.publish_data(data_type, custom)
-
-
-def on_data(self, data: CustomData) -> None:
-    if data.data_type == data_type:
-        tick = data.data
-```
-
-`publish_data` 從其 `data_type` 引數（含該引數的 metadata）推導訊息匯流排（message bus）主題（topic）。此引數可覆寫 `CustomData` 包裝器（wrapper）自身的 `data_type`；除非刻意覆寫，兩者請使用相同值。
-
-`on_data` 會收到所有已訂閱的自訂資料，因此使用 `.data` 前先檢查 `data_type`。不給 `client_id` 時，`subscribe_data` 只安裝本地訊息匯流排（message bus）訂閱；提供 `client_id` 則會同時向該資料 client 發送訂閱請求。
-
-### `Cache` 儲存
-
-泛用 `Cache` 以應用程式定義的鍵儲存序列化位元組。註冊 payload 型別後，actor 或 strategy 可完整往返（round-trip）整個 `CustomData` 包裝器（wrapper）：
-
-```python
-cache_key = "market_tick:AAPL"
-self.cache.add(cache_key, custom.to_json_bytes())
-
-cached = self.cache.get(cache_key)
-if cached is not None:
-    restored = CustomData.from_json_bytes(cached)
-```
-
-### 發布與接收訊號資料
-
-訊號是一種具名的自訂資料訊息，其 Python 值會被轉為字串。在 actor 或 strategy 中發布與訂閱：
-
-```python
-self.subscribe_signal("signal_name")
-self.publish_signal("signal_name", value, ts_event)
-
-
-def on_signal(self, signal):
-    print("Signal", signal)
-```
-
-`ts_event` 為零時，`publish_signal` 使用當前時鐘時間。訊號訊息內部使用自訂資料 pipeline，`subscribe_signal` 則將其分發到 `on_signal`。
-
-## 相關指南
-
-- [自訂資料](../../../../docs/concepts/custom_data.md)：執行時註冊、包裝器（wrapper）、路由與持久化。
-- [金融商品（Instruments）](../../../../docs/concepts/instruments/)：資料所引用的金融商品（instrument）。
-- [選擇權](../../../../docs/concepts/options.md)：選擇權金融商品（instrument）、鏈訂閱與履約價（strike）過濾。
-- [Greeks](../../../../docs/concepts/greeks.md)：venue 提供與本地計算的選擇權 Greeks。
-- [Cache](../../../../docs/concepts/cache.md)：資料儲存與讀取。
-- [Adapters](../../../../docs/concepts/adapters.md)：資料來源與連線。
-
-## 譯註
-
-- 聚合方法表（18 種）與 overview.md 的 bar 聚合清單同源——afml ch2 的 bars 家族（imbalance/runs/value/dollar bars）在 NT 引擎層有直接對應。資訊驅動 bar 硬性依賴 `TradeTick.aggressor_side`（主動方（aggressor side）分類），僅有 quote 資料時無法使用這些聚合。
-- 時間 bar 的 `ts_event` 預設為收盤時間（`time_bars_timestamp_on_close=True`）；以開盤時間戳的外部資料未換算時，完整 bar 會提早在回測可見，造成前視（look-ahead）污染——與 bar-execution.md 譯註同一慣例的規則來源。
-- `F_LAST` 硬規則對自建 order book 重放流程直接相關：每個事件群組（含空 book 快照——只發出單筆 `Clear` delta）都必須以 `F_LAST` 收尾，否則啟用 `buffer_deltas` 的消費者會無限期累積不發布（飢餓、無錯誤訊號）。
-- catalog 寫入的硬約束：單次呼叫單一身分（單一 instrument ID 或 bar 類型）＋ `ts_init` 升序＋重疊保護（`OSError`）。檔名承載時間戳範圍且依檔名過濾——任何改寫後檔名與內容時間戳漂移（drift）時，用 `reset_all_file_names()` 修正。
-- 定點原始值陷阱：`from_raw()` 的整除性錯誤「不會被拒絕、但值會錯」；舊 catalog 以 `int(value * FIXED_SCALAR)` 寫入的浮點誤差由 Arrow 解碼自動修正到最近有效倍數，哨兵值（sentinel）不動——舊檔免遷移可讀，代價是解碼多一點工作。
