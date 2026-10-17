@@ -1,26 +1,22 @@
 # 架構（Architecture）
 
-> 原文：[docs/concepts/architecture.md](../../../docs/concepts/architecture.md) · 最後對齊 `e0493f10cd`
+> 原文：[docs/concepts/architecture.md](../../../docs/concepts/architecture.md) · 最後對齊 `55c0e82053`
+> EN blob: `e0236d15a37f248a773c6c2d5cb2c93e0a919ab2`
 > 譯名依據：[glossary](../../glossary.md) · [目錄](../../README.md)
 
 ## 導讀
 
-本頁是 NautilusTrader v2 架構的總綱：設計哲學（品質屬性（quality attributes）、保證驅動工程（assurance-driven engineering）、崩潰即恢復設計（crash-only design）、資料完整性（data integrity）與快速失敗（fail-fast）政策）、`NautilusKernel` 與核心元件、quote tick 與委託（order）兩條生命週期流程、Actor 與 Component trait 的分工、單執行緒模型，以及 `crates/` workspace 的組織與記憶體配置策略。在 [crates/AGENTS.md](../../../crates/AGENTS.md) 的 L0-L7 分層中，本頁是整個分層的文件側縮影——「相依流向」一節的圖正是該分層的呈現（L0 `core` → L6 `system` → L7 `backtest`/`live`），核心元件則分屬 L2 `common`（`MessageBus`、`Cache`）、L4 `data`、L5 `risk`/`trading` 與 L6 `system`。本頁與 concepts 的 overview（高層次總覽）、message_bus（訊息基礎設施深掘）、cache、execution、reconciliation 等頁互補，適合作為整個 concepts 群的第一讀。
+本頁是 NautilusTrader v2 架構的總綱：架構風格（architectural style）、`NautilusKernel` 與核心元件、quote tick 與委託（order）兩條生命週期流程、Actor 與 Component trait 的分工、單執行緒模型、崩潰即恢復設計（crash-only design），以及 `crates/` workspace 的組織與記憶體配置策略。原先收錄於本頁「設計哲學」之下的品質屬性（quality attribute）、保證驅動工程（assurance-driven engineering）、資料完整性（data integrity）與快速失敗（fail-fast）政策，EN 已移往[設計原則（Design Principles）](../../../docs/developer_guide/design_principles.md)頁，既有譯文暫存於頁尾「待分流」。在 [crates/AGENTS.md](../../../crates/AGENTS.md) 的 L0-L7 分層中，本頁是整個分層的文件側縮影——「相依流向」一節的圖正是該分層的呈現（L0 `core` → L6 `system` → L7 `backtest`/`live`），核心元件則分屬 L2 `common`（`MessageBus`、`Cache`）、L4 `data`、L5 `risk`/`trading` 與 L6 `system`。本頁與 concepts 的 overview（高層次總覽）、message_bus（訊息基礎設施深掘）、cache、execution、reconciliation 等頁互補，適合作為整個 concepts 群的第一讀。
 
 ## 正文
 
-本指南說明 NautilusTrader 的架構原則與結構：
-
-- 設計哲學與品質屬性（quality attributes）。
-- 核心元件及其互動方式。
-- 環境情境（environment contexts）：回測、sandbox 與 live。
-- 框架組織與程式碼結構。
+本頁說明 NautilusTrader 的元件、runtime 邊界與資料流；這個結構由[設計原則與政策（design principles and policies）](../../../docs/developer_guide/design_principles.md)所指導。
 
 :::note
-本指南中，*Nautilus 系統邊界（system boundary）* 指單一 Nautilus 節點實例的 runtime 範圍。
+本指南中，**Nautilus 系統邊界（system boundary）** 指單一 Nautilus 節點實例的 runtime 範圍。
 :::
 
-## 設計哲學
+## 架構風格
 
 NautilusTrader 使用以下架構技術與設計模式：
 
@@ -31,136 +27,7 @@ NautilusTrader 使用以下架構技術與設計模式：
 - [埠與轉接器（ports and adapters）](https://en.wikipedia.org/wiki/Hexagonal_architecture_(software))
 - [崩潰即恢復設計（crash-only design）](../../../docs/concepts/architecture.md#crash-only-design)
 
-這些技術有助於達成特定的架構品質屬性（quality attributes）。
-
-### 品質屬性（quality attributes）
-
-架構決策往往是在多個優先事項之間取捨。以下品質屬性（quality attributes）引導設計與架構決策，大致依權重排序：
-
-- 可靠性
-- 效能
-- 模組化
-- 可測性
-- 可維護性
-- 可部署性
-
-### 保證驅動工程（assurance-driven engineering）
-
-NautilusTrader 對關鍵路徑漸進式套用高保證（high-assurance）實務，以可執行的不變量（invariant）驗證行為是否符合業務需求：
-
-- 識別高影響力的元件，包括核心領域型別與風控、執行流程，並以平白的語言描述其不變量（invariant）。
-- 將這些不變量（invariant）編碼為在 CI 中執行的可執行檢查（單元測試、屬性測試（property test）、
-  模糊測試（fuzzing / differential fuzzing）器（fuzzer）與靜態斷言）。
-- 運用 Rust 的所有權（ownership）與型別系統、明確的 `Result` 介面，以及 panic 即 abort 的 release
-  行為。在保證效益足以抵銷成本時，才引入形式化工具。
-- 要求整合必須保留既有的關鍵路徑不變量（invariant），並為其引入或改變的不變量（invariant）
-  增加可執行的覆蓋。
-
-此做法讓高風險流程獲得額外審視，而不必對每條路徑施加相同的保證成本。
-
-延伸閱讀：[High Assurance Rust](https://highassurance.rs/)。
-
-### 崩潰即恢復設計（crash-only design）
-
-NautilusTrader 在處理無法復原的故障時借鑑[崩潰即恢復設計（crash-only design）](https://en.wikipedia.org/wiki/Crash-only_software)。本 repository 的 release build 在 panic 時直接 abort，讓外部監督器（supervisor）得以重新啟動行程，而不是讓行程帶著可能無效的狀態繼續執行。
-
-原則：
-
-- **啟動恢復**：配置的快取與事件儲存（event store）恢復走正常啟動流程，而非另一個分離的 crash-only
-  進入點。一般啟動與聚焦的恢復測試演練的是同一條初始化流程。
-- **外部狀態**：配置的後備儲存（backing store）讓選定的狀態可在行程重啟之間保留，減少恢復工作與
-  狀態遺失的風險。持久性取決於後備儲存（backing store）及其設定。
-- **監督器（supervisor）管理的重啟**：發生無法復原的失敗後，重啟政策由外部行程監督器（supervisor）
-  擁有。Abort 會跳過失敗行程內部的優雅關閉（graceful shutdown）清理；實際停機時間取決於
-  監督器（supervisor）、配置的狀態與後備儲存（backing store）。
-- **快速恢復**：此設計的目標是在監督器（supervisor）重啟行程後，透過正常啟動恢復將停機時間降到
-  最低。恢復時間取決於待還原的狀態及其後備儲存（backing store）。
-- **執行恢復**：venue 指令通常無法安全地盲目重試；執行對帳（reconciliation）正是為了處理這條邊界。
-- **快速失敗（fail-fast）**：資料損毀或不變量（invariant）違規會終止操作或行程，而非放任無效狀態
-  傳播。
-
-:::note
-正常運作仍使用如 `stop` 與 `dispose` 的優雅關閉（graceful shutdown）流程。這些流程會卸除客戶端，
-並在配置啟用時儲存狀態、沖刷寫入器。崩潰即恢復（crash-only）行為僅適用於無法復原的故障——此時
-繼續正常清理可能不安全。
-:::
-
-此設計與[快速失敗（fail-fast）政策](../../../docs/concepts/architecture.md#data-integrity-and-fail-fast-policy)互補：由無法復原的
-不變量（invariant）違規引發的 panic，會立即終止以本 repository release profile 建置的行程。
-
-**參考資料：**
-
-- [Crash-Only Software](https://www.usenix.org/conference/hotos-ix/crash-only-software)：Candea 與
-  Fox，HotOS 2003。
-- [Microreboot: A technique for cheap recovery](https://www.usenix.org/events/osdi04/tech/candea.html)：
-  Candea 等人，OSDI 2004。
-- [The properties of crash-only software](https://brooker.co.za/blog/2012/01/22/crash-only.html)：
-  Marc Brooker。
-- [Crash-only software: More than meets the eye](https://lwn.net/Articles/191059/)：LWN.net。
-- [Recovery-Oriented Computing (ROC) Project](http://roc.cs.berkeley.edu/)：UC Berkeley 與 Stanford。
-
-### 資料完整性（data integrity）與快速失敗（fail-fast）政策
-
-對交易操作而言，NautilusTrader 將資料完整性（data integrity）置於可用性之上。算術與資料處理邊界
-會回傳錯誤或 panic，而不是默默接受可能影響交易決策的無效值。
-
-> NautilusTrader prioritizes data integrity over availability for trading operations. Arithmetic and
-> data-handling boundaries return errors or panic rather than silently accepting invalid values that
-> could affect trading decisions.
-
-#### 快速失敗（fail-fast）原則
-
-系統會依 API 合約，以回傳錯誤或 panic 的方式快速失敗（fail-fast），適用於：
-
-- 對時間戳、價格或數量的運算超出有效範圍時的算術溢位（overflow）或下溢（underflow）。
-- 反序列化時的無效資料，包括市場資料或配置中的 NaN、無窮大或超範圍值。
-- 型別轉換失敗，例如只允許正值（時間戳、數量）的欄位出現負值。
-- 價格、時間戳或精度值的輸入解析格式錯誤。
-
-在交易系統中，一個錯誤的價格、時間戳或數量可能傳播為：
-
-- 錯誤的部位（position）規模計算或風控計算。
-- 以錯誤價格送出的委託（order）。
-- 產生誤導性結果的回測。
-- 無聲的財務損失。
-
-在無效操作處直接失敗可帶來：
-
-- **不靜默損毀**：受檢的輸入會在無效值傳播之前失敗。
-- **立即回饋**：呼叫端在合約被違反之處收到錯誤，或行程直接終止。
-- **診斷資訊**：錯誤與 panic 訊息會指明被拒絕的操作或數值。
-- **確定性行為**：在具確定性的順序與配置下，同樣的無效輸入會產生同樣的失敗；非確定性輸入仍可能
-  改變結果。
-
-#### 快速失敗（fail-fast）的適用時機
-
-panic 用於：
-
-- 程式設計師錯誤（邏輯 bug、不正確的 API 用法）。
-- 違反基本不變量（invariant）的資料（負時間戳、NaN 價格）。
-- 會默默產生錯誤結果的算術。
-
-當呼叫端（包括下游 crate）能夠處理失敗或缺失時，API 會回傳 `Result` 或 `Option`，包括：
-
-- 預期中的執行期失敗（網路錯誤、檔案 I/O）。
-- 業務邏輯驗證（委託（order）限制、風控限額）。
-- 使用者輸入驗證。
-
-#### 範例情境
-
-```rust
-let total_ns = timestamp1 + timestamp2; // Panics on overflow.
-
-let price = Price::new_checked(f64::NAN, precision); // Returns Err.
-
-let total_ns = timestamp1.checked_add(timestamp2.as_u64()); // Returns None on overflow.
-```
-
-此政策貫徹於核心型別（`UnixNanos`、`Price`、`Quantity` 等），協助 NautilusTrader 在生產交易中維持
-強健的資料正確性。
-
-本 repository 的 release profile 設定 `panic = "abort"`，因此 panic 會終止行程，交由
-監督器（supervisor）或編排系統處理。下游 Rust binary 則自控其 release profile。
+這些技術所支撐的優先事項與合約，由[設計原則與政策（design principles and policies）](../../../docs/developer_guide/design_principles.md)闡明。
 
 ## 系統架構
 
@@ -203,7 +70,7 @@ flowchart LR
     bus <--> bus_backing
 ```
 
-kernel 擁有共用的交易核心；adapter則透過各引擎邊界交換市場資料與執行訊息。
+kernel 擁有共用的交易核心。adapter 則透過各引擎邊界交換市場資料與執行訊息。
 
 ### 核心元件
 
@@ -242,6 +109,8 @@ kernel 擁有共用的交易核心；adapter則透過各引擎邊界交換市場
 
 - 處理 quote、trade、bar、order book、自訂資料及其他支援的型別。
 - 管理訂閱，以及經由資料客戶端的關聯式請求/回應（request/response）流程。
+- 讓每個客戶端訂閱保持活躍，直到最終所有者釋放它為止，並為最終的取消訂閱保留原始的
+  客戶端路由與參數。
 - 依消費者的訂閱與請求，將產出的資料路由給消費者。
 - 管理從外部來源到內部元件的資料流。
 
@@ -253,7 +122,11 @@ kernel 擁有共用的交易核心；adapter則透過各引擎邊界交換市場
 - 追蹤委託（order）與部位（position）狀態。
 - 與風控系統協調。
 - 處理來自 venue 的執行回報（execution report）與成交（fill）。
-- 處理外部執行狀態的對帳（reconciliation）。
+- 套用對帳（reconciliation）事件，並對個別 venue 回報進行對帳（reconciliation）。
+
+在 live 執行中，`ExecutionManager` 會追蹤對帳（reconciliation）狀態並協調個別的
+對帳（reconciliation）操作；`LiveNode` 擁有週期性檢查、期限與取消。兩者的所有權（ownership）
+與相依關係見[對帳（reconciliation）元件圖](../../../docs/concepts/execution/reconciliation.md#component-responsibilities)。
 
 #### `RiskEngine`
 
@@ -283,7 +156,7 @@ kernel 擁有共用的交易核心；adapter則透過各引擎邊界交換市場
 
 - `Backtest`：歷史資料搭配模擬執行。
 - `Sandbox`：即時資料搭配模擬執行。
-- `Live`：即時資料搭配 live venue 連線，包括paper 帳戶或真實帳戶。
+- `Live`：即時資料搭配 live venue 連線，包括 paper 帳戶或真實帳戶。
 
 ### 共用核心
 
@@ -318,9 +191,9 @@ sequenceDiagram
     MB->>Strategy: on_quote(quote)
 ```
 
-1. **adapter接收原始資料。** venue 專屬的 `DataClient`（如 Binance 或 Bybit）收到
+1. **adapter 接收原始資料。** venue 專屬的 `DataClient`（如 Binance 或 Bybit）收到
    WebSocket 訊息、解析它，並建構 `QuoteTick`。
-1. **adapter送出資料事件。** adapter透過 MPSC 通道送出
+1. **adapter 送出資料事件。** adapter 透過 MPSC 通道送出
    `DataEvent::Data(Data::Quote(quote))`。在 live 模式這是一條 async 的無界通道；在回測中，
    引擎直接餵入資料。
 1. **`DataEngine` 處理事件。** 通道接收端將事件路由到 `DataEngine::process_data`，再派發至
@@ -331,18 +204,31 @@ sequenceDiagram
    例如 `data.quotes.BINANCE.BTCUSDT-PERP`。`MessageBus` 會找出所有訂閱該主題（topic）的
    處理器（handler）。
 1. **strategy 處理器（handler）執行。** 每個已訂閱 strategy 的 `on_quote(quote)` 在單執行緒核心上
-   執行。快取插入成功後，`self.cache.quote(instrument_id)` 會回傳同一筆 quote。
+   執行。`self.cache.quote(instrument_id)` 只有在插入成功、且讀取前沒有較新的 quote 取代它時，
+   才會回傳同一筆 quote。
 
 :::note
-對 quote、trade 與 bar，引擎會先嘗試快取插入再發布。同步的持久化或入列錯誤會阻止記憶體內插入，
-但引擎會記錄錯誤並仍發布該值。內建資料庫後備儲存（backing）以非同步方式執行實際寫入，因此之後
-的資料庫錯誤不會回滾快取插入。order book deltas 與深度快照（depth snapshot）則直接發布，
-`BookUpdater` 訂閱另行維護 book 狀態。
+對 quote、trade 與 bar，引擎會先嘗試快取插入再發布：
+
+- 同步的持久化或入列錯誤會阻止記憶體內插入，但引擎會記錄錯誤並仍發布該值。因此，同步插入
+  失敗之後，已發布的 quote 可能並不在快取中。
+- 內建資料庫後備儲存（backing）以非同步方式執行實際寫入，因此之後的資料庫錯誤不會回滾
+  快取插入。
+
+回呼（callback）也可能觀察到比它正在處理的事件更新的快取狀態，同步重入（synchronous reentry）
+期間亦然。傳遞順序並不提供事件時間快照，[佇列派發要求（queued dispatch requirements）](../../../docs/developer_guide/callback_dispatch.md#maintenance-and-observable-state)
+也不會額外提供。
+
+order book deltas 與深度快照（depth snapshot）則直接發布，`BookUpdater` 訂閱另行維護 book 狀態。
 :::
 
 #### 執行流：一個委託（order）的生命週期
 
-一個提交後的委託（order）流經驗證與路由，再以執行事件的形式回到 strategy：
+以下簡化的追蹤展示直接提交委託（order）、venue 成功接受、隨後成交（fill）的路徑；它省略了
+執行演算法（execution algorithm）、emulation 與不明確的傳輸結果——這些路徑見
+[執行（Execution）](../../../docs/concepts/execution/index.md)與
+[命令結果（command outcomes）](../../../docs/concepts/execution/policies.md#command-outcomes)。
+adapter 會把 venue 訊息轉換為下圖所示的執行事件：
 
 ```mermaid
 sequenceDiagram
@@ -372,7 +258,7 @@ sequenceDiagram
 1. **`RiskEngine` 驗證。** 執行配置的委託（order）、餘額、數量、名目金額（notional）、交易狀態與
    速率檢查。若有檢查未通過，strategy 會收到 `OrderDenied`，該委託（order）永遠不會到達 venue。
 1. **`ExecutionEngine` 路由。** 命令被路由到目標 venue 對應的 `ExecutionClient`。
-1. **`ExecutionClient` 提交。** adapter透過 REST 或 WebSocket 將委託（order）送到 venue。
+1. **`ExecutionClient` 提交。** adapter 透過 REST 或 WebSocket 將委託（order）送到 venue。
 1. **事件回流。** venue 以確認（acknowledgment）與成交（fill）回應。每個事件（`Accepted`、
    `Filled`、`Canceled`、`Rejected` 或 `Expired`）流經 `ExecutionEngine`，後者更新 `Cache` 中的
    委託（order）狀態，並將事件交付給 strategy 的處理器（handler）。成交（fill）事件也會觸發
@@ -396,6 +282,7 @@ stateDiagram-v2
 
     RUNNING --> STOPPING : stop()
     STOPPING --> STOPPED
+    STOPPING --> DISPOSING : dispose()
     STOPPING --> FAULTING : fault()
 
     STOPPED --> RESETTING : reset()
@@ -415,17 +302,19 @@ stateDiagram-v2
 
     RUNNING --> FAULTING : fault()
     STOPPED --> FAULTING : fault()
+    FAULTING --> DISPOSING : dispose()
     FAULTING --> FAULTED
 
     READY --> RESETTING : reset()
     READY --> DISPOSING : dispose()
     STOPPED --> DISPOSING : dispose()
     DISPOSING --> DISPOSED
+    DISPOSING --> FAULTING : on_dispose() error
 
     DISPOSED --> [*]
 ```
 
-**穩定狀態：**
+**穩定狀態**：
 
 - **PRE_INITIALIZED**：元件已存在，但尚未能履行其規格。
 - **READY**：元件已完成配置，可以啟動。
@@ -435,7 +324,7 @@ stateDiagram-v2
 - **FAULTED**：元件因偵測到故障而關閉。
 - **DISPOSED**：元件已關閉並釋放其資源。
 
-**過渡狀態：**
+**過渡狀態**：
 
 - **STARTING**：元件正在執行其 `start` 動作。
 - **STOPPING**：元件正在執行其 `stop` 動作。
@@ -447,6 +336,23 @@ stateDiagram-v2
 
 過渡狀態涵蓋對應的生命週期回呼（callback），且應保持短暫。若回呼（callback）回傳錯誤，轉移會
 停留在其過渡狀態。
+
+`dispose()` 是例外：`on_dispose` 失敗會把元件移到 FAULTED，讓它仍可被退役。`on_stop` 或
+`on_fault` 失敗則讓元件停留在其過渡狀態，而 trader 的退役流程仍可從該狀態呼叫 `dispose()`
+完成清理。
+
+成功 reset 之後，元件會在回到 READY 之前釋放其保留的資料訂閱；下一次 start 會向已 reset 的
+資料引擎（data engine）取得全新的訂閱。若 `on_reset` 失敗，元件會停留在 RESETTING，訂閱
+保持不變。
+
+在正常退役期間，trader 會執行 `on_dispose`、釋放該元件保留的資料訂閱，然後移除其
+登錄表（registry）與簿記條目。若 `on_dispose` 失敗，元件會保持註冊、訂閱不變；退役因此
+形成的 FAULTED 元件會釋放這些訂閱，而不會再次呼叫那個失敗的 disposal hook。
+
+每次元件釋放都會移除它在訊息匯流排（message bus）上的處理器（handler），並遞減所路由資料
+客戶端上的所有權（ownership）計數。只有當最終所有者釋放同一個實體訂閱之後，資料客戶端才會
+送出上游取消訂閱。引擎管理的資源——包括 book 快照、synthetic feed、spread quote、內部 bar
+與選擇權鏈——遵循相同的最終所有者規則。
 
 #### Actor 與 Component trait 對比
 
@@ -509,7 +415,7 @@ classDiagram
 **`Actor` trait：訊息派發**
 
 - 提供 `handle` 方法，用於接收經 actor 登錄表（registry）派發的訊息。
-- 支援以 actor ID 查找；型別化的 unchecked 存取器會在執行期檢查具體 actor 型別，並回傳 `ActorRef`
+- 支援以 actor ID 查找。型別化的 unchecked 存取器會在執行期檢查具體 actor 型別，並回傳 `ActorRef`
   守衛。
 - 供接收定點訊息的型別使用，如 strategy 與 throttler。
 
@@ -533,16 +439,23 @@ classDiagram
 - **僅 Component**：有生命週期管理、但無定點 actor 派發的型別，如 `Trader`。
 - **兩者兼具**：需要生命週期管理與定點派發的資料 actor，包括 strategy 與執行演算法（execution algorithm）。
 
+:::warning
 個別的執行緒區域（thread-local）登錄表（registry）支援這些存取模式。兩個登錄表（registry）的
-`get` 方法都回傳共享的 `Rc<UnsafeCell<dyn ...>>` handle。元件生命週期的包裝函式使用私有的借用
-守衛（borrow guard）來拒絕重疊的生命週期存取；該保護不適用於透過原始 registry handle 的任意
-存取。型別化的 actor 存取器回傳 `ActorRef` 守衛，它並不阻止同一個 actor 同時存在兩個守衛。
-建立重疊的可變引用是未定義行為（undefined behavior）。請在同一個同步作用域內取得、使用並丟棄
-`ActorRef`。絕不要儲存它，或讓它跨越 `.await` 點。對同一 actor 的重入（re-entrant）查找是現行
-派發模型的約束，並非安全的別名（aliasing）保證。
+`get` 方法都回傳共享的 `Rc<UnsafeCell<dyn ...>>` handle。
 
-> Creating overlapping mutable references is undefined behavior. Obtain, use, and drop an `ActorRef`
-> within one synchronous scope. Never store one or hold it across an `.await` point.
+- **元件存取**：生命週期包裝函式使用私有的借用守衛（borrow guard）來拒絕重疊的生命週期存取；
+  該保護不適用於透過原始 registry handle 的任意存取。
+- **Actor 存取**：型別化的存取器回傳 `ActorRef` 守衛，它並不阻止同一個 actor 同時存在兩個守衛。
+
+建立重疊的可變引用是未定義行為（undefined behavior）。請在同一個同步作用域內取得、使用並丟棄
+`ActorRef`。**絕不要儲存它，或讓它跨越 `.await` 點。**對同一 actor 的重入（re-entrant）查找是
+現行派發模型的約束，並非安全的別名（aliasing）保證。
+:::
+
+對佇列派發（queued dispatch）而言，僅釋放 actor 守衛並不能建立安全的傳遞邊界：外層包裹的
+可變 runtime 借用也必須結束。在巢狀扇出（nested fan-out）期間，訂閱者的加入順序本身無法保留
+發布順序。待處理的傳遞需要註冊與生命週期身份，才能落實
+[派發要求（dispatch requirements）](../../../docs/developer_guide/callback_dispatch.md)。
 
 ### 訊息傳遞
 
@@ -550,19 +463,17 @@ classDiagram
 
 #### 執行緒模型
 
-在一個節點內，核心在單一執行緒上消費並派發訊息。這包括：
+在一個節點內，核心在**單一執行緒**上消費並派發訊息。這包括：
 
 - `MessageBus` 與 actor 回呼（callback）派發。
 - strategy 邏輯與委託（order）管理。
 - 風控引擎（risk engine）檢查與執行協調。
 - 快取讀寫。
 
-這個單執行緒核心提供確定性的事件順序，並有助於維持回測與 live 之間的一致性
-（backtest-live parity），儘管 live 輸入與延遲仍可能造成行為差異。元件以*類似*
+序列處理協調節點內的狀態變更；同步重入（reentry）仍受前述約束。跨巢狀回呼（callback）的
+發布順序由[佇列派發要求（queued dispatch requirements）](../../../docs/developer_guide/callback_dispatch.md)
+定義。live 輸入與延遲仍可能造成與回測的行為差異。元件以*類似*
 [actor model](https://en.wikipedia.org/wiki/Actor_model) 的模式同步消費訊息。
-
-> This single-threaded core provides deterministic event ordering and helps maintain backtest-live
-> parity, though live inputs and latency can still cause behavioral differences.
 
 :::note
 [LMAX 架構](https://martinfowler.com/articles/lmax.html)是單執行緒交易處理的一個相關案例。
@@ -570,14 +481,52 @@ classDiagram
 
 背景服務使用獨立執行緒或行程級的多執行緒 Tokio runtime。runtime 的 worker 數量可配置：
 
-- **網路與adapter**：WebSocket 連線、REST 客戶端與資料饋送以 async task 執行。
+- **網路與 adapter**：WebSocket 連線、REST 客戶端與資料饋送以 async task 執行。
 - **日誌**：一個 worker 在同步核心之外接收日誌事件。
 - **持久化**：Redis 與 PostgreSQL 快取後備儲存（backing）將寫入排入 async task 佇列。DataFusion
   在 Tokio runtime 上執行 catalog 查詢 future。
 
 async 生產者透過通道送出資料與執行事件。node runner 接收它們，並使用執行緒區域（thread-local）
-的 `MessageBus` 將其派發到核心執行緒上的引擎端點。每個執行緒有自己的 bus 實例；通道負責橋接來自
-其他執行緒或 task 的工作。
+的 `MessageBus` 將其派發到核心執行緒上的引擎端點。每個執行緒有自己的 bus 實例；通道負責橋接
+來自其他執行緒或 task 的工作。
+
+## 崩潰即恢復設計（crash-only design）
+
+NautilusTrader 在處理無法復原的故障時借鑑[崩潰即恢復設計（crash-only design）](https://en.wikipedia.org/wiki/Crash-only_software)。本 repository 的 release build 在 panic 時直接 abort，讓外部監督器（supervisor）得以重新啟動行程，而不是讓行程帶著可能無效的狀態繼續執行。
+
+恢復行為：
+
+- **啟動恢復**：配置的快取與事件儲存（event store）恢復走正常啟動流程，而非另一個分離的 crash-only
+  進入點。一般啟動與聚焦的恢復測試演練的是同一條初始化流程。
+- **外部狀態**：配置的後備儲存（backing store）讓選定的狀態可在行程重啟之間保留，減少恢復工作與
+  狀態遺失的風險。持久性取決於後備儲存（backing store）及其設定。
+- **監督器（supervisor）管理的重啟**：發生無法復原的失敗後，重啟政策由外部行程監督器（supervisor）
+  擁有。Abort 會跳過失敗行程內部的優雅關閉（graceful shutdown）清理。實際停機時間取決於
+  監督器（supervisor）、配置的狀態與後備儲存（backing store）。
+- **快速恢復**：此設計的目標是在監督器（supervisor）重啟行程後，透過正常啟動恢復將停機時間降到
+  最低。恢復時間取決於待還原的狀態及其後備儲存（backing store）。
+- **執行恢復**：venue 指令通常無法安全地盲目重試。執行對帳（reconciliation）正是為了處理這條
+  邊界。
+
+:::note
+正常運作仍使用如 `stop` 與 `dispose` 的優雅關閉（graceful shutdown）流程。這些流程會卸除客戶端，
+並在配置啟用時儲存狀態、沖刷寫入器。崩潰即恢復（crash-only）行為僅適用於無法復原的故障——此時
+繼續正常清理可能不安全。
+:::
+
+此設計與[資料完整性（data integrity）政策](../../../docs/developer_guide/design_principles.md#data-integrity-and-failure)互補：由無法復原的
+不變量（invariant）違規引發的 panic，會立即終止以本 repository release profile 建置的行程。
+
+**參考資料**：
+
+- [Crash-Only Software](https://www.usenix.org/conference/hotos-ix/crash-only-software)：Candea 與
+  Fox，HotOS 2003。
+- [Microreboot: A technique for cheap recovery](https://www.usenix.org/events/osdi04/tech/candea.html)：
+  Candea 等人，OSDI 2004。
+- [The properties of crash-only software](https://brooker.co.za/blog/2012/01/22/crash-only.html)：
+  Marc Brooker。
+- [Crash-only software: More than meets the eye](https://lwn.net/Articles/191059/)：LWN.net。
+- [Recovery-Oriented Computing (ROC) Project](http://roc.cs.berkeley.edu/)：UC Berkeley 與 Stanford。
 
 ## 框架組織
 
@@ -700,25 +649,14 @@ flowchart BT
     pyo3 --> adapters
 ```
 
-**Crate 分類：**
+**功能旗標（feature flag）**：
 
-| 分類           | Crates                                                                       | 用途                                       |
-| -------------- | ---------------------------------------------------------------------------- | ------------------------------------------ |
-| 核心與領域     | `core`, `model`, `common`, `serialization`                                   | 基礎元件、領域型別、共享 runtime 與編碼。  |
-| 交易           | `analysis`, `indicators`, `data`, `execution`, `portfolio`, `risk`, `trading`| 分析、strategy、引擎與投資組合（portfolio）狀態。 |
-| 基礎設施       | `network`, `cryptography`, `infrastructure`, `persistence`, `event_store`    | 傳輸、簽章、資料庫、catalog 與事件。       |
-| 執行環境       | `system`, `live`, `backtest`                                                 | kernel 與依環境而異的節點。                |
-| 整合           | `adapters/*`                                                                 | venue、經紀商、資料、區塊鏈與 sandbox 客戶端。 |
-| 介面/工具      | `pyo3`, `plugin`, `cli`, `testkit`                                           | Python 繫結（binding）、plugin、CLI 與測試支援。 |
-
-**功能旗標（feature flag）：**
-
-| Feature   | 主要 crate                        | 效果                                                   |
-| --------- | --------------------------------- | ------------------------------------------------------ |
+| Feature     | 主要 crate                        | 效果                                                   |
+| ----------- | --------------------------------- | ------------------------------------------------------ |
 | `streaming` | `data`, `system`, `live`, `backtest` | 為 catalog 串流加入持久化支援。                    |
-| `cloud`   | `persistence`                     | 加入 AWS、Azure、GCP 與 HTTP 物件儲存後端。            |
-| `python`  | 面對 Python 的 crate              | 加入 PyO3 繫結（binding）與各 crate 所需的傳遞性 feature。 |
-| `defi`    | 領域、資料、runtime 與繫結（binding）crate | 加入 DeFi 與區塊鏈型別及 runtime 路徑。        |
+| `cloud`     | `persistence`                     | 加入 AWS、Azure、GCP 與 HTTP 物件儲存後端。            |
+| `python`    | 面對 Python 的 crate              | 加入 PyO3 繫結（binding）與各 crate 所需的傳遞性 feature。 |
+| `defi`      | 領域、資料、runtime 與繫結（binding）crate | 加入 DeFi 與區塊鏈型別及 runtime 路徑。        |
 
 :::note
 從原始碼建置需要 Rust。預建的 Python wheel 在執行時不需要 Rust 工具鏈。
@@ -750,13 +688,14 @@ Python 標準函式庫與第三方相依，也可能在這些文檔化合約之�
 在同一個行程中**同時**執行多個 `LiveNode` 或 `BacktestNode` 實例**不受支援**，因為其 runtime 狀態
 並未隔離：
 
-- **日誌模式與時間戳**：日誌子系統使用全域狀態；回測會在靜態與即時模式之間切換日誌時鐘。
+- **日誌模式與時間戳**：日誌子系統使用全域狀態。回測會在靜態與即時模式之間切換日誌時鐘。
 - **執行緒區域（thread-local）runtime 狀態**：節點會為驅動它的執行緒安裝其
   訊息匯流排（message bus）、actor 與元件登錄表（registry），以及通道發送端。
 - **行程級 runtime 狀態**：Tokio runtime 與日誌 worker 由整個行程共享。
 
-在每個節點於下一個啟動前先 dispose 的前提下，支援多個節點循序執行。聚焦測試演練了循序的節點
-建構，以及跨已 dispose 節點的快取後備狀態恢復。
+在每個節點於下一個啟動前先 dispose 的前提下，支援多個節點循序執行。在同一條執行緒上建構
+替代的 `LiveNode` 之前，也須 drop 先前的節點，或在 Python 中釋放對它的所有引用——僅 dispose
+並不會釋放其建構守衛。聚焦測試演練了循序的節點建構與快取後備狀態恢復。
 
 對生產部署，請在一個行程內的一個 `LiveNode` 中加入多個 strategy。若要平行執行或工作負載隔離，
 請讓每個節點在自己的獨立行程中執行。
@@ -767,15 +706,14 @@ Python 標準函式庫與第三方相依，也可能在這些文檔化合約之�
 
 ### 記憶體配置
 
-事件驅動（event-driven）核心以高頻率配置與釋放小物件：訊息匯流排（message bus）派發、
-委託（order）事件處理與 order book 維護，都會在每個事件上用到堆積（heap）。系統預設
-配置器（allocator）處理這種模式的效果不佳；性能剖析顯示，在委託（order）流（order flow）工作負載下，
-Windows CRT 堆積（heap）與 glibc malloc 上的配置器（allocator）額外開銷接近熱迴圈（hot loop）
-時間的一半。
+事件驅動（event-driven）核心會在訊息派發、委託（order）事件處理與 order book 維護期間配置並
+釋放物件。配置器（allocator）的選擇會影響吞吐量與常駐記憶體（resident memory），其效果取決於
+工作負載、平台與建置配置。
 
-`nautilus` CLI 與 Python wheel 使用 [mimalloc](https://github.com/microsoft/mimalloc) 作為 Rust
-配置器（allocator）。依工作負載而定，回測引擎 benchmark 快約 3% 至 44%，委託（order）流（order flow）
-繁重的路徑受益最大。代價是 mimalloc 的區段快取使常駐記憶體（resident memory）小幅增加。
+`nautilus` CLI 與 Python wheel 使用 [mimalloc](https://crates.io/crates/mimalloc) 作為 Rust
+配置器（allocator）。為自訂 binary 選擇配置器（allocator）之前，請先在具代表性的工作負載上比較，
+並依[效能基準（benchmarking）指南](../../../docs/developer_guide/benchmarking.md)記錄原始碼修訂版、
+建置設定、環境、量測方法、吞吐量與常駐記憶體（resident memory）。
 
 一個 Rust binary 恰好連結一個全域配置器（allocator），而函式庫不會強加配置器（allocator），因此
 NautilusTrader 的 crate 保持配置器（allocator）中立。直接以這些 crate 建置時，請從你自己的
@@ -785,8 +723,123 @@ binary 選擇啟用（見 [Rust 指南](../../../docs/concepts/rust.md#memory-al
 
 - 「相依流向」一節的分層圖與 [crates/AGENTS.md](../../../crates/AGENTS.md) 的 L0-L7 分層同一真相的兩面——文檔側讀完可直接切到 crate 側對照原始碼。
 - 「執行緒模型」的單執行緒核心對 Python strategy 使用者的含義：每個事件仍會跨越 PyO3 邊界呼叫 Python（v2 的 `wrap_python_indicator` / Python handler 皆然）；零邊界成本的完整 native 效益需要純 Rust actor/strategy/indicator（見 [write_rust_strategy](../../../docs/how_to/write_rust_strategy.md)）。
+- rc7 重構（對齊 55c0e82053）：EN「設計哲學」章拆出——品質屬性（quality attribute）、保證驅動工程（assurance-driven engineering）、資料完整性（data integrity）與快速失敗（fail-fast）政策移往[設計原則（Design Principles）](../../../docs/developer_guide/design_principles.md)頁（譯文暫存「待分流」）；本頁其餘結構隨之調整（「架構風格」改名、崩潰即恢復設計（crash-only design）升為 H2 移至訊息傳遞之後、Rust crate 節的 crate 分類表移除）。記憶體配置節的舊版 benchmark 數據（回測引擎快約 3% 至 44% 等）EN 已刪除，改為指向效能基準（benchmarking）指南。
 
 ## 相關指南
 
+- [設計原則（Design Principles）](../../../docs/developer_guide/design_principles.md)：原則、政策與取捨。
+- [識別碼儲存（Identifier storage）](../../../docs/developer_guide/rust.md#identifier-storage)：識別碼生命週期與記憶體成本。
+- [行為模型（Behavioral models）](../../../docs/concepts/behavioral_models.md)：模型表示與派發。
 - [Overview](../../../docs/concepts/overview.md)：NautilusTrader 的高層次介紹。
+- [Python](../../../docs/concepts/python.md)：Python 所有權（ownership）、runtime 與公開 API 邊界。
+- [Rust](../../../docs/concepts/rust.md)：原生 Rust API 與 runtime 使用。
 - [Message Bus](../../../docs/concepts/message_bus.md)：核心訊息基礎設施。
+
+## 待分流
+
+> 以下譯文來自本頁 rc7 前的「設計哲學」章。EN 已將內容移往
+> [設計原則（Design Principles）](../../../docs/developer_guide/design_principles.md)頁
+> （對應新節：Design priorities／Executable invariants／Data integrity and failure）；
+> design_principles 譯文頁完成重對齊後搬移併入該頁，屆時刪除本小節。
+
+### 品質屬性（quality attributes）
+
+（EN 新位置：Design priorities 節）
+
+架構決策往往是在多個優先事項之間取捨。以下品質屬性（quality attributes）引導設計與架構決策，
+大致依權重排序：
+
+- 可靠性
+- 效能
+- 模組化
+- 可測性
+- 可維護性
+- 可部署性
+
+### 保證驅動工程（assurance-driven engineering）
+
+（EN 新位置：Executable invariants 節）
+
+NautilusTrader 對關鍵路徑漸進式套用高保證（high-assurance）實務，以可執行的不變量（invariant）
+驗證行為是否符合業務需求：
+
+- 識別高影響力的元件，包括核心領域型別與風控、執行流程，並以平白的語言描述其不變量（invariant）。
+- 將這些不變量（invariant）編碼為在 CI 中執行的可執行檢查（單元測試、屬性測試（property test）、
+  模糊測試（fuzzing / differential fuzzing）器（fuzzer）與靜態斷言）。
+- 運用 Rust 的所有權（ownership）與型別系統、明確的 `Result` 介面，以及 panic 即 abort 的 release
+  行為。在保證效益足以抵銷成本時，才引入形式化工具。
+- 要求整合必須保留既有的關鍵路徑不變量（invariant），並為其引入或改變的不變量（invariant）
+  增加可執行的覆蓋。
+
+此做法讓高風險流程獲得額外審視，而不必對每條路徑施加相同的保證成本。
+
+延伸閱讀：[High Assurance Rust](https://highassurance.rs/)。
+
+### 資料完整性（data integrity）與快速失敗（fail-fast）政策
+
+（EN 新位置：Data integrity and failure 節，含 Invalid operations／Failure containment 兩個 H3；EN 另將 panic/`Result` 適用清單改寫為概括段落——搬移時依 design_principles 頁新 EN 重對齊）
+
+對交易操作而言，NautilusTrader 將資料完整性（data integrity）置於可用性之上。算術與資料處理邊界
+會回傳錯誤或 panic，而不是默默接受可能影響交易決策的無效值。
+
+> NautilusTrader prioritizes data integrity over availability for trading operations. Arithmetic and
+> data-handling boundaries return errors or panic rather than silently accepting invalid values that
+> could affect trading decisions.
+
+#### 快速失敗（fail-fast）原則
+
+系統會依 API 合約，以回傳錯誤或 panic 的方式快速失敗（fail-fast），適用於：
+
+- 對時間戳、價格或數量的運算超出有效範圍時的算術溢位（overflow）或下溢（underflow）。
+- 反序列化時的無效資料，包括市場資料或配置中的 NaN、無窮大或超範圍值。
+- 型別轉換失敗，例如只允許正值（時間戳、數量）的欄位出現負值。
+- 價格、時間戳或精度值的輸入解析格式錯誤。
+
+在交易系統中，一個錯誤的價格、時間戳或數量可能傳播為：
+
+- 錯誤的部位（position）規模計算或風控計算。
+- 以錯誤價格送出的委託（order）。
+- 產生誤導性結果的回測。
+- 無聲的財務損失。
+
+在無效操作處直接失敗可帶來：
+
+- **不靜默損毀**：受檢的輸入會在無效值傳播之前失敗。
+- **立即回饋**：呼叫端在合約被違反之處收到錯誤，或行程直接終止。
+- **診斷資訊**：錯誤與 panic 訊息會指明被拒絕的操作或數值。
+- **確定性行為**：在具確定性的順序與配置下，同樣的無效輸入會產生同樣的失敗；非確定性輸入仍可能
+  改變結果。
+
+#### 快速失敗（fail-fast）的適用時機
+
+panic 用於：
+
+- 程式設計師錯誤（邏輯 bug、不正確的 API 用法）。
+- 違反基本不變量（invariant）的資料（負時間戳、NaN 價格）。
+- 會默默產生錯誤結果的算術。
+
+當呼叫端（包括下游 crate）能夠處理失敗或缺失時，API 會回傳 `Result` 或 `Option`，包括：
+
+- 預期中的執行期失敗（網路錯誤、檔案 I/O）。
+- 業務邏輯驗證（委託（order）限制、風控限額）。
+- 使用者輸入驗證。
+
+#### 範例情境
+
+```rust
+let total_ns = timestamp1 + timestamp2; // Panics on overflow.
+
+let price = Price::new_checked(f64::NAN, precision); // Returns Err.
+
+let total_ns = timestamp1.checked_add(timestamp2.as_u64()); // Returns None on overflow.
+```
+
+此政策貫徹於核心型別（`UnixNanos`、`Price`、`Quantity` 等），協助 NautilusTrader 在生產交易中維持
+強健的資料正確性。
+
+本 repository 的 release profile 設定 `panic = "abort"`，因此 panic 會終止行程，交由
+監督器（supervisor）或編排系統處理。下游 Rust binary 則自控其 release profile。
+
+（附註：原「崩潰即恢復設計（crash-only design）」原則清單第 6 條「快速失敗（fail-fast）」——
+資料損毀或不變量（invariant）違規會終止操作或行程，而非放任無效狀態傳播——亦隨此主題歸入
+Design principles 頁的 Data integrity and failure 範圍。）

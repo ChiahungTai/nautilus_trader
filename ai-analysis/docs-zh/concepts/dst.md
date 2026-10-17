@@ -1,13 +1,13 @@
 # 確定性模擬測試（DST）
 
-> 原文：[docs/concepts/dst.md](../../../docs/concepts/dst.md) · 最後對齊 `986369abda`
+> 原文：[docs/concepts/dst.md](../../../docs/concepts/dst.md) · 最後對齊 `55c0e82053` · EN blob: `cd4d2b949a020a0fe43b0c5c65445b0de770ebe3`
 > 譯名依據：[glossary](../../glossary.md) · [目錄](../../README.md)
 
 <!-- 原文標題保持 "DST"；較長的標題在左側導覽中渲染不佳。 -->
 
 ## 導讀
 
-DST（deterministic simulation testing，確定性模擬測試）在種子控制的 runtime 下執行 NautilusTrader：同一組種子、binary、配置與平台，必須產生位元級一致的可觀察行為。本頁是這份確定性合約的權威文件——先定義可重現保證與其成立的必要條件，再逐項說明原始碼中的接縫（seam）與靜態強制（Clippy 政策加上 `check-dst-conventions` 的七條規則）如何支撐合約，最後明確劃出確定性終止的邊界：Python 與 FFI、跨平台、未替換的相依、傳輸層 I/O、訊號與 adapter。DST 是 Rust 原生測試層，與單元、整合、屬性與驗收測試互補而非取代。已譯的 [developer_guide/testing.md](../../../docs/developer_guide/testing.md)「DST 準備（DST readiness）」節是本合約的上游使用側視角，適合先讀。
+DST（deterministic simulation testing，確定性模擬測試）在種子控制的 runtime 下執行 NautilusTrader：同一組種子、binary、配置與平台，必須產生位元級一致的可觀察行為。本頁是這份確定性合約的權威文件——先定義可重現保證與其成立的必要條件（含 [adapter DST 合約](../../../docs/concepts/dst.md#adapter-dst-contract)），再逐項說明原始碼中的接縫（seam）與靜態強制（Clippy 政策加上 `check-dst-conventions` 的七條規則）如何支撐合約，並界定[模擬的 HTTP 與 WebSocket 傳輸](../../../docs/concepts/dst.md#simulated-http-and-websocket-transport)邊界，最後明確劃出確定性終止的邊界：Python 與 FFI、跨平台、未替換的相依、傳輸範圍限制、訊號與 adapter。DST 是 Rust 原生測試層，與單元、整合、屬性與驗收測試互補而非取代。已譯的 [developer_guide/testing.md](../../../docs/developer_guide/testing.md)「DST 準備（DST readiness）」節是本合約的上游使用側視角，適合先讀。
 
 ## 正文
 
@@ -38,9 +38,9 @@ DST 控制併發系統中的非確定性來源。在以下定義的合約內，�
 - OS 執行緒排程。
 - 隨機化的 hash 種子。
 
-傳統 test harness 不控制這些來源，因此一次出現在 CI 中的競爭情況（race condition）可能難以重現。DST 以種子化的偽隨機序列取代它們。改變種子可探索不同的交錯；重用種子則選中同一個交錯。
+傳統 test harness 不控制這些來源，因此一次出現在 CI 中的競爭情況（race condition）可能難以重現。DST 以種子化的偽隨機序列取代它們。不同的種子探索不同的交錯；同一個種子選中同一個交錯。
 
-[FoundationDB](https://apple.github.io/foundationdb/testing.html) 使用此模式測試生產級分散式資料庫。在 Rust 生態系中，[madsim](https://github.com/madsim-rs/madsim) 攔截 `tokio` 原語以提供確定性排程器。
+[FoundationDB](https://apple.github.io/foundationdb/testing.html) 使用此模式測試生產級分散式資料庫。在 Rust 生態系中，[madsim](https://crates.io/crates/madsim) 攔截 `tokio` 原語以提供確定性排程器。
 
 DST 針對的併發缺陷包括：
 
@@ -78,7 +78,7 @@ DST 針對的併發缺陷包括：
 
 這些重新匯出位於 `nautilus_common::live::dst`。`time`、`task` 與 `runtime` 的 DST 路徑呼叫點從此模組 import。一般建置把這些 import 解析到 `tokio`；帶 `cfg(madsim)` 的 `simulation` 則解析到 `madsim`。
 
-`sync`、`io`、`fs` 與 `net` 子模組，加上 `select!` 巨集（macro），繼續使用真實 `tokio`。`tokio-tungstenite`、`tokio-rustls` 與 `reqwest` 等傳遞 crate 不受影響。
+`sync`、`io`、`fs` 與 `net` 子模組，加上 `select!` 巨集（macro），繼續使用真實 `tokio`。network crate 另為明文 HTTP 與 Tungstenite WebSocket 連線供應一條獨立的[傳輸邊界](../../../docs/concepts/dst.md#simulated-http-and-websocket-transport)；它不在相依內部替換 Tokio。
 
 ### 第二層：非確定性替換
 
@@ -116,13 +116,13 @@ DST 路徑上每個 production `tokio::select!` 呼叫點都以 `biased;` 開頭
 - `tokio::sync` channel 上的交付順序。
 
 > Under the conditions below, a run identified by `(seed, binary hash, configuration hash)` on the
-> same platform produces bitwise‑identical: scheduling order of async tasks, timer firings
-> (virtual monotonic and virtual wall‑clock), RNG output from `madsim::rand`, and delivery order on
+> same platform produces bitwise-identical: scheduling order of async tasks, timer firings
+> (virtual monotonic and virtual wall-clock), RNG output from `madsim::rand`, and delivery order on
 > `tokio::sync` channels.
 
 ### 必要條件
 
-合約只在以下每一列都滿足時成立：
+合約**只有在以下每一列都滿足時**成立：
 
 | 非確定性來源 | 必要條件 | 繞過時的失效 |
 | ----------- | -------- | ------------ |
@@ -131,9 +131,25 @@ DST 路徑上每個 production `tokio::select!` 呼叫點都以 `biased;` 開頭
 | 單調時間 | 使用 `nautilus_common::live::dst::time` 或 `nautilus_network::dst::time`。 | 直接的 `std::time::Instant::now` 讀取主機時鐘。 |
 | 掛鐘（wall-clock）時間 | 使用 `nautilus_core::time::duration_since_unix_epoch`。 | 直接時鐘讀取繞過虛擬時間。 |
 | 隨機性 | 使用 `madsim::rand`。 | `rand::thread_rng`、`rand::rng()`、`fastrand`、`getrandom` 與 `OsRng` 未被攔截。 |
-| 迭代順序 | 使用 `IndexMap`、`IndexSet`，或在 使用點排序。 | 隨機化 hash 迭代改變可觀察順序。 |
-| 本地 task | 模擬下將 `tokio::task::LocalSet` 以 cfg 閘排除。 | `madsim` 不提供 `LocalSet`；改用不帶它的 `spawn_local`。 |
+| 迭代順序 | 使用 `IndexMap`、`IndexSet`，或在使用點排序。 | 隨機化 hash 迭代改變可觀察順序。 |
+| 本地 task | 模擬下將 `tokio::task::LocalSet` 以 cfg 閘排除。 | `madsim` 沒有 `LocalSet`；改用不帶它的 `spawn_local`。 |
 | 阻塞 task | 將 `tokio::task::spawn_blocking` 以 cfg 閘排除或移除。 | 阻塞呼叫逃離確定性排程器。 |
+
+### Adapter DST 合約
+
+一個 adapter 唯有在以下每項要求都對每條**宣示路徑（claimed path）**成立時，才是 DST 相容。[adapter 開發者指南](../../../docs/developer_guide/adapters.md#deterministic-simulation)指出參考實作並說明維護中 adapter 的要求；本節說明合約本身。
+
+| 要求 | 規則 |
+| ---- | ---- |
+| 建置邊界 | 曝露並傳播 `simulation` feature。宣示路徑在 `cfg(madsim)` 下建置並執行，且無僅供測試的 production 行為。 |
+| 靜態閘門（gate） | `check-dst-conventions` 涵蓋每個宣示路徑的 production 檔案，或有一份記錄在案的排除理由。 |
+| 確定性輸入 | 掛鐘（wall-clock）時間、單調時間、計時器、隨機性與產生的識別碼，來自 `nautilus_common::live::dst` 門面（facade）、`nautilus_core::time` 掛鐘（wall-clock）接縫（seam），或注入的已宣示輸入。認證輸入來自確定性來源。 |
+| 非同步控制 | task、計時器與 runtime 控制經過 DST 門面（facade）；每個 production `select!` 帶 `biased;`；連線、重連、重試、退訂與關閉皆具確定性。 |
+| wire 身分 | 在每個 wire 與領域發布邊界使用有序集合或明確排序。重試與重連保留協定識別碼，並從相同的已宣示輸入重現逐位元組相同的請求。結果不明時使用共享的指令失敗分類（command-failure taxonomy）。 |
+| 受控傳輸 | 每個宣示路徑端點透過受支援的 production 配置，指向一個受控的本機對端。沒有寫死的 venue 主機、憑證或 live venue 狀態。私有路徑允許固定的合成憑證。 |
+| 跨新程序證明（fresh-process proof） | 相同種子、配置與對端腳本，跨新程序產生相同的 wire 記錄（transcript）與領域輸出。至少拒絕一個校準突變（mutation）。上游釘住訂閱位元組與 wire 欄位；完整比較位於下游。 |
+
+adapter 未宣示的能力，在有一個切片證明它之前，保持在合約之外。切片會擴大已證明的集合，而閘門（gate）防止回歸。
 
 ## 靜態強制
 
@@ -144,7 +160,11 @@ DST 路徑上每個 production `tokio::select!` 呼叫點都以 `biased;` 開頭
 | Clippy 政策 | `clippy.toml` 與 `[workspace.lints.clippy]` 拒絕直接的 `getrandom::{fill,u32,u64}` 呼叫與 `tokio::task::LocalSet`。 |
 | `check-dst-conventions` | pre-commit hook 套用具路徑感知與 cfg 感知的結構檢查，是 Clippy 無法乾淨表達的。 |
 
-hook 位於 `.pre-commit-hooks/check_dst_conventions.sh`，在標準 pre-commit 套件與 CI 中執行。規則 1 至 6 適用於全部 17 個範圍內 workspace crate。規則 7 適用於 madsim 建置路徑上的九個 crate。
+hook 位於 `.pre-commit-hooks/check_dst_conventions.sh`，在標準 pre-commit 套件與 CI 中執行。其範圍依規則而異：
+
+- **規則 1 至 4 與 6**：17 個範圍內 workspace crate，加上 hook `ADAPTER_PATHS` 清單中已稽核的 adapter 檔案。
+- **規則 5**：其兩個已稽核檔案。
+- **規則 7**：madsim 建置路徑上的九個 crate、前述 adapter 檔案，以及 `crates/network/src/websocket/client.rs`。
 
 | 規則 | 拒絕 | 範圍或例外 |
 | ---- | ---- | ---------- |
@@ -155,6 +175,8 @@ hook 位於 `.pre-commit-hooks/check_dst_conventions.sh`，在標準 pre-commit 
 | 5 | 對帳（reconciliation）管理器與撮合引擎（matching engine）中的 `AHashMap` 或 `AHashSet`。 | 涵蓋兩個已稽核檔案；其餘檔案集在稽核前保持在此靜態規則之外。 |
 | 6 | 直接的 `tokio::net::TcpStream::connect` 與 `tokio::net::TcpListener::bind` 呼叫。 | 呼叫端必須使用 `nautilus_network::net`，它在 `turmoil` feature 下替換為 `turmoil::net`。 |
 | 7 | madsim 建置路徑上 production 程式碼中的原始 `tokio::{time,task,runtime,signal}` 路徑。 | 允許門面（facade）、行程級真實 Tokio runtime、測試基礎設施、cfg 閘控呼叫點與標記行。 |
+
+受支援的 Madsim HTTP 與 WebSocket 路徑使用 `nautilus_network::dst::net`：它選擇模擬的位元組串流，並在一般建置重新匯出 `nautilus_network::net`。
 
 hook 支援兩種例外形式：
 
@@ -192,11 +214,39 @@ hook 排除：
 
 hook 也涵蓋 `backtest`，總數來到 17 個 crate。
 
-Adapter crate 與基礎設施 crate（Redis、Postgres）不在範圍內。它們的 DST 適用性需要另行稽核，才能進入 DST 路徑。
+Adapter crate 與基礎設施 crate（Redis、Postgres）不在範圍內——除非在該 adapter 的整合指南記錄了已稽核切片。已稽核切片會指名靜態閘門（gate）涵蓋的 DST 路徑檔案與其餘部分的排除理由，也會指名該 adapter `dst` 測試所證明的 runtime 切片。
+
+:::warning
+單靠靜態涵蓋並不能建立 runtime 適用性：被涵蓋的檔案也可能服務於已證明 runtime 切片之外的路徑。
+:::
+
+## 模擬的 HTTP 與 WebSocket 傳輸
+
+在 `simulation` 與 `cfg(madsim)` 下，`nautilus-network` 透過 Madsim 位元組串流執行明文 HTTP/1.1 請求與 Tungstenite WebSocket 連線。
+
+- **HTTP**：production 與模擬路徑共用請求預設值、URL 與查詢編碼，以及回應驗證。共用的回應驗證包括緩衝主體上限，以及涵蓋主體讀取的期限。`crates/network/src/http/simulation.rs` 的模擬分支以 Hyper 進行 HTTP/1.1 交換，並擁有自己的 Madsim 連線 task。
+- **WebSocket**：流量使用 Tungstenite codec；`crates/network/src/dst.rs` 把其擁有的 task 與傳輸串流路由到 Madsim。
+
+一般建置使用池化的 Hyper HTTP 連線與 Tokio task。
+
+配置受控的 `http://` 與 `ws://` 端點，並選擇 `TransportBackend::Tungstenite`。模擬會在開啟連線前拒絕 HTTPS/WSS、明確代理（proxy）與 Sockudo。Sockudo 的內部計時器需要 Tokio runtime。環境的 HTTP 代理設定不影響模擬交換。
+
+重定向（redirect）行為取決於 `HttpRedirectPolicy`：
+
+- `Follow`（預設）：帶 `Location` 的重定向回應會回傳錯誤，而非跟隨它。
+- `Reject`：把重定向回應回傳給呼叫端。
+
+此模型涵蓋 HTTP 請求位元組、WebSocket 訊息 payload 與領域事件。它不保證可重現的 WebSocket 交握金鑰或幀遮罩、TLS 記錄、OS TCP 排程、部分寫入、socket 選項，或 TCP 半關閉（half-close）。
+
+在 `crates/network/src/dst/stream.rs` 中，串流關閉會沖刷（flush）位元組；丟棄串流則關閉連線。將 `simulation`、`cfg(madsim)` 與 `turmoil` 組合是編譯錯誤——請在分開的建置中執行兩個模擬器。
+
+模擬會依名稱排序請求標頭，以產生可重現的 HTTP 位元組；此規範順序不保證與 live 請求標頭順序逐位元組相同。每個 HTTP 請求都開啟一條新連線，連線池化與 keep-alive 重用不在模型內。
+
+網路測試涵蓋傳輸行為，但不為任何 adapter、產品或通道建立端到端的一致性驗證。
 
 ## 網路種子 soak
 
-[Turmoil](https://github.com/tokio-rs/turmoil) 在種子化排程器下模擬網路。`nautilus-network` 傳輸測試用它觸及 madsim runtime 替換之外的連結與重連順序。
+[Turmoil](https://crates.io/crates/turmoil) 在種子化排程器下模擬網路。`nautilus-network` 傳輸測試用它觸及 madsim runtime 替換之外的連結與重連順序。
 
 ### 固定種子的夜間測試
 
@@ -324,11 +374,7 @@ Turmoil 測試使用模擬網路，且未以 cfg 閘限在 Linux，因此種子�
 
 #### 金融商品（instrument）儲存
 
-`crates/common/src/providers.rs` 中的 `InstrumentStore.instruments` 使用帶 `ahash` hasher 的 `IndexMap`。順序之所以可觀察，是因為這些 adapter 從 `get_all()` 或 `list_all()` 為每個條目發布一筆 `DataEvent::Instrument`：
-
-- Betfair。
-- Derive。
-- Polymarket。
+`crates/common/src/providers.rs` 中的 `InstrumentStore.instruments` 使用帶 `ahash` hasher 的 `IndexMap`。順序之所以可觀察，是因為這些 adapter 從 `get_all()` 或 `list_all()` 為每個條目發布一筆 `DataEvent::Instrument`。
 
 #### Order emulator
 
@@ -364,7 +410,7 @@ quote 與 trade 路徑也會推進種子化的 `UUID4::new` 抽取序列。儲�
 
 ### 隨機性接縫（seam）
 
-DST 路徑上的 production 隨機性使用三個路由呼叫點。
+DST 路徑上的 production 隨機性使用下列接縫（seam）。
 
 #### UUID 產生
 
@@ -380,21 +426,22 @@ production 模擬路徑在 runtime 內執行並消耗種子化位元組。`nauti
 
 `crates/execution/src/matching_engine/ids_generator.rs` 中的 `use_random_ids` 路徑，為部位（position）與 venue order ID 呼叫 `nautilus_core::UUID4::new()`。預設 ID 方案 `{venue}-{raw_id}-{count}` 不需隨機位元組即具確定性。
 
-#### 傳輸層例外
+#### 重連抖動（jitter）
 
-一個呼叫點帶有標記：`crates/network/src/backoff.rs` 中重連退避的抖動（jitter）取樣，標記為 `// dst-ok`（傳輸層）。
+`crates/network/src/backoff.rs` 在模擬 runtime 內取樣 `madsim::rand::thread_rng()`；一般建置與 Madsim runtime 之外的呼叫使用 `rand::rng()`。以相同種子重新啟動 runtime，會重新啟動模擬的抖動（jitter）序列。
 
 ### Tokio 子模組劃分
 
-只有 `time`、`task`、`runtime` 與 `signal` 經由 `madsim` 路由。`sync`、`io`、`fs` 與 `net` 子模組，加上 `select!` 巨集（macro），在模擬下停留在真實 `tokio`。
+`nautilus-common` 門面（facade）把 `time`、`task`、`runtime` 與 `signal` 路由到 `madsim`；Tokio 的 `sync`、`io`、`fs` 與 `net` 子模組的直接使用，加上 `select!`，在模擬下停留在真實 `tokio`。網路本地的 `dst::net` 邊界另行為受支援的 HTTP 與 WebSocket 路徑選擇 Madsim 位元組串流。
 
-更大的替換會需要對著墊片化的 `tokio::net::TcpStream` 重建這些相依：
+全域的 Tokio 網路替換也會影響下列相依：
 
 - `tokio-tungstenite`
 - `tokio-rustls`
-- `reqwest`
+- `hyper-util`
+- `hyper-rustls`
 
-該相依替換在目前範圍之外。
+網路本地邊界透過向 Hyper 與 Tungstenite 供應串流，避開這種全域替換；TLS 保持在其模擬範圍之外。
 
 範圍內的直接使用如下：
 
@@ -403,7 +450,7 @@ production 模擬路徑在 runtime 內執行並消耗種子化位元組。`nauti
 | `crates/network/src/net.rs` | `tokio::net::{TcpListener, TcpStream}` | 在 `crate::net` 接縫（seam）之後重新匯出一般傳輸。 |
 | `crates/network/src/socket/client.rs` | `tokio::io::{AsyncReadExt, AsyncWriteExt}` | 對選定的傳輸執行 I/O。 |
 | `crates/network/src/tls.rs` | `tokio::io::{AsyncRead, AsyncWrite}` | 定義 TLS I/O 邊界。 |
-| `crates/network/src/socket/types.rs` | `tokio::io::{ReadHalf, WriteHalf}` | 分割 `MaybeTlsStream<TcpStream>`；`TcpStream` 來自 `crate::net`。 |
+| `crates/network/src/socket/types.rs` | `tokio::io::{ReadHalf, WriteHalf}` | 分割 `MaybeTlsStream<TcpStream>`。`TcpStream` 來自 `crate::net`。 |
 
 這些路徑即使在模擬下也使用真實 socket。`tokio::sync` channel 實作也保持真實，但 madsim 會排程它的發送端與接收端 task。因此，channel 交付順序仍是確定性排程合約的一部分。
 
@@ -469,25 +516,28 @@ Rust 核心依其確定性合約處理該命令流，但 DST 不保證從 Python
 
 範圍內 crate 已被稽核。Adapter 與基礎設施 crate 需要另行稽核，才能進入 DST 路徑。
 
-### 傳輸層 I/O 未被模擬
+### 傳輸範圍限制
 
 以下相依內部使用真實 `tokio`：
 
 - `tokio-tungstenite`
 - `tokio-rustls`
-- `reqwest`
+- `hyper-util`
+- `hyper-rustls`
 - `redis`
 - `sqlx`
 
-因此，WebSocket 與 HTTP I/O 在模擬下使用真實網路。合約涵蓋委託（order）生命週期確定性，而 Turmoil 提供[網路種子 soak](../../../docs/concepts/dst.md#network-seed-soaks)所述的獨立網路模擬。一般傳輸確定性需要每個 crate 各自的 `madsim` 墊片，而這些並不存在。
+[模擬的 HTTP 與 WebSocket 傳輸](../../../docs/concepts/dst.md#simulated-http-and-websocket-transport)為受支援的明文路徑供應 Madsim 串流；原始 socket client、TLS、Redis 與 SQL 保持在那條邊界之外。Turmoil 提供[網路種子 soak](../../../docs/concepts/dst.md#network-seed-soaks)所述的獨立網路模擬。
 
 以下測試模組驅動真實 localhost socket，並在 `all(feature = "simulation", madsim)` 下被 cfg 閘除：
 
+- `crates/network/src/http/client.rs::tests`
+- `crates/network/src/http/tests.rs`
 - `crates/network/src/socket/client.rs::tests`
 - `crates/network/src/socket/client.rs::rust_tests`
 - `crates/network/src/websocket/client.rs::tests`
 - `crates/network/src/websocket/client.rs::rust_tests`
-- `crates/network/tests/websocket_proxy.rs`
+- `crates/network/tests/integration/websocket_proxy.rs`
 
 它們的 production 路徑透過 `dst::time::*` 觸及 madsim 時間原語，而這些原語從 `#[tokio::test]` runtime 呼叫時會 panic。
 
@@ -503,7 +553,7 @@ Rust 核心依其確定性合約處理該命令流，但 DST 不保證從 Python
 
 ### Adapter
 
-Adapter crate 不在範圍內。視 adapter 而定，它們包含：
+Adapter 的端到端行為保持在上游模擬測試範圍之外。視 adapter 而定，未稽核路徑包含：
 
 - 直接的 `jiff::Timestamp::now` 或 `jiff::Zoned::now` 呼叫。
 - 直接的 `SystemTime::now` 呼叫。
@@ -516,7 +566,7 @@ DST 合約涵蓋某個 adapter 的行為之前，必須先對這些呼叫點稽�
 
 DST 補充既有的測試；它不取代其中任何一者。
 
-> DST complements existing testing; it does not replace any of it.
+> DST complements existing testing. It does not replace any of it.
 
 | 層 | 涵蓋 | 與 DST 的關係 |
 | - | ---- | ------------- |
@@ -549,29 +599,31 @@ DST 涵蓋 async 併發與狀態機正確性。代表性失敗包括：
 
 ### runtime 驗證限制
 
-本 repository 未對範圍內應用路徑執行端到端的同種子差分。接縫（seam）設計與靜態檢查支撐可重現合約，但沒有回歸閘門（gate）驗證完整執行之間的相同可觀察行為。
+驗證涵蓋接縫（seam）測試與靜態檢查。本 repository 不會跨新程序比較完整的 adapter 執行。
 
-> This repository does not run an end‑to‑end same‑seed diff over an in‑scope application path.
+> Verification covers seam tests and static checks. This repository does not compare complete
+> adapter runs across fresh processes.
 
 ### 模擬煙霧測試（smoke test）閘門（gate）
 
-專屬 workflow 與本地 pre-flight 使用相同的 DST 目標：
+夜間 workflow 與本地 pre-flight 使用相同的 DST 目標：
 
 | 進入點 | 相關順序 | 目的 |
 | ------ | -------- | ---- |
-| `.github/workflows/dst.yml` | `check-code-sim` > `cargo-test-sim` | 執行夜間與手動派發的 DST 煙霧測試（smoke test）閘門（gate）。 |
-| `make pre-flight` | `check-code-sim` > `cargo-test-doc` > `cargo-test-sim` > `cargo-test-extras` | 在 DST lint 上提早失敗，同時讓 doctest 排在 nextest binary 之前。 |
+| `.github/workflows/nightly-tests.yml` | `check-code-sim` > `cargo-test-sim` | 執行夜間與手動派發的 DST 煙霧測試（smoke test）閘門（gate）。 |
+| `make pre-flight` | `check-code-sim` > `cargo-test-sim` > `cargo-test-extras` | 在 Rust 測試套件之前，提早於 DST lint 失敗。 |
 
-`check-code-sim` 以釘選的 stable Clippy 搭配 `--features simulation` 與 `cfg(madsim)`，跨 `nautilus-common`、`nautilus-core`、`nautilus-network`、`nautilus-execution` 與 `nautilus-live` 執行。
+`check-code-sim` 以釘選的 stable Clippy 搭配 `--features simulation` 與 `cfg(madsim)`，跨 `nautilus-common`、`nautilus-core`、`nautilus-event-store`、`nautilus-network`、`nautilus-execution` 與 `nautilus-live` 執行；另一條 `--no-default-features` 腿位於標準精度核心腿內，編譯並 lint 每個已稽核 adapter（不帶其預設 feature）。
 
-`cargo-test-sim` 使用兩組 feature 一致的 nextest 呼叫：
+`cargo-test-sim` 使用三組 feature 一致的 nextest 呼叫：
 
 | 精度 | 套件 | Feature | 選取 |
 | ---- | ---- | ------- | ---- |
-| 標準 | `nautilus-common`、`nautilus-core`、`nautilus-network`、`nautilus-execution`、`nautilus-live` | `simulation` | 所有相容的 common、network 與 execution 測試；聚焦的 live 與 core 測試。 |
+| 標準 | `nautilus-common`、`nautilus-core`、`nautilus-event-store`、`nautilus-network`、`nautilus-execution`、`nautilus-live` | `simulation` | 所有相容的 common、event-store、network 與 execution 測試，加上聚焦的 live 與 core 測試。 |
+| 標準 | 每個已稽核 adapter | `simulation` | 僅整合 `dst` 測試，不帶 adapter 預設 feature。 |
 | 高 | `nautilus-common`、`nautilus-execution` | `simulation,high-precision` | 兩個套件中的所有測試。 |
 
-nextest 會編譯選定的 library 與測試目標，因此閘門（gate）不執行單獨的 Cargo 建置。兩次呼叫在各自的套件集上，只對每組 feature 集解析一次。兩者合起來，在 `u64` 與 `u128` 兩種定點寬度下，鍛鍊接縫（seam）路由的 `QuantityRaw` 與 `PriceRaw` 路徑。
+nextest 會編譯選定的 library 與測試目標，因此閘門（gate）不執行單獨的 Cargo 建置。各呼叫在各自的套件集上，只對每組 feature 集解析一次。合起來，它們在兩種定點寬度下，鍛鍊接縫（seam）路由的 `QuantityRaw`（`u64`／`u128`）與 `PriceRaw`（`i64`／`i128`）路徑。
 
 #### `nautilus-common` 測試
 
@@ -583,13 +635,21 @@ nextest 會編譯選定的 library 與測試目標，因此閘門（gate）不�
 
 `live::dst::tests::test_dst_wall_clock_advances_with_virtual_time` 在 `#[madsim::test]` 下執行，並斷言 `nanos_since_unix_epoch` 隨 `madsim::time::sleep` 推進。這在 runtime 內釘住了虛擬掛鐘（wall-clock）行為。
 
+#### Event store 測試
+
+標準精度執行會執行所有模擬相容的 `nautilus-event-store` 測試。它在 `cfg(madsim)` 下鍛鍊同步的事件與標記（marker）寫入器，包括確定性的序列順序。依賴阻塞 OS 執行緒的測試保有原生覆蓋並被閘除，因為那些執行緒運行於 madsim 排程控制之外。
+
+event-store 煙霧測試（smoke test）車道編譯並測試既有的模擬實作，而不把靜態慣例 hook 延伸到 event-store 的 production 程式碼。
+
 #### live 啟動對帳（reconciliation）
 
 聚焦的 `nautilus-live` 回歸在 madsim 下執行。它驗證一個待處理的大量狀態（mass status）請求會到達其配置的逾時、回報預期的錯誤，並清理節點而不進入真實 Tokio 計時器。
 
 #### `nautilus-network` 測試
 
-該執行會執行所有 `nautilus-network` 測試，除了在原始碼就被 cfg 閘除的傳輸綁定模組。覆蓋包括 sleep、逾時與速率限制器的虛擬時間接縫（seam）測試，加上鍛鍊退避計時的重試套件。
+該執行會執行所有 `nautilus-network` 測試，除了在原始碼就被 cfg 閘除的傳輸綁定模組。覆蓋包括 sleep、逾時與速率限制器的虛擬時間接縫（seam）測試，加上鍛鍊退避計時的重試套件。`crates/network/tests/simulation.rs` 加上 WebSocket 重連、不支援端點與 Sockudo 的拒絕，以及抖動（jitter）重置檢查。`crates/network/src/http/simulation.rs` 的單元測試涵蓋請求位元組、回應上限、主體期限、取消、重定向政策與 HTTPS／代理拒絕。
+
+`#[madsim::test]` 預設使用變動的種子，並在失敗時回報該種子。設定 `MADSIM_TEST_SEED` 可重放某個排程。`.github/workflows/nightly-tests.yml` 的 `dst smoke (cfg madsim)` job 從 `GITHUB_RUN_NUMBER * MADSIM_TEST_NUM` 選取五個連續種子；抖動（jitter）runtime 重置測試釘住自己的種子，補足跨種子的網路檢查。
 
 #### `nautilus-execution` 測試
 
@@ -599,9 +659,13 @@ nextest 會編譯選定的 library 與測試目標，因此閘門（gate）不�
 
 聚焦的 `nautilus-core` 選取，對著虛擬時間釘住 `wall_clock_now`。
 
+#### Adapter 測試
+
+每個已稽核 adapter 在 `simulation` 下、不帶 crate 預設 feature 地執行其整合 `dst` 測試。這些 `#[madsim::test]` 案例釘住該 adapter 整合指南記錄的切片：訂閱位元組、重連行為、認證幀與每個操作的 wire 欄位。
+
 #### 整體閘門（gate）覆蓋
 
-`nautilus-common`、`nautilus-core`、`nautilus-network` 與 `nautilus-live` 中的 `#[madsim::test]` 案例，提供確定性排程器覆蓋。完整閘門（gate）能抓到 cfg 閘控接縫（seam）中的漂移（drift），但不驗證端到端確定性。
+`nautilus-common`、`nautilus-core`、`nautilus-network`、`nautilus-live` 與已稽核 adapter 中的 `#[madsim::test]` 案例，提供確定性排程器覆蓋。完整閘門（gate）能抓到 cfg 閘控接縫（seam）中的漂移（drift），但不驗證端到端的 adapter 確定性。
 
 ## 延伸閱讀
 
@@ -618,3 +682,4 @@ nextest 會編譯選定的 library 與測試目標，因此閘門（gate）不�
 - 「單調時間」為 monotonic time 的自然化譯法（corpus 既有先例：已譯 developer_guide 各頁的「單調遞增」「單調的 nonce」）；「種子」同理（seed event → 種子事件的 C 類先例延伸至 RNG 種子語境）。
 - 原文標題刻意保持 "DST"（較長標題在左側導覽渲染不佳），本譯文標題因此以全名加縮寫呈現。
 - 與已譯 [developer_guide/testing.md](../../../docs/developer_guide/testing.md) 的「DST 準備（DST readiness）」節互為上下游：該節是模組升級到 DST 下執行前的檢查清單，本頁是合約與強制機制的權威定義。
+- 「宣示路徑（claimed path）」對齊已譯 [developer_guide/adapters.md](../../../docs/developer_guide/adapters.md) 的「宣示能力」譯法（claim → 宣示、slice → 切片、wire 保留原文）；「wire 記錄（transcript）」「跨新程序證明（fresh-process proof）」為本頁首現譯法。

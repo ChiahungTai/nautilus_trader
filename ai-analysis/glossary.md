@@ -42,6 +42,7 @@
 | workspace / release build / node runner | Rust/部署生態詞 |
 | quote / trade | tick 資料族（`QuoteTick`/`TradeTick`） |
 | out-of-tree / in-tree | 樹外／樹內 adapter（保留英文；prose 首現括注一次，如「樹外（out-of-tree）adapter」） |
+| oracle / pool / profiler | conformance 節證據來源與 DeFi 訂閱語境（spec_data_testing／adapters.md 先例；oracle 不譯「預言機」） |
 
 ## B. 中譯＋每次括注
 
@@ -318,6 +319,22 @@
 | barrier | 屏障（barrier）（strategy 啟動語境） |
 | full-history order | 全歷史（full-history）委託（order） |
 | fill window | 成交（fill）窗口 |
+| reentry / synchronous reentry | 同步重入（synchronous reentry）——「重入」單獨動詞語境（rust.md「可重入」）自然化，不入機械 gate |
+| nested fan-out | 巢狀扇出（nested fan-out） |
+| calendar timer | 日曆計時器（calendar timer） |
+| span string | span 字串（span string）（`set_timer_zoned()` interval 參數語境） |
+| managed stop | 管理式停止（managed stop） |
+| keyword-only | 僅限關鍵字（keyword-only） |
+| market exit | 市場退出（market exit） |
+| transcript | wire 記錄（transcript） |
+| fresh-process proof | 跨新程序證明（fresh-process proof） |
+| command-failure taxonomy | 指令失敗分類（command-failure taxonomy）（adapters.md「指令失敗的分類」為描述性自然化同義形） |
+| half-close | 半關閉（half-close） |
+| dead-peer detection | 死對端（dead peer）偵測 |
+| managed exit | 受管出場（managed exit）（提交恢復語境） |
+| percent-encode | 百分號編碼（percent-encode） |
+| dark book | 暗訂簿（dark book） |
+| preimage | 原像（preimage）（Polymarket hash 驗證語境） |
 
 
 ## C. 自然化中譯（不括注）
@@ -378,5 +395,24 @@
 | safety test | 安全測試（execution policies 正文自然化——receipt 建議） |
 | zeroizing owner / redacting type | 會歸零的擁有者／具遮蔽能力的型別（憑證處理描述性譯法） |
 | restatement / price restatement | 重述／價格重述（execution 語境；index.md 正文尚有裸用——待補注後升 B） |
+| architectural style | 架構風格（architecture.md 正文一處裸用——待補注後升 B） |
+| claimed path | 宣示路徑（DST 合約語境；dst.md 表格三處裸用——待補注後升 B；「宣示能力／已宣示輸入」家族沿 adapters.md 先例自然化） |
+| broad cancellation path | 廣域取消路徑（`strategy_only=False` 語境；strategies.md 一處裸用——待補注後升 B） |
+| handshake keys | 交握金鑰（dst.md 一處裸用——待補注後升 B；「交握」沿 networking.md 先例自然化） |
+| lane | 車道（smoke 車道，CI matrix 語境；dst.md 一處裸用——待補注後升 B） |
+| churn | 攪動（訂閱輪替壓力技術；spec_data_testing 兩處裸用——待補注後升 B） |
+| in-band / in-band verification | 帶內／帶內驗證（spec_data_testing 導讀一處裸用——待補注後升 B） |
+| deregistered | 除籍（actor 生命週期語境；spec_data_testing 一處裸用——待補注後升 B） |
+| retirement | 退役（元件／actor／session 生命週期語境；已對帳頁多處自然化，benchmarking.md 未對帳頁亦有裸用） |
+| claim / active claim | 認領／作用中認領（外部委託認領語境，reconciliation／strategies 先例自然化；spec_exec_testing 一處「活躍認領」為分歧詞形，後續對帳統一） |
+| execution client | 執行客戶端（泛指語境自然化；與 B 詞「執行客戶端來源（execution-client origin）」區分，`ExecutionClient` 型別依機械規則保留） |
+| hosted（node／loop 形容詞） | 託管（與 B 詞「託管執行（hosted runs）」同源家族；host 名詞為 B 詞「宿主（host）」） |
+| heartbeat timeout | 心跳逾時（networking／live 自然化先例） |
+| feed idle timeout | Feed 閒置逾時（feed 為 A 詞） |
+| cache database backing | 快取資料庫後備（live 頁自然化複合） |
+| account isolation | 帳戶隔離（live 頁 admonition 標題自然化） |
+| redirect | 重定向（HTTP 語境，不用「重新導向」；adapters／dst 先例自然化） |
+| timestamp scale / skew | 時間戳尺度／偏斜（兩 spec 頁「時間戳尺度」節家族；偏斜自然化、導讀以「」引用節名） |
+| nanosecond | 奈秒（全 corpus 自然化標準譯詞） |
 
 **拼法註記**：原文 `in-flight`／`acknowledgement`（英式）與本表 `inflight`／`acknowledgment` 為同一詞，譯文括注跟隨原文拼法。

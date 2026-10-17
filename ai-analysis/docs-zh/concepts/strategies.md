@@ -1,11 +1,12 @@
 # 策略（Strategies）
 
-> 原文：[docs/concepts/strategies.md](../../../docs/concepts/strategies.md) · 最後對齊 `3d76a6d689`
+> 原文：[docs/concepts/strategies.md](../../../docs/concepts/strategies.md) · 最後對齊 `55c0e82053`
+> EN blob: `f51fa399a7054b828500ee7bcfed4abc0c38feea`
 > 譯名依據：[glossary](../../glossary.md) · [目錄](../../README.md)
 
 ## 導讀
 
-本頁是 `Strategy` 的完整使用指南——strategy 是使用者撰寫 NautilusTrader 系統的主要擴充點。內容涵蓋：完整的管理與資料處理器（handler）清單（生命週期動作、資料、委託（order）事件、部位（position）事件）、時鐘與時間警示／計時器、快取與 Portfolio 存取、交易命令（提交、取消、修改、市場退出（market exit）與平倉）、`StrategyConfig` 配置（含 GTD 到期管理），以及多重 strategy 實例的委託（order）ID tag 規則。`Strategy` 建立在 `DataActor` 之上——訂閱、請求與回呼（callback）等基底行為見 actors.md；Rust 版的對應寫法見 [write_rust_strategy](../../../docs/how_to/write_rust_strategy.md)。命令進入執行體系後的路由分流與風控細節見 execution.md。
+本頁是 `Strategy` 的完整使用指南——strategy 是使用者撰寫 NautilusTrader 系統的主要擴充點。內容涵蓋：完整的管理與資料處理器（handler）清單（生命週期動作、資料、委託（order）事件、部位（position）事件）、時鐘與時間警示／計時器、快取與 Portfolio 存取、交易命令（提交、取消、修改、市場退出（market exit）與平倉）、`StrategyConfig` 配置（含 GTD 到期管理與認領外部委託（external order）），以及多重 strategy 實例的委託（order）ID tag 規則。`Strategy` 建立在 `DataActor` 之上——訂閱、請求與回呼（callback）等基底行為見 actors.md；時鐘一節並涵蓋日曆計時器（calendar timer）的日光節約時間排程語義；Rust 版的對應寫法見 [write_rust_strategy](../../../docs/how_to/write_rust_strategy.md)。命令進入執行體系後的路由分流與風控細節見 execution.md。
 
 ## 正文
 
@@ -24,21 +25,23 @@ strategy 繼承 `Strategy` class 並實作其邏輯所需的方法。`Strategy` 
 在開發 strategy 之前，請先閱讀 [Actors](../../../docs/concepts/actors.md) 指南。它涵蓋 strategy 所繼承的訂閱、請求與回呼（callback）行為。
 :::
 
-將 strategy 加入任何[環境情境（environment context）](../../../docs/concepts/architecture.md#environment-contexts)的 Nautilus 系統。系統一啟動，它們就會依自身邏輯開始送出命令並接收事件。這些資料攝入、事件處理與委託（order）管理的構件（下文討論）支援任何 strategy 類型，包括方向性、動量、再平衡、配對與造市（market making）。
+將 strategy 加入任何[環境情境（environment context）](../../../docs/concepts/architecture.md#environment-contexts)的 Nautilus 系統。系統一啟動，它們就會依自身邏輯開始送出命令並接收事件。資料攝入、事件處理與委託（order）管理支援任何 strategy 類型，包括方向性、動量、再平衡、配對與造市（market making）。
 
 Nautilus 交易 strategy 有兩個主要部分：
 
 - strategy 實作本身，透過繼承 `Strategy` class 定義。
 - *可選的* strategy 配置，透過繼承 `StrategyConfig` class 定義。
 
-:::tip
-strategy 一旦定義，同一份原始碼即可同時用於回測（backtesting）與即時交易（live trading）。
+:::note
+同一份 strategy 原始碼可在回測與 live 環境運行。live 執行仍會引入 venue、傳輸、時序、持久化、外部活動與對帳（reconciliation）等模擬未必能重現的行為。見[回測與 live 差異](../../../docs/concepts/live.md#backtest-and-live-differences)。
 :::
 
 所有可用方法見 [`Strategy` API 參考](https://nautilustrader.io/docs/python-api-latest/trading.html)。
 
 :::info Rust 實作
-Rust strategy 作者實作所需的 `DataActor` 回呼（callback），使用 `nautilus_strategy!` 產生 `Strategy` 實作，然後在 `self` 上呼叫如 `clock()`、`cache()`、`order()` 與 `portfolio()` 等門面（facade）方法。`DataActorNative` 是對 runtime 接線與 actor 核心狀態的原生專屬存取；`StrategyNative` 則暴露借用的 strategy 狀態，如 order factory、order manager 與 portfolio 存取。僅在同 binary 的效能路徑或內部 runtime 接線時才 import 它們。
+Rust strategy 作者實作所需的 `DataActor` 回呼（callback），使用 `nautilus_strategy!` 產生 `Strategy` 實作，然後在 `self` 上呼叫如 `clock()`、`cache()`、`order()` 與 `portfolio()` 等門面（facade）方法。
+
+`DataActorNative` 是對 runtime 接線與 actor 核心狀態的原生專屬存取；`StrategyNative` 則暴露借用的 strategy 狀態，如 order factory、order manager 與 portfolio 存取。僅在同 binary 的效能路徑或內部 runtime 接線時才 import 它們。
 :::
 
 ## Strategy 實作
@@ -64,7 +67,7 @@ class MyStrategy(Strategy):
 
 處理器（handler）是 `Strategy` class 上根據事件或狀態變化執行動作的方法。這些方法使用 `on_*` 前綴。依你的 strategy 需求實作其中任意或全部。
 
-類似的事件型別存在多個處理器（handler），讓你控制粒度：用專屬處理器（handler）回應特定事件，或用通用處理器（handler）涵蓋一組相關事件（使用典型的 switch 敘述邏輯）。系統以從最特定到最通用的順序依序呼叫處理器（handler）。
+類似的事件型別存在多個處理器（handler），讓你控制粒度：用專屬處理器（handler）回應特定事件，或用通用處理器（handler）涵蓋一組相關事件（使用典型的 switch 敘述邏輯）。系統以從**最特定到最通用**的順序依序呼叫處理器（handler）。
 
 訂閱的資料、委託（order）與部位（position）處理器（handler）只在 strategy 處於 `RUNNING` 時派發。在其他狀態下抵達的訊息會被記錄，但不會傳給你的處理器（handler）。請求回應不受此閘門（gate）限制：即使回應在 strategy 停止後才抵達，對應的 `on_historical_*` 處理器（handler）仍會執行。
 
@@ -111,12 +114,12 @@ from nautilus_trader.model import OptionGreeks
 from nautilus_trader.model import OrderBook
 from nautilus_trader.model import OrderBookDelta
 from nautilus_trader.model import OrderBookDeltas
-from nautilus_trader.model import OrderBookDepth10
+from nautilus_trader.model import OrderBookDepth
 from nautilus_trader.model import QuoteTick
 from nautilus_trader.model import TradeTick
 
 def on_book_deltas(self, deltas: OrderBookDeltas) -> None:
-def on_book_depth(self, depth: OrderBookDepth10) -> None:
+def on_book_depth(self, depth: OrderBookDepth) -> None:
 def on_book(self, order_book: OrderBook) -> None:
 def on_quote(self, tick: QuoteTick) -> None:
 def on_trade(self, tick: TradeTick) -> None:
@@ -131,7 +134,7 @@ def on_option_greeks(self, greeks: OptionGreeks) -> None:
 def on_option_chain(self, chain: OptionChainSlice) -> None:
 def on_historical_data(self, data: CustomData | Sequence[CustomData]) -> None:
 def on_historical_book_deltas(self, deltas: Sequence[OrderBookDelta]) -> None:
-def on_historical_book_depth(self, depths: Sequence[OrderBookDepth10]) -> None:
+def on_historical_book_depth(self, depths: Sequence[OrderBookDepth]) -> None:
 def on_historical_quotes(self, quotes: Sequence[QuoteTick]) -> None:
 def on_historical_trades(self, trades: Sequence[TradeTick]) -> None:
 def on_historical_bars(self, bars: Sequence[Bar]) -> None:
@@ -264,13 +267,13 @@ def on_start(self) -> None:
 
 ### 時鐘與計時器
 
-strategy 可存取 `Clock`，它提供多種產生不同時間戳的方法，也能設定時間警示或計時器來觸發 `TimeEvent`。
+strategy 使用 `Clock` 產生時間戳，並排定會觸發 `TimeEvent` 的時間警示或計時器。
 
 所有可用方法見 [`Clock` API 參考](https://nautilustrader.io/docs/python-api-latest/common.html)。
 
 #### 當前時間戳
 
-取得當前時間戳有多種方式，以下舉兩個常用方法作為範例。
+以下展示兩種取得當前時間戳的常用方法。
 
 要以帶時區資訊的 `datetime` 取得當前 UTC 時間戳：
 
@@ -289,7 +292,10 @@ unix_nanos: int = self.clock.timestamp_ns()
 
 #### 時間警示
 
-可以設定時間警示，在指定的警示時間將 `TimeEvent` 派發給 `on_time_event` 處理器（handler）。在 live 環境中，這可能延遲數微秒。
+時間警示會在指定的警示時間，將 `TimeEvent` 派發給 `on_time_event` 處理器（handler）。在即時交易（live trading）中，排程與排隊的工作可能延遲送達；警示時間不是延遲保證。
+
+> Time alerts dispatch a `TimeEvent` to the `on_time_event` handler at the specified alert time. In live
+> trading, scheduling and queued work can delay delivery. The alert time is not a latency guarantee.
 
 此範例設定一個從當前時間起一分鐘後觸發的時間警示：
 
@@ -319,7 +325,54 @@ self.clock.set_timer(
 )
 ```
 
+live 的固定時長計時器會將逾期的首個事件移至當前時間——但停止時間為包含邊界時除外——接著補發被 runtime 延遲的 tick。
+
 傳入 `callback` 可將 `TimeEvent` 物件導向你自己的方法而非 `on_time_event`。計時器名稱共用時鐘的命名空間，因此請使用該元件獨有的名稱。見 [Actors：計時器與警示](../../../docs/concepts/actors.md#timers-and-alerts)。
+
+#### 日曆計時器（calendar timer）
+
+使用 `set_timer_zoned()` 排定重複發生的本地時間。傳入正值的 span 字串（span string，如 `"1d"` 或 `"P1M"`）與帶時區資訊的起始 `datetime`。`zoneinfo.ZoneInfo` 會跟隨日光節約時間（daylight saving time，DST）變更；`datetime.timezone` 則保持固定偏移。此範例於紐約時間 09:30 觸發、自明日開始：
+
+```python
+from datetime import timedelta
+from zoneinfo import ZoneInfo
+
+start = self.clock.utc_now().astimezone(ZoneInfo("America/New_York"))
+start = start.replace(hour=9, minute=30, second=0, microsecond=0) + timedelta(days=1)
+
+self.clock.set_timer_zoned(
+    name="NewYorkMorning",
+    interval="1d",
+    start_time=start,
+    allow_past=False,
+    fire_immediately=True,
+)
+```
+
+第一個事件預設在 `start_time` 一個間隔之後；`fire_immediately=True` 會把起始時間納入。設 `allow_past=False` 時，第一個事件不得在過去。停止時間為包含邊界；取消會停止後續事件。
+
+日、週、月、年遵循本地日曆；小時與更短的單位度量的是經過時間。在紐約 09:30，`"1d"` 事件在 DST 開始時相隔 23 小時、結束時相隔 25 小時；`"24h"` 事件則恆相隔 24 小時，本地時間逐次偏移一小時。
+
+> Days, weeks, months, and years follow the local calendar. Hour and shorter units measure elapsed
+> time. At 09:30 in New York, `"1d"` events are 23 hours apart when DST starts and 25 hours apart
+> when it ends. With `"24h"`, events stay 24 hours apart and their local time changes by an hour.
+
+請選擇一個已存在的本地起始時間。起始時間落在 DST 空洞（gap）時不做驗證；起始時間有歧義時，由 `fold` 選擇發生點。重複排程錨定在該起始時間上，因此月末夾限與 DST 調整不會平移之後的到期時間。之後出現的空洞會向前平移一個空洞量；fold 情況使用第一次發生。
+
+> Choose an existing local start. DST gaps at the start are not validated. For an ambiguous start,
+> `fold` selects the occurrence. Recurrence stays anchored to that start, so month-end clamping and
+> DST adjustments do not shift later deadlines. Later gaps shift forward by the gap. Folds use the
+> first occurrence.
+
+即時交易（live trading）中，`set_timer_zoned()` 若已逾期，會以其排程時間戳立即觸發下一個待發事件，然後從現在之後的第一個到期時間恢復。虛擬時鐘在推進期間發出每個到期事件。事件時間戳恆為 UTC UNIX 奈秒。
+
+> In live trading, `set_timer_zoned()` fires the next pending occurrence immediately if overdue,
+> using its scheduled timestamp, then resumes at the first deadline after now. Virtual clocks emit
+> each due occurrence during advancement. Event timestamps stay UTC UNIX nanoseconds.
+
+:::info Rust 實作
+Rust strategy 使用 `ClockApi::set_timer_zoned()`。持有原始 `Clock` 時，將 `Arc::new(CalendarSchedule::new(&start_time, span)?)` 傳給 `set_timer_schedule()`。此排程實作 `TimerSchedule` 並供應 UTC 到期時間；時鐘與計時器掌管送達與取消。
+:::
 
 ### 快取存取
 
@@ -468,9 +521,9 @@ def is_completely_net_flat(self, account_id: AccountId | None = None) -> bool
 
 #### 提交委託（order）
 
-基礎 class 為每個 `Strategy` 提供了 `OrderFactory` 作為便利，減少建立各種 `Order` 物件所需的樣板程式碼（若使用者偏好，仍可直接以 `Order.__init__(...)` 建構子初始化這些物件）。
+每個 `Strategy` 的基底 class 都提供 `OrderFactory`，減少建立 `Order` 物件所需的樣板程式碼；你也可以直接以 `Order.__init__(...)` 初始化委託（order）。
 
-`SubmitOrder` 或 `SubmitOrderList` 命令會流向哪個元件執行，取決於以下條件：
+`SubmitOrder` 或 `SubmitOrderList` 命令首先依以下方式路由：
 
 - 若指定了 `emulation_trigger`，命令會*首先*送往 `OrderEmulator`。
 - 若指定了 `exec_algorithm_id`（且無 `emulation_trigger`），命令會*首先*送往對應的 `ExecutionAlgorithm`。
@@ -529,6 +582,8 @@ def buy(self) -> None:
     self.submit_order(order)
 ```
 
+TWAP 參數規則與衍生委託（spawned order）行為見[執行演算法（execution algorithm）](../../../docs/concepts/execution/algorithms.md)。
+
 #### 取消委託（order）
 
 委託（order）可以個別取消、批次取消，或取消某金融商品（instrument）的所有委託（order）（可選方向篩選）。
@@ -539,12 +594,12 @@ def buy(self) -> None:
 
 路由取決於命令與每筆委託（order）的狀態：
 
-- `cancel_order(...)`：委託（order）為 emulated 時*首先*送往 `OrderEmulator`；委託（order）帶有
-  `exec_algorithm_id` 且仍在本地系統內活躍時，送往對應的 `ExecutionAlgorithm`；否則送往
+- `cancel_order(...)`：emulated 委託（order）*首先*送往 `OrderEmulator`。非 emulated 委託（order）
+  在帶有 `exec_algorithm_id` 且仍在本地系統內活躍時，送往對應的 `ExecutionAlgorithm`；否則送往
   `ExecutionEngine`。
-- `cancel_all_orders(...)` 採扇出：未成交（fill）與在途（inflight）委託（order）送往 `ExecutionEngine`，
-  emulated 委託（order）送往 `OrderEmulator`，每筆執行演算法（execution algorithm）委託（order）
-  則逐一取消。
+- `cancel_all_orders(...)` 預設取消與該 strategy 相關聯的每筆匹配委託（order），每筆委託（order）
+  遵循與 `cancel_order(...)` 相同的路由。若個別取消失敗，方法會繼續嘗試其餘委託（order），最後
+  拋出彙總所有取消錯誤的 `RuntimeError`。
 - `cancel_orders(...)` 一律作為單一 `BatchCancelOrders` 命令送往 `ExecutionEngine`。
 
 :::info
@@ -578,24 +633,34 @@ self.cancel_orders(client_order_ids)
 self.cancel_all_orders(self.instrument_id)
 ```
 
+:::warning
+傳入 `strategy_only=False` 可改走廣域取消路徑。此時即使 strategy 的快取中沒有匹配的委託（order），也會送出一條 `CancelAllOrders` 命令。執行引擎（execution engine）會解析出單一執行客戶端（execution client）與帳戶，並在該邊界內路由 venue、emulated 與執行演算法（execution algorithm）的取消。
+
+關聯至其他 strategy 的匹配委託（order）可能因此被取消，但指派給其他執行客戶端的委託（order）不受影響。僅在確實想要跨 strategy 範圍時才使用廣域模式。完整流程與客戶端選擇規則見[全數取消路由（Cancel-all routing）](../../../docs/concepts/execution/index.md#cancel-all-routing)。
+:::
+
 #### 修改委託（order）
 
 委託（order）可在處於 emulated 狀態時個別修改，或在 venue 上*未成交（fill）*（open）時修改（若 venue 支援）。
 
-若委託（order）已*關閉*（closed）或已在等待取消，會記錄一條警告。
+對於一次有效的修改，若委託（order）已*關閉*（closed）或已在等待取消，會記錄一條警告。
 若委託（order）目前處於*未成交（fill）*（open）狀態，狀態會變為 `PENDING_UPDATE`。
 
 :::warning
-命令要有效，至少須有一個值與原始委託（order）不同。
+所有提供的值皆缺漏或未變更時，`modify_order(...)` 會拋出 `RuntimeError`。委託（order）處於
+`PENDING_UPDATE` 時，strategy 可以重送相同的數量。這些檢查先於已關閉（closed）委託（order）與
+等待取消的檢查執行。
 :::
 
-`ModifyOrder` 命令會流向哪個元件執行，取決於以下條件：
+`ModifyOrder` 命令首先依以下方式路由：
 
-- 若委託（order）目前處於 emulated 狀態，命令會*首先*送往 `OrderEmulator`。
+- 若委託（order）目前處於 emulated 狀態，strategy 會將命令*首先*送往 `OrderEmulator`。
+- 否則，委託（order）帶有 `exec_algorithm_id` 且仍在本地系統內活躍時，命令會送往對應的
+  `ExecutionAlgorithm`。
 - 否則，委託（order）會*首先*送往 `RiskEngine`。
 
 :::info
-與 `CancelOrder` 不同，`ModifyOrder` 命令永遠不會路由到執行演算法（execution algorithm）。
+`ExecutionAlgorithm` 會拒絕針對仍在本地活躍（active local）之主委託（primary order）的 `ModifyOrder`：記錄一條警告、不發出事件。演算法的排程以它計算出的數量為鍵，因此當場套用修改會破壞該狀態；主委託（primary order）保持不變。
 :::
 
 以下展示如何修改目前在 venue 上*未成交（fill）*（open）之 `LIMIT` 買入委託（order）的數量：
@@ -672,7 +737,15 @@ def on_quote(self, tick: QuoteTick) -> None:
 config = StrategyConfig(manage_stop=True)
 ```
 
-啟用此選項後，呼叫 `stop()` 會先執行市場退出（market exit），出清後才停止 strategy。
+啟用此選項後，呼叫 `stop()` 會先執行市場退出（market exit），出清或達到 `market_exit_max_attempts`
+上限後才停止 strategy；達到次數上限時，可能仍有未落定的委託（order）或部位（position）。
+
+:::warning
+在回測（backtesting）中，於運行結束時請求的管理式停止（managed stop）無法完成。`market_exit()`
+會把第一次完成檢查排定在當前時間之後 `market_exit_interval_ms`，這已超出請求的結束時間，而引擎
+屆時已完成最後一次計時器清空（flush），沒有回呼（callback）會執行來觀察退出已完成。因此，
+strategy 會以仍在 `RUNNING` 的狀態結束運行，並在報告中標為 `ERROR`——即使它其實已經空倉（flat）。
+:::
 
 `StrategyConfig` 的配置選項：
 
@@ -697,7 +770,17 @@ config = StrategyConfig(manage_stop=True)
 
 這是可選的。你可以略過配置，直接把參數傳給你的 strategy 建構子。若需要分散式回測（backtesting）或遠端即時交易（live trading），請定義配置。
 
-`StrategyConfig` 以 Rust 實作：`__new__` 建立並驗證基底欄位，`__init__` 不做任何事。因此子類別在 `__init__` 中指派自己的欄位，並透過 `__new__` 轉發如 `strategy_id` 與 `order_id_tag` 等基底欄位。在 `__new__` 中 pop 掉子類別欄位，可避免自訂欄位被誤匹配到同名的基底欄位。
+`StrategyConfig` 以 Rust 實作：`__new__` 會從建構呼叫中讀取基底欄位（`strategy_id`、`order_id_tag`、
+`oms_type` 等）並加以驗證，忽略任何無法辨識的關鍵字。基底 class 沒有 `__init__`。
+
+因此子類別只需要三件事：
+
+- 將自己的欄位宣告為僅限關鍵字（keyword-only）引數，使位置引數不會被匹配到基底欄位。
+- 接受 `**_kwargs`，讓基底欄位通過子類別簽名。
+- 呼叫不帶引數的 `super().__init__()`，然後指派自己的欄位。
+
+不要讓自訂欄位與基底欄位同名——兩個建構子都會讀取它；值與基底欄位型別不符時，`__new__` 會拋出
+`TypeError`。
 
 以下是一個配置範例：
 
@@ -714,21 +797,9 @@ from nautilus_trader.trading import Strategy
 
 # Configuration definition
 class MyStrategyConfig(StrategyConfig):
-    _CUSTOM_FIELDS = (
-        "instrument_id",
-        "bar_type",
-        "fast_ema_period",
-        "slow_ema_period",
-        "trade_size",
-    )
-
-    def __new__(cls, *args, **kwargs):
-        for field in cls._CUSTOM_FIELDS:
-            kwargs.pop(field, None)
-        return super().__new__(cls, *args, **kwargs)
-
     def __init__(
         self,
+        *,
         instrument_id: InstrumentId,
         bar_type: BarType,
         trade_size: Decimal,
@@ -780,7 +851,7 @@ config = MyStrategyConfig(
 strategy = MyStrategy(config=config)
 ```
 
-配置值透過 `self.config` 存取。
+透過 `self.config` 讀取配置，並將 runtime 狀態保存在 strategy 的直接屬性中。
 這在兩者之間提供了清楚的分離：
 
 - 配置資料（經由 `self.config` 存取）：
@@ -791,11 +862,65 @@ strategy = MyStrategy(config=config)
   - 追蹤 strategy 的任何自訂狀態。
   - 範例：`self.time_started`、`self.count_of_processed_bars`
 
-這種分離讓程式碼更容易理解與維護。
+這種分離將初始設定與變動中的狀態分開，使程式碼更容易理解與維護。
 
 :::note
 雖然定義只交易單一金融商品（instrument）的 strategy 通常很合理，但單一 strategy 能處理的金融商品（instrument）數量僅受機器資源限制。
 :::
+
+### 認領外部委託（external order）
+
+live adapter 可能回報某個 strategy 並未提交、且 NautilusTrader 尚未在本地觀察到的 venue 委託（order）。NautilusTrader 會將這些建立為外部委託（external order）並指派給 `EXTERNAL`
+strategy——除非有一筆作用中認領，識別出另一個 strategy 是其擁有者。
+
+設定 `external_order_instrument_ids`，列出該 strategy 打算認領外部委託（external order）、成交（fill）與物化（materialize）對帳（reconciliation）活動的金融商品（instrument）：
+
+```python
+from nautilus_trader.config import StrategyConfig
+from nautilus_trader.model import InstrumentId
+
+
+config = StrategyConfig(
+    external_order_instrument_ids=[
+        InstrumentId.from_str("ETHUSDT-PERP.BINANCE"),
+    ],
+)
+```
+
+`external_order_instrument_ids` 是可序列化的配置意圖。live 節點註冊該 strategy 時，runtime 會將
+此意圖物化（materialize）為共享快取中的作用中認領；每筆認領將一個 `InstrumentId` 指派給一個
+`StrategyId`。
+
+註冊在下列情況會失敗，且不改變作用中認領：
+
+- 共享快取已被借用。
+- 清單中有重複的金融商品（instrument）。
+- 任何列出的金融商品（instrument）已有認領——包括同一 strategy 的認領。
+
+註冊之後，可呼叫 `set_external_order_instrument_ids(...)` 取代該 strategy 完整的作用中認領集。
+此方法：
+
+- 保留清單中已由該 strategy 持有的認領。
+- 釋放未列出的認領。
+- 取得尚無擁有者的已列出金融商品（instrument）。
+
+傳入空清單會釋放該 strategy 持有的每筆認領。若金融商品（instrument）重複出現或屬於另一個
+strategy，呼叫會失敗，且作用中認領集保持不變。
+
+認領集的變更只影響更新之後做出的所有權（ownership）決定，不會重新指派快取中既有的外部委託（external order）。
+
+strategy 必須先註冊才能更新作用中認領，且共享快取已被借用時更新會失敗。對 Python strategy
+而言，此方法改變的是作用中路由狀態；原始的 `strategy.config` 物件仍顯示建構時的意圖。
+
+停止 strategy 會保留其作用中認領，讓它重新啟動時路由保持穩定；將 strategy 從其 trader 移除則
+會釋放認領。快取重置也會保留它們。
+
+:::warning
+在 strategy 之間轉移金融商品（instrument）需要兩次呼叫：現任擁有者先釋放該金融商品（instrument），新的擁有者才能認領。此轉移跨 strategy 並非原子操作；在兩次呼叫之間處理的外部
+回報沒有作用中認領，會被指派給 `EXTERNAL` strategy。
+:::
+
+執行與對帳（reconciliation）如何使用作用中認領，見[外部委託（external order）的建立](../../../docs/concepts/execution/reconciliation.md#external-order-creation)。
 
 ### GTD 到期管理
 
@@ -807,13 +932,23 @@ GTD 的委託（order）時，strategy 會自動啟動一個內部時間警示�
 
 啟動時，strategy 也會為快取中持有的未成交（fill） GTD 委託（order）重建警示，並取消到期時間已過的委託（order）。
 
+取消請求被駁回（rejected）時，運行中的 strategy 會保留既有警示。對缺少到期警示的*未成交（fill）*
+（open）或在途（inflight）GTD 委託（order）：
+
+- 若到期時間已過，會立即重試取消。
+- 否則，會還原到期警示。
+
+此邏輯在 `on_order_cancel_rejected` 之前執行，因此立即重試可能在回呼（callback）執行前，就將
+委託（order）帶回 `PENDING_CANCEL`。已停止的 strategy 在駁回（rejected）時既不還原警示、也不
+重試取消。
+
 某些 venue（如 Binance Futures）支援 GTD 有效時間（time-in-force），因此使用 `manage_gtd_expiry` 時，應為執行客戶端配置設 `use_gtd=False`，以避免衝突。
 
 ### 多重 strategy
 
-若你打算以不同配置（例如交易不同金融商品（instrument））執行同一個 strategy 的多個實例，則每個實例都需要唯一的 strategy ID 與委託（order）ID tag。
+若要以不同配置（例如交易不同金融商品（instrument））執行同一個 strategy 的多個實例，請給每個實例**唯一的 strategy ID 與委託（order）ID tag**。
 
-系統必須能識別各種命令與事件屬於哪個 strategy。委託（order）ID tag 也讓產生的客戶端委託（order） ID（client order ID）在同一 trader 的不同 strategy 之間保持唯一。
+系統必須能識別每個命令與事件屬於哪個 strategy。委託（order）ID tag 也讓產生的客戶端委託（order） ID（client order ID）在同一 trader 的不同 strategy 之間保持唯一。
 
 > The system must be able to identify which strategy various commands and events belong to. The
 > order ID tag also keeps generated client order IDs unique across strategies for the same trader.
@@ -832,7 +967,7 @@ tag，因此 `MyStrategy-001` 與 `MyStrategy-002` 分別產生 tag `001` 與 `0
 下一個數字 tag，從 `000` 開始。
 
 由於 runtime 會從 strategy ID 最後一段連字號分隔的部分讀回 tag，`order_id_tag` 不能包含連字號。
-`StrategyConfig(order_id_tag="A-B")` 會拋出 `ValueError`；子類別透過 `__new__` 轉發該 tag 時亦然。
+`StrategyConfig(order_id_tag="A-B")` 會拋出 `ValueError`；子類別以該關鍵字建構時亦然。
 不繼承自 `StrategyConfig` 的配置 class 則會把 tag 帶到註冊階段，註冊時拋出 `RuntimeError`。
 
 trader ID 以相同方式攜帶 tag，其最後一段連字號分隔的部分會進入同樣的產生 ID。跨節點保持唯一的
@@ -854,6 +989,8 @@ Rust 將 `StrategyConfig` 視為不可變的建構輸入。runtime `StrategyId` 
 - 本頁 Python 範例皆為 `nautilus_trader.<module>` 頂層 import，無 `nautilus_trader.model.*`／`nautilus_trader.common.*` 形式的 v1 殘留。
 - 原文以斜體標示的委託（order）狀態形容詞（*closed*／*open*），譯文以「*關閉*（closed）／*未成交（fill）*（open）」呈現，與 B 詞「未成交（fill）委託（open order）」同族。
 - 「市場退出（market exit）」與「時間警示」為本頁首度出現的功能詞，前者建議列入 glossary（見翻譯報告）；`market_exit()` 家族方法名依機械規則保留原文。
+- 本版（對齊 `55c0e82053`）隨 EN 更新：`OrderBookDepth10` 型別更名為 `OrderBookDepth`；`StrategyConfig` 子類別改用「僅限關鍵字（keyword-only）引數＋`**_kwargs`＋不帶引數的 `super().__init__()`」新模式，舊版 `_CUSTOM_FIELDS` 元組／`__new__` pop 轉發模式已自原文移除；`ModifyOrder` 的路由行為亦改變——命令可送達對應的 `ExecutionAlgorithm`，由其拒絕仍在本地活躍（active local）的主委託（primary order）。
+- 原文 market exit 流程的第 4 步在來源中編號誤植為「1.」（markdown 渲染仍為 4），譯文沿用 4；「日曆計時器（calendar timer）」「span 字串（span string）」「管理式停止（managed stop）」為本版新術語，待 glossary 收錄；「認領」「物化（materialize）」等外部委託（external order）語境譯詞沿用 reconciliation.md 既有譯法。
 - Rust strategy 的完整撰寫流程（`nautilus_strategy!` 巨集（macro）等）見 [write_rust_strategy](../../../docs/how_to/write_rust_strategy.md)；本頁的 Rust 實作 admonition 僅摘要 `DataActorNative`／`StrategyNative` 的 native 存取差異。
 
 ## 相關指南
