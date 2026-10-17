@@ -4,7 +4,7 @@
 
 | 軌道 | 內容 | 狀態 |
 |---|---|---|
-| 1. docs-zh 翻譯 | `docs/concepts/` 全量 105 頁 + Rust authoring 五檔 + developer_guide 全量 18 檔 → 繁中 | ✅ **128/128 完成收案（2026-08-24；三機械 gate 硬化）**——rebase 後跑下方 drift 使用說明 |
+| 1. docs-zh 翻譯 | `docs/concepts/` 全量 105 頁 + Rust authoring 五檔 + developer_guide 全量 18 檔 → 繁中 | 🔶 **rc7 對帳中（2026-10-17 開弧；EP=`execution-plans/ep-docs-zh-reconciliation-rc7.md`）**——初譯 128/128 收案（2026-08-24）；merge 後 5 clean/120 drifted/3 manual，目標集合 130 頁（G0→Final 六波） |
 | 2. use-cases 導讀 | 量化公司日常 → call graph + class 清單 | ⬜ 未開工（下一波候選①） |
 | 3. rust-study 練習場 | `rust-study/` 獨立 workspace：indicator → strategy → catalog → adapter | ⬜ 未開工（下一波候選②） |
 | 4. crates 導覽 | `crates/<crate>/docs/` illustrate 式內部導覽 | ⬜ 未開工（下一波候選③） |
