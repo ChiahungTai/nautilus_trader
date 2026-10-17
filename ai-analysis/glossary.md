@@ -43,6 +43,7 @@
 | quote / trade | tick 資料族（`QuoteTick`/`TradeTick`） |
 | out-of-tree / in-tree | 樹外／樹內 adapter（保留英文；prose 首現括注一次，如「樹外（out-of-tree）adapter」） |
 | oracle / pool / profiler | conformance 節證據來源與 DeFi 訂閱語境（spec_data_testing／adapters.md 先例；oracle 不譯「預言機」） |
+| no-op | 空操作語境保留原文（rust.md 先例；message_bus 訂閱與 environment_setup 等多處沿用） |
 
 ## B. 中譯＋每次括注
 
@@ -335,6 +336,17 @@
 | percent-encode | 百分號編碼（percent-encode） |
 | dark book | 暗訂簿（dark book） |
 | preimage | 原像（preimage）（Polymarket hash 驗證語境） |
+| stream processor | 串流處理器（stream processor）——adapters.md「串流處理器（handler）」為 handler 語境同形 |
+| variable-depth snapshot | 可變深度快照（depth snapshot）——括注沿 depth snapshot 詞對（depth-10 之後繼詞） |
+| option-chain reference price | 選擇權鏈參考價格（option-chain reference price） |
+| spread combo | 價差組合（spread combo） |
+| pure function | 純函數（pure function） |
+| fast kernel | 快速核心（fast kernel） |
+| shared catalog | 共享工具目錄（shared catalog）——工程工具釘選語境（有別於 B 詞「資料目錄（data catalog）」） |
+| trader-scoped caching | 以 trader 為範圍的快取（trader-scoped caching） |
+| backdated | 回填日期（backdated） |
+| inconclusive | 結論不明（inconclusive）——spec 測試判讀語境 |
+| account-wide | 帳戶級（account-wide）——cancel_all 範圍語境；保證金彙總語境沿 accounting 成稿自然化「帳戶整體」（C 表既有） |
 
 
 ## C. 自然化中譯（不括注）
@@ -414,5 +426,13 @@
 | redirect | 重定向（HTTP 語境，不用「重新導向」；adapters／dst 先例自然化） |
 | timestamp scale / skew | 時間戳尺度／偏斜（兩 spec 頁「時間戳尺度」節家族；偏斜自然化、導讀以「」引用節名） |
 | nanosecond | 奈秒（全 corpus 自然化標準譯詞） |
+| calculated margin / reported margin | 計算保證金／回報保證金（accounting 成稿譯名；accounting.md 尚各有一處裸用——待補注後升 B） |
+| refinement seed | 精化種子（greeks.md 一處裸用——待補注後升 B；單詞「種子（seed）」已列自然化詞表） |
+| trusted base | 信任基底（cargo cooldown 語境；environment_setup.md 兩處裸用——待補注後升 B） |
+| spot commodity | 現貨商品（commodity.md 頁名慣例；未對帳頁 cfd／commodity／instruments index 裸用多處） |
+| bound method | 綁定方法（Python 語境；message_bus.md 一處裸用——待補注後升 B） |
+| one-shot | 一次性（spec_exec_testing 觸發語境逐次括注；與日常「一次性」one-time 同形，不入機械 gate） |
+| tenor | 期限（收益率曲線年化期限軸；與 timeout／deadline 語境的「期限」同形，且「生命週期限定」「編譯期限制」含子字串，不入機械 gate） |
+| instrument close | 金融商品（instrument）收盤（收盤自然化＋金融商品為 B 詞逐次括注——corpus 既有慣例，data/instrument_close.md） |
 
 **拼法註記**：原文 `in-flight`／`acknowledgement`（英式）與本表 `inflight`／`acknowledgment` 為同一詞，譯文括注跟隨原文拼法。
