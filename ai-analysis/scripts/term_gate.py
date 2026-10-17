@@ -2,7 +2,7 @@
 """docs-zh B 類譯名機械 gate（longest-match-first）。
 
 從 glossary B 表解析（中文, EN）詞對；對 docs-zh 全譯文：
-1. 剝除程式碼塊/行內 code/blockquote 原文區
+1. 剝除程式碼塊/行內 code/blockquote/HTML 註釋等非正文區
 2. 依中文長度遞減，先移除「中文（…）」已括注形式（容許括注前空白）
 3. 剩餘裸中譯 = finding（B 類每次出現皆須括注）
 
@@ -67,6 +67,7 @@ def parse_b_pairs() -> list[tuple[str, str]]:
 def strip_non_prose(text: str) -> str:
     text = re.sub(r"```.*?```", "", text, flags=re.DOTALL)
     text = re.sub(r"`[^`\n]*`", "", text)
+    text = re.sub(r"<!--.*?-->", "", text, flags=re.DOTALL)  # HTML 註釋非讀者可見正文（含跨行），豁免
     text = re.sub(r"^> .*$", "", text, flags=re.MULTILINE)
     text = re.sub(r"^#.*$", "", text, flags=re.MULTILINE)  # 標題行用複合形式（如「委託成交事件」），豁免
     return text

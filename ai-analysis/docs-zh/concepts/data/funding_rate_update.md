@@ -1,6 +1,7 @@
 # FundingRateUpdate（資金費率更新）
 
-> 原文：[docs/concepts/data/funding_rate_update.md](../../../../docs/concepts/data/funding_rate_update.md) · 最後對齊 `2b5a5534e4`
+> 原文：[docs/concepts/data/funding_rate_update.md](../../../../docs/concepts/data/funding_rate_update.md) · 最後對齊 `55c0e82053`
+> EN blob: `80bd363b64bf1677f9939f321e00b42c34338153`
 > 譯名依據：[glossary](../../../glossary.md) · [目錄](../../../README.md)
 
 ## 導讀
@@ -26,6 +27,7 @@ data/ 群的衍生性商品資料（derivatives data）頁之一——`FundingRa
 
 ## 行為
 
+- 資金費率（funding rate）收到時會按金融商品（instrument）快取。
 - 相等與雜湊使用金融商品（instrument）ID、費率、間隔與下一次資金費用（funding）時間。
 - 資金費率（funding rate）是參考資料，不代表一筆支付已被套用。
 - 只有在 venue 有發布時才使用 `interval` 與 `next_funding_ns`。

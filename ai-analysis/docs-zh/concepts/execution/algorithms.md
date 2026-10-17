@@ -6,7 +6,7 @@
 
 ## 導讀
 
-execution 家族的演算法頁——`ExecutionAlgorithm` 接收由 `exec_algorithm_id` 選定的主委託（primary order），可將其拆分為較小的衍生委託（spawned order）：內建原生 Rust 的 TWAP 實作（固定間隔切片）、自訂 Python 演算法的撰寫（`on_order(...)`／`deny_order(...)` 原因碼）、衍生委託的 ID 模式與數量扣回規則，以及 `Cache` 的演算法委託查詢。互補頁：[執行（Execution）](../../../../docs/concepts/execution/index.md)（元件路由與命令結果）、[執行對帳（reconciliation）](../../../../docs/concepts/execution/reconciliation.md)（live 狀態恢復）。
+execution 家族的演算法頁——`ExecutionAlgorithm` 接收由 `exec_algorithm_id` 選定的主委託（primary order），可將其拆分為較小的衍生委託（spawned order）：內建原生 Rust 的 TWAP 實作（固定間隔切片）、自訂 Python 演算法的撰寫（`on_order(...)`／`deny_order(...)` 原因碼）、衍生委託（spawned order）的 ID 模式與數量扣回規則，以及 `Cache` 的演算法委託（order）查詢。互補頁：[執行（Execution）](../../../../docs/concepts/execution/index.md)（元件路由與命令結果）、[執行對帳（reconciliation）](../../../../docs/concepts/execution/reconciliation.md)（live 狀態恢復）。
 
 ## 正文
 

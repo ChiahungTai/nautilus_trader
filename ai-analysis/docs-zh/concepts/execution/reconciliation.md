@@ -409,4 +409,4 @@ flowchart TD
 - 新詞處理（皆未動 glossary，建議見翻譯報告）：zero-crossing 譯「零軸穿越（zero-crossing）」、tolerance 譯「容差（tolerance）」、synthetic fill 譯「合成成交（fill）」、lifecycle 譯「生命週期」（corpus 既有 39 檔高頻自然化用法）。
 - 所有權（ownership）在 glossary 登錄為 Rust 語境；本頁用於 NETTING 委託（order）／部位（position）歸屬語境，仍每次括注以通過機械 gate。
 - 本頁無 Python import 語境，無 v1 `nautilus_trader.(model|common).` 深 import 殘留。
-- 本頁由 W0 結構遷移自查 concepts/reconciliation.md 遷入，並併入原 concepts/execution.md 的「對帳（reconciliation）回報」節族（回報變體表／各變體使用時機／僅委託成交投影／外部委託建立——兩頁無同一概念的重複整節，併入為唯一份）；節序已按 rc7 新骨架重排（runtime 檢查升為 H2、情境四表歸入常見情境），逐節內容對齊屬 W2a。
+- 本頁由 W0 結構遷移自查 concepts/reconciliation.md 遷入，並併入原 concepts/execution.md 的「對帳（reconciliation）回報」節族（回報變體表／各變體使用時機／僅委託（order）成交（fill）投影／外部委託（external order）建立——兩頁無同一概念的重複整節，併入為唯一份）；節序已按 rc7 新骨架重排（runtime 檢查升為 H2、情境四表歸入常見情境），逐節內容對齊屬 W2a。
