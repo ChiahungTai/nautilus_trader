@@ -2,7 +2,7 @@
 
 > **ep_type**: implementation（docs mode 主體＋一支 stdlib-only 工具腳本強化）
 >
-> **狀態：🚧 進行中（2026-10-17 開弧）**——G0 進行中；波次順序＝G0→W0→Pilot→W2a→W1+W2b→Final
+> **狀態：🚧 進行中**——✅ G0 完成（`6803934d5b`，2026-10-17：硬 gate 上線，真 repo baseline＝`exit 1: 120 drifted / 3 manual / 12 missing / 3 orphan` @ `55c0e82053`）；**下一波＝W0 結構遷移**（新 session 入口：讀本 EP「波次」表 W0 行＋「已決策勿重辯」1/2，跑 `link_check.py --drift --en-ref 55c0e82053` 對時現況）
 
 baseline: `831bb9f8ba`（2026-10-17，rc7 升級波收尾 HEAD）
 EN source pin: `55c0e82053`（upstream/master v2.0.0rc7 tip；fork 對 docs/ 的本地變更僅 AGENTS.md/CLAUDE.md，內容頁零差——已核對 `git diff 55c0e82053..HEAD -- docs`）
