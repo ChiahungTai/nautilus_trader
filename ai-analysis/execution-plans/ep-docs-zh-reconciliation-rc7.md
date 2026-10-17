@@ -35,7 +35,7 @@ rc7 merge（`ca61072532`）後 docs-zh 語料 drift 盤點：5 clean / 120 drift
 | **Pilot** 驗收校準 | 1 輕度頁＋1 高風險頁＋1 搬移頁，驗證 A/B/C 分類、coverage receipt 模板、獨立 reviewer 抽查流程 | 工單模板可重複；故意漏節/壞錨點能被 gate 抓到（負向演練） |
 | **W2a** 高風險優先 | execution/{reconciliation,policies,algorithms,index}＋其餘 >150 行頁；每批 3-5 頁 | 每頁 coverage receipt＋獨立語義審核；檔頭 hash 最後寫入 |
 | **W1+W2b** 滾動補齊 | 輕/中風險 8-10 頁批次，與 W2a 平行（每檔單 writer）；W0 後重算分組 | 每批機械 gate＋README 更新＋receipt |
-| **Final** 全集閉合 | 全 corpus 雙向計數、全域 term/link/anchor、target-ref drift、跨頁術語/不變量抽查 | `0 drift / 0 manual / 0 missing / 0 orphan`（137 頁基準變動須附原因） |
+| **Final** 全集閉合 | 全 corpus 雙向計數、全域 term/link/anchor、target-ref drift、跨頁術語/不變量抽查 | `0 drift / 0 manual / 0 missing / 0 orphan`（137 頁基準變動須附原因）；全 137 頁 consistency 報告齊（gate 第 7 項逐頁累積） |
 
 ## 紅燈（任一存在只能報「結構已移轉/翻譯仍待校」，禁報 aligned）
 
@@ -45,7 +45,7 @@ rc7 merge（`ca61072532`）後 docs-zh 語料 drift 盤點：5 clean / 120 drift
 - **R4** source pin 指 upstream 但工作內容實為不同 blob
 - **R5** 高風險執行/對帳語義節無獨立對照
 
-## 每頁 gate（沿用六項，第 3/4 項升級為 G0 硬化版）
+## 每頁 gate（沿用六項＋第七項，第 3/4 項升級為 G0 硬化版）
 
 1. 全節翻譯（對照原文無略節；`:::` directive 完整）——以 coverage receipt 證明
 2. 譯註涵蓋 v1 殘留
@@ -53,11 +53,12 @@ rc7 merge（`ca61072532`）後 docs-zh 語料 drift 盤點：5 clean / 120 drift
 4. link_check（含 G0 硬化面：drift exit code、blob hash、集合對帳）
 5. README 表更新
 6. commit（`git add ai-analysis/`，僅指名檔）
+7. **consistency 單檔檢查**（user 2026-10-17 指定）：對該頁跑 `/consistency <zh 頁路徑>`——六維（自洽／矛盾／順序／自包含／精準度／S-N）whole-document 檢查，🔴/🟡 findings 修完才過；報告節錄進該波 receipt。W0 結構遷移頁同理（重組後全文自洽是遷移品質的一部分）
 
 ## AC
 
 - [ ] G0：負向測例（漏節、壞 blob hash、未提交來源變動）皆被非零退出攔下；正向 137 頁集合對帳輸出
 - [ ] W0：3 筆遷移＋節 mapping 表落地；舊路徑殘留 rg 0 命中；新頁 pending
-- [ ] Pilot：3 頁完成＋模板定稿＋負向演練紀錄
+- [ ] Pilot：3 頁完成＋模板定稿（含 consistency 步驟）＋負向演練紀錄
 - [ ] W2a/W1/W2b：137 頁全部 coverage receipt 齊；execution family 4 頁有獨立 reviewer 簽核
 - [ ] Final：`0 drift / 0 manual / 0 missing / 0 orphan` @ `55c0e82053`；跨頁術語抽查 10 頁
