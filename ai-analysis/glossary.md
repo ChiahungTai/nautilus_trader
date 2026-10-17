@@ -188,7 +188,7 @@
 | trailing-stop-market / trailing-stop-limit order | 追蹤停損市價委託（trailing-stop-market order）／追蹤停損限價委託（trailing-stop-limit order） |
 | parent / child / sibling / linked order | 父委託（parent order）／子委託（child order）／兄弟委託（sibling order）／連結委託（linked order） |
 | entry / exit order | 進場委託（entry order）／出場委託（exit order）（bracket 語境） |
-| release | 釋出（release）（emulation 釋出語境；資源釋放為「釋放」） |
+| release | 釋出（release）（emulation 釋出與 execution algorithm 數量釋出語境；資源釋放為「釋放」） |
 | trailing offset | 追蹤偏移（trailing offset） |
 | activation price | 啟動價格（activation price）——不用「激活」 |
 | basis point | 基點（basis point） |
@@ -298,6 +298,16 @@
 | availability edge | 可用性邊（availability edge） |
 | loopback | 回送（loopback） |
 | burst | 叢發（burst） |
+| inventory | 庫存（inventory）——accounting 與 reconciliation 語境（放空檢查的資產可用性把關） |
+| contingent exit | 連動出場委託（contingent exit）（accounting 語境） |
+| detached snapshot | 分離快照（detached snapshot）（accounting 語境；portfolio 層級） |
+| refused | 拒送（refused）——execution algorithm 提交前拒收；reconciliation「refused fill」同源 |
+| late fill | 遲到的成交（fill）——execution algorithm 語境；與「遲到的確認（acknowledgement）」同構 |
+| companion trades | 伴隨交易（companion trades）（reconciliation 快照新鮮度語境） |
+| bundled fills | 綁送成交（fill）——reconciliation 重放缺口語境 |
+| hosted runs | 託管執行（hosted runs）（提交恢復語境） |
+| flat | 空倉（flat）——對帳與執行域；code 識別字 FLAT 依機械規則保留原文形態不入表 |
+| execution-client origin | 執行客戶端來源（execution-client origin）（reconciliation write-once 繫結語境） |
 
 
 ## C. 自然化中譯（不括注）
@@ -343,5 +353,8 @@
 | 威脅模型 / 態勢（posture） / 可攜性 / 機密 / 破壞性變更 / 棄用 / Docker 映像檔 / 供應鏈 | threat model／posture／portability／secret／breaking change／deprecation／Docker image／supply chain |
 | 退避 / 指數退避 / 心跳 / 重連 / 認證 / 配額 / 幀 / 定界 / 快照 / 整併 / 停牌 / 檔位 / 標的價格 / 資訊驅動 bar | snapshot／consolidate／halt／book level／underlying price／information-driven bars | backoff／heartbeat／reconnect／authentication／quota／frame／framing（幀＝protocol frame、定界＝訊息邊界——譯註中區分，正文自然化） |
 | 衍生性商品 / 永續合約 / 選擇權鏈 / 選擇權 | derivative／perpetual／option chain／options |
+| base asset | 基準資產（accounting 與執行語境，與 quote asset 對舉；instruments 與 portfolio 未對帳頁已自然化多處使用） |
+| short-selling | 放空（accounting 模擬放空檢查語境；instrument_status「放空限制」等自然化複合已通行） |
+| allowance | 寬限（進場均價精度語境；與既有自然化「寬限期（grace period）」同形） |
 
 **拼法註記**：原文 `in-flight`／`acknowledgement`（英式）與本表 `inflight`／`acknowledgment` 為同一詞，譯文括注跟隨原文拼法。

@@ -131,7 +131,7 @@
 | index | [docs](../docs/concepts/execution/index.md) | [譯文](docs-zh/concepts/execution/index.md) | ✅ |
 | reconciliation | [docs](../docs/concepts/execution/reconciliation.md) | [譯文](docs-zh/concepts/execution/reconciliation.md) | ✅ |
 | algorithms | [docs](../docs/concepts/execution/algorithms.md) | [譯文](docs-zh/concepts/execution/algorithms.md) | ✅ |
-| policies | [docs](../docs/concepts/execution/policies.md) | — | ⬜ |
+| policies | [docs](../docs/concepts/execution/policies.md) | [譯文](docs-zh/concepts/execution/policies.md) | ✅ |
 
 ### concepts/instruments（20）
 

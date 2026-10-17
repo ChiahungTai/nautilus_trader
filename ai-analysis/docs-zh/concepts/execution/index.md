@@ -1,7 +1,7 @@
 # 執行（Execution）
 
 > 原文：[docs/concepts/execution/index.md](../../../../docs/concepts/execution/index.md) · 最後對齊 `55c0e82053` · EN blob: `d67d969fe7a7df53e993bdf695c0393dac832347`
-> W0 結構遷移＋Pilot 對齊（2026-10-17）：已對齊 55c0e82053；待分流段見頁尾
+> W0 結構遷移＋Pilot 對齊（2026-10-17）：已對齊 55c0e82053；rc7 前命令結果譯文已併入 policies 譯文頁
 > 譯名依據：[glossary](../../../glossary.md) · [目錄](../../../README.md)
 
 ## 導讀
@@ -326,7 +326,7 @@ flowchart LR
 
 證據分類、遞送與重試限制、持久化邊界與終態對帳（reconciliation）來源，見[執行政策（execution policy）](../../../../docs/concepts/execution/policies.md#command-outcomes)；持續對帳（reconciliation）程序見[runtime 檢查](../../../../docs/concepts/execution/reconciliation.md#runtime-checks)。
 
-> 譯註：本節在 rc7 前的詳細版（證據分類表、失敗事件表與在途狀態說明）移至頁尾「待分流」小節——上游已將該內容擴充移往 policies 頁。
+> 譯註：本節在 rc7 前的詳細版（證據分類表、失敗事件表與在途狀態說明）已併入[執行政策（execution policy）](../../../../docs/concepts/execution/policies.md#command-outcomes)譯文頁。
 
 ## 委託（order）拒絕（denied）原因
 
@@ -543,7 +543,7 @@ Nautilus adapter 在 venue 於 adapter 消費的串流上發布作廢（void）�
 - 本頁 Python 範例皆為 `nautilus_trader.<module>` 頂層 import，無 `nautilus_trader.model.*`／`nautilus_trader.common.*` 形式的 v1 殘留。
 - denied 與 rejected 是兩個不同事件族：`OrderDenied` 是本地（引擎／演算法／客戶端）拒絕，`OrderRejected` 是 venue 端駁回；譯文以「拒絕（denied）」與「駁回（rejected）」區分，避免讀者混淆。
 - 本頁由 W0 結構遷移自查 concepts/execution.md 拆分，並於 Pilot 波次（2026-10-17）逐節對齊 `55c0e82053`；A/B/C 分類與處置紀錄見 `ai-analysis/reports/docs-zh-reconciliation/receipts/execution-index.md`。
-- 頁尾「待分流」小節收錄 rc7 前版本「命令結果」的完整譯文：上游已將該內容擴充移往 `docs/concepts/execution/policies.md`（#command-outcomes），policies 譯文完成後該段搬移併入該頁，屆時刪除該小節。
+- rc7 前版本「命令結果」的完整譯文已併入[執行政策（execution policy）](../../../../docs/concepts/execution/policies.md)譯文頁（原頁尾「待分流」小節已刪除）。
 - 本頁對 concepts 原文頁的內部連結，依 corpus 慣例一律連 EN 原文。
 
 ## 相關指南
@@ -556,49 +556,3 @@ Nautilus adapter 在 venue 於 adapter 消費的串流上發布作廢（void）�
 - [Orders](../../../../docs/concepts/orders/)：委託（order）型別與管理。
 - [Positions](../../../../docs/concepts/positions.md)：從執行追蹤部位（position）。
 - [Strategies](../../../../docs/concepts/strategies.md)：從 strategy 提交委託（order）。
-
-## 待分流（policies/reconciliation 譯文完成後搬移）
-
-> 譯註：以下為本頁 rc7 前版本「命令結果」節的完整譯文，內容原樣保留。上游 `55c0e82053` 已將該節濃縮為指向 policies 的 stub，詳細版（證據分類、失敗事件、未知結果與在途狀態）擴充移往 `docs/concepts/execution/policies.md` #command-outcomes；policies 譯文完成後，本段搬移併入該頁，屆時刪除本小節。
-
-#### 命令結果（rc7 前版本）
-
-執行命令依可取得的證據決定結果：
-
-| 證據             | 含義                                         | 結果                                                                 |
-| ---------------- | -------------------------------------------- | -------------------------------------------------------------------- |
-| 確定的本地失敗   | 驗證證明命令未被送出。                       | 當失敗可歸因於該命令時，對提交予以拒絕（deny），或對修改／取消予以駁回（reject）。 |
-| 確定的結果       | 撮合引擎（matching engine）或 venue 明確確認結果。 | 套用對應的 accepted、updated、canceled 或 rejected 事件。             |
-| 未知的 live 結果 | 命令可能已送達 venue，但結果未知。           | 讓命令保持在途（inflight），不虛構駁回（rejection）。                |
-
-失敗事件取決於命令種類與失敗何時成為確定：
-
-| 命令                            | 事件                  | 含義                                                     |
-| ------------------------------- | --------------------- | -------------------------------------------------------- |
-| 提交或提交委託（order）清單（order list） | `OrderDenied`         | 本地檢查阻止提交；不發出 `OrderSubmitted` 事件。          |
-| 提交或提交委託（order）清單（order list） | `OrderRejected`       | 提交已進入執行，其後被證明失敗。                         |
-| 修改                            | `OrderModifyRejected` | 請求的修改被證明失敗。                                   |
-| 取消、全數取消或批次取消        | `OrderCancelRejected` | 請求的取消被證明失敗。                                   |
-
-> Nautilus emits the matching rejection only when the failure is attributable to that command and
-> proves it was not sent. Otherwise, it logs the failure without inventing an outcome.
-
-對修改或取消的準備，Nautilus 只在失敗可歸因於該命令且證明其未被送出時，才發出對應的駁回（rejection）；否則只記錄失敗，不虛構結果。
-
-> A whole-request failure without per-order evidence does not prove that every child command failed.
-
-成功的批次回應仍可能包含個別委託（order）的確定失敗。缺乏逐筆委託（order）證據的整體請求失敗，並不能證明每個子命令都失敗了。
-
-:::note[未知的 live 結果]
-傳輸錯誤、逾時、斷線、task 取消、adapter 請求重試耗盡、缺少確認（acknowledgment）與傳輸後的解析失敗，通常會讓 venue 結果保持未知。HTTP 狀態碼與速率限制，只有在 venue 專屬語義證明命令未被接受時才具確定性。
-
-live 引擎起初讓未知結果保持在途（inflight），同時以串流更新、輪詢、查詢或對帳（reconciliation）判定 venue 狀態。之後的在途（inflight）檢查可在配置的重試上限之後，套用終態的對帳（reconciliation）事件。
-:::
-
-**在途（inflight）委託（in-flight order）**正在等待結果判定：
-
-- `SUBMITTED`：初始提交等待接受或駁回（rejected）。
-- `PENDING_UPDATE`：修改等待確認。
-- `PENDING_CANCEL`：取消等待確認。
-
-live 對帳（reconciliation）如何監控並解決這些狀態，見[runtime 檢查](../../../../docs/concepts/execution/reconciliation.md#runtime-checks)。
