@@ -1,12 +1,12 @@
 {
- "title": "01 - 場景 1：kernel 建構 clock（誰建 TestClock／LiveClock）",
+ "title": "01 - 場景 1：kernel 建構 clock（誰建 VirtualClock／LiveClock）",
  "description": "4 幀 → 4 步；0 幀跳過（無——例：無）。\ngraph 重錨分佈：same:4",
  "steps": [
   {
    "file": "crates/system/src/kernel.rs",
    "line": 360,
    "title": "new_with_dependencies()",
-   "description": "graph ✓ 行號一致\n文檔錨 crates/system/src/kernel.rs:239\n註：kernel 建構主入口（config.environment() 決定 clock 來源）",
+   "description": "graph ✓ 行號一致\n文檔錨 crates/system/src/kernel.rs:360\n註：kernel 建構主入口（config.environment() 決定 clock 來源）",
    "pattern": "^[ \\t]*pub\\ fn\\ new_with_dependencies<T:\\ NautilusKernelConfig\\ \\+\\ 'static>\\([ \\t]*$",
    "x-codeReality": {
     "symbol": "rust-analyzer cargo nautilus-system 0.66.0 kernel/impl#[NautilusKernel]new_with_dependencies()."
@@ -16,7 +16,7 @@
    "file": "crates/system/src/clock_factory.rs",
    "line": 60,
    "title": "└── ClockFactory::for_environment()",
-   "description": "graph ✓ 行號一致\n文檔錨 crates/system/src/clock_factory.rs:60\n註：Backtest→TestClock；Live／Sandbox→LiveClock",
+   "description": "graph ✓ 行號一致\n文檔錨 crates/system/src/clock_factory.rs:60\n註：Backtest→VirtualClock；Live／Sandbox→LiveClock",
    "pattern": "^[ \\t]*pub\\ fn\\ for_environment\\(environment:\\ Environment\\)\\ \\->\\ Self\\ \\{[ \\t]*$",
    "x-codeReality": {
     "symbol": "rust-analyzer cargo nautilus-system 0.66.0 clock_factory/impl#[ClockFactory]for_environment()."

@@ -1,12 +1,12 @@
 {
  "title": "05 - 場景 5：run 模式停止路徑（訊號→grace→finalize）",
- "description": "9 幀 → 9 步；0 幀跳過（無——例：無）。\ngraph 重錨分佈：moved:4 same:5",
+ "description": "9 幀 → 9 步；0 幀跳過（無——例：無）。\ngraph 重錨分佈：moved:5 not-in-graph:4",
  "steps": [
   {
    "file": "crates/live/src/node/mod.rs",
    "line": 2504,
    "title": "initiate_shutdown",
-   "description": "graph ✓ 行號一致\n文檔錨 crates/live/src/node/mod.rs:2188\n註：三觸發收斂點（SIGINT/SIGTERM/handle.stop）：stop→grace deadline→ShuttingDown",
+   "description": "graph +316 → :2504\n文檔錨 crates/live/src/node/mod.rs:2188\n註：三觸發收斂點（SIGINT/SIGTERM/handle.stop）：stop→grace deadline→ShuttingDown",
    "pattern": "^[ \\t]*fn\\ initiate_shutdown\\(\\&mut\\ self\\)\\ \\{[ \\t]*$",
    "x-codeReality": {
     "symbol": "rust-analyzer cargo nautilus-live 0.66.0 node/impl#[LiveNode]initiate_shutdown()."
@@ -14,16 +14,16 @@
   },
   {
    "file": "crates/system/src/kernel.rs",
-   "line": 84,
+   "line": 797,
    "title": "├── NautilusKernel::stop_trader",
-   "description": "graph -713 → :84\n文檔錨 crates/system/src/kernel.rs:797\n註：trader.stop()——策略停止觸發撤單等殘留事件",
-   "pattern": "^[ \\t]*pub\\ struct\\ NautilusKernel\\ \\{[ \\t]*$"
+   "description": "graph 未索引；substring 判定 drift-far\n文檔錨 crates/system/src/kernel.rs:797\n註：trader.stop()——策略停止觸發撤單等殘留事件",
+   "pattern": "^[ \\t]*log::info!\\(\"Started\"\\);[ \\t]*$"
   },
   {
    "file": "crates/live/src/node/mod.rs",
    "line": 2518,
    "title": "├── finalize_stop",
-   "description": "graph ✓ 行號一致\n文檔錨 crates/live/src/node/mod.rs:2201\n註：收尾主體；三段錯誤「彙總不短路」最後一次 bail",
+   "description": "graph +317 → :2518\n文檔錨 crates/live/src/node/mod.rs:2201\n註：收尾主體；三段錯誤「彙總不短路」最後一次 bail",
    "pattern": "^[ \\t]*async\\ fn\\ finalize_stop\\(\\&mut\\ self\\)\\ \\->\\ anyhow::Result<\\(\\)>\\ \\{[ \\t]*$",
    "x-codeReality": {
     "symbol": "rust-analyzer cargo nautilus-live 0.66.0 node/impl#[LiveNode]finalize_stop()."
@@ -33,7 +33,7 @@
    "file": "crates/system/src/kernel.rs",
    "line": 1211,
    "title": "│   ├── NautilusKernel::disconnect_clients",
-   "description": "graph ✓ 行號一致\n文檔錨 crates/system/src/kernel.rs:1024\n註：data/exec 兩引擎 futures::join 斷線",
+   "description": "graph +187 → :1211\n文檔錨 crates/system/src/kernel.rs:1024\n註：data/exec 兩引擎 futures::join 斷線",
    "pattern": "^[ \\t]*pub\\ async\\ fn\\ disconnect_clients\\(\\&mut\\ self\\)\\ \\->\\ anyhow::Result<\\(\\)>\\ \\{[ \\t]*$",
    "x-codeReality": {
     "symbol": "rust-analyzer cargo nautilus-system 0.66.0 kernel/impl#[NautilusKernel]disconnect_clients()."
@@ -43,7 +43,7 @@
    "file": "crates/live/src/node/mod.rs",
    "line": 832,
    "title": "│   ├── await_engines_disconnected",
-   "description": "graph ✓ 行號一致\n文檔錨 crates/live/src/node/mod.rs:687\n註：100ms 輪詢全斷線（逾時僅記錄不中斷後續）",
+   "description": "graph +145 → :832\n文檔錨 crates/live/src/node/mod.rs:687\n註：100ms 輪詢全斷線（逾時僅記錄不中斷後續）",
    "pattern": "^[ \\t]*async\\ fn\\ await_engines_disconnected\\(\\&self,\\ deadline:\\ dst::time::Instant\\)\\ \\->\\ anyhow::Result<\\(\\)>\\ \\{[ \\t]*$",
    "x-codeReality": {
     "symbol": "rust-analyzer cargo nautilus-live 0.66.0 node/impl#[LiveNode]await_engines_disconnected()."
@@ -51,16 +51,16 @@
   },
   {
    "file": "crates/system/src/kernel.rs",
-   "line": 84,
+   "line": 844,
    "title": "│   └── NautilusKernel::finalize_stop",
-   "description": "graph -760 → :84\n文檔錨 crates/system/src/kernel.rs:844\n註：save state→stop engines→cancel timers→seal event store",
-   "pattern": "^[ \\t]*pub\\ struct\\ NautilusKernel\\ \\{[ \\t]*$"
+   "description": "graph 未索引；substring 判定 drift-far\n文檔錨 crates/system/src/kernel.rs:844\n註：save state→stop engines→cancel timers→seal event store",
+   "pattern": "^[ \\t]*\\#\\[expect\\([ \\t]*$"
   },
   {
    "file": "crates/live/src/node/mod.rs",
    "line": 2581,
    "title": "├── drain_channels",
-   "description": "graph ✓ 行號一致\n文檔錨 crates/live/src/node/mod.rs:2243\n註：七通道 try_recv 清空（finalize 期間新到的事件）",
+   "description": "graph +338 → :2581\n文檔錨 crates/live/src/node/mod.rs:2243\n註：七通道 try_recv 清空（finalize 期間新到的事件）",
    "pattern": "^[ \\t]*fn\\ drain_channels\\([ \\t]*$",
    "x-codeReality": {
     "symbol": "rust-analyzer cargo nautilus-live 0.66.0 node/impl#[LiveNode]drain_channels()."
@@ -68,17 +68,17 @@
   },
   {
    "file": "crates/live/src/node/mod.rs",
-   "line": 167,
+   "line": 536,
    "title": "└── LiveNode::dispose",
-   "description": "graph -369 → :167\n文檔錨 crates/live/src/node/mod.rs:536\n註：使用者後續明確呼叫（非 run 內部）：close ingress→kernel.dispose→Stopped",
-   "pattern": "^[ \\t]*pub\\ struct\\ LiveNode\\ \\{[ \\t]*$"
+   "description": "graph 未索引；substring 判定 drift-far\n文檔錨 crates/live/src/node/mod.rs:536\n註：使用者後續明確呼叫（非 run 內部）：close ingress→kernel.dispose→Stopped",
+   "pattern": "^[ \\t]*\\}[ \\t]*$"
   },
   {
    "file": "crates/system/src/kernel.rs",
-   "line": 84,
+   "line": 925,
    "title": "    └── NautilusKernel::dispose",
-   "description": "graph -841 → :84\n文檔錨 crates/system/src/kernel.rs:925\n註：殘留 trader 停止→save→trader.dispose→stop engines",
-   "pattern": "^[ \\t]*pub\\ struct\\ NautilusKernel\\ \\{[ \\t]*$"
+   "description": "graph 未索引；substring 判定 drift-far\n文檔錨 crates/system/src/kernel.rs:925\n註：殘留 trader 停止→save→trader.dispose→stop engines",
+   "pattern": "^[ \\t]*disarm_shutdown_on_error\\(\\);[ \\t]*$"
   }
  ]
 }

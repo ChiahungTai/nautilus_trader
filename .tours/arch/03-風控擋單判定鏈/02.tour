@@ -1,12 +1,12 @@
 {
- "title": "02 - 場景 2：modify 節流（滑動視窗 drop→拒絕）",
- "description": "13 幀 → 13 步；0 幀跳過（無——例：無）。\ngraph 重錨分佈：same:13",
+ "title": "03 - 風控擋單判定鏈｜場景 2：modify 節流（滑動視窗 drop→拒絕）",
+ "description": "13 幀 → 13 步；0 幀跳過（無——例：無）。\ngraph 重錨分佈：moved:13",
  "steps": [
   {
    "file": "crates/trading/src/strategy/mod.rs",
    "line": 339,
    "title": "modify_order",
-   "description": "graph ✓ 行號一致\n文檔錨 crates/trading/src/strategy/mod.rs:373\n註：strategy 改單入口（ModifyOrder 命令建構→risk :469）",
+   "description": "graph -34 → :339\n文檔錨 crates/trading/src/strategy/mod.rs:373\n註：strategy 改單入口（ModifyOrder 命令建構→risk :469）",
    "pattern": "^[ \\t]*fn\\ modify_order\\([ \\t]*$",
    "x-codeReality": {
     "symbol": "rust-analyzer cargo nautilus-trading 0.66.0 strategy/Strategy#modify_order()."
@@ -16,7 +16,7 @@
    "file": "crates/trading/src/strategy/mod.rs",
    "line": 2455,
    "title": "└── send_risk_command",
-   "description": "graph ✓ 行號一致\n文檔錨 crates/trading/src/strategy/mod.rs:2233\n註：→ RiskEngine.queue_execute",
+   "description": "graph +222 → :2455\n文檔錨 crates/trading/src/strategy/mod.rs:2233\n註：→ RiskEngine.queue_execute",
    "pattern": "^[ \\t]*fn\\ send_risk_command\\(command:\\ TradingCommand\\)\\ \\{[ \\t]*$",
    "x-codeReality": {
     "symbol": "rust-analyzer cargo nautilus-trading 0.66.0 strategy/send_risk_command()."
@@ -26,7 +26,7 @@
    "file": "crates/risk/src/engine/mod.rs",
    "line": 393,
    "title": "    └── execute",
-   "description": "graph ✓ 行號一致\n文檔錨 crates/risk/src/engine/mod.rs:406\n註：命令入口",
+   "description": "graph -13 → :393\n文檔錨 crates/risk/src/engine/mod.rs:406\n註：命令入口",
    "pattern": "^[ \\t]*pub\\ fn\\ execute\\(\\&mut\\ self,\\ command:\\ TradingCommand\\)\\ \\{[ \\t]*$",
    "x-codeReality": {
     "symbol": "rust-analyzer cargo nautilus-risk 0.66.0 engine/impl#[RiskEngine]execute()."
@@ -36,7 +36,7 @@
    "file": "crates/risk/src/engine/mod.rs",
    "line": 870,
    "title": "        └── handle_modify_order",
-   "description": "graph ✓ 行號一致\n文檔錨 crates/risk/src/engine/mod.rs:741\n註：bypass 早退 :742；先驗證後節流",
+   "description": "graph +129 → :870\n文檔錨 crates/risk/src/engine/mod.rs:741\n註：bypass 早退 :742；先驗證後節流",
    "pattern": "^[ \\t]*fn\\ handle_modify_order\\(\\&mut\\ self,\\ command:\\ ModifyOrder\\)\\ \\{[ \\t]*$",
    "x-codeReality": {
     "symbol": "rust-analyzer cargo nautilus-risk 0.66.0 engine/impl#[RiskEngine]handle_modify_order()."
@@ -46,7 +46,7 @@
    "file": "crates/risk/src/engine/mod.rs",
    "line": 981,
    "title": "            ├── validate_modify_order",
-   "description": "graph ✓ 行號一致\n文檔錨 crates/risk/src/engine/mod.rs:830\n註：存在 :836／closed :844／PendingCancel :853／TradingState :904",
+   "description": "graph +151 → :981\n文檔錨 crates/risk/src/engine/mod.rs:830\n註：存在 :836／closed :844／PendingCancel :853／TradingState :904",
    "pattern": "^[ \\t]*fn\\ validate_modify_order\\(\\&self,\\ command:\\ \\&ModifyOrder\\)\\ \\->\\ bool\\ \\{[ \\t]*$",
    "x-codeReality": {
     "symbol": "rust-analyzer cargo nautilus-risk 0.66.0 engine/impl#[RiskEngine]validate_modify_order()."
@@ -56,7 +56,7 @@
    "file": "crates/risk/src/engine/mod.rs",
    "line": 1725,
    "title": "            │   ├── check_price",
-   "description": "graph ✓ 行號一致\n文檔錨 crates/risk/src/engine/mod.rs:1973\n註：與 submit 共用同一檢查",
+   "description": "graph -248 → :1725\n文檔錨 crates/risk/src/engine/mod.rs:1973\n註：與 submit 共用同一檢查",
    "pattern": "^[ \\t]*fn\\ check_price\\([ \\t]*$",
    "x-codeReality": {
     "symbol": "rust-analyzer cargo nautilus-risk 0.66.0 engine/impl#[RiskEngine]check_price()."
@@ -66,7 +66,7 @@
    "file": "crates/risk/src/engine/mod.rs",
    "line": 1751,
    "title": "            │   ├── check_quantity",
-   "description": "graph ✓ 行號一致\n文檔錨 crates/risk/src/engine/mod.rs:1999",
+   "description": "graph -248 → :1751\n文檔錨 crates/risk/src/engine/mod.rs:1999",
    "pattern": "^[ \\t]*fn\\ check_quantity\\([ \\t]*$",
    "x-codeReality": {
     "symbol": "rust-analyzer cargo nautilus-risk 0.66.0 engine/impl#[RiskEngine]check_quantity()."
@@ -76,7 +76,7 @@
    "file": "crates/risk/src/engine/mod.rs",
    "line": 1872,
    "title": "            │   └── reject_modify_order",
-   "description": "graph ✓ 行號一致\n文檔錨 crates/risk/src/engine/mod.rs:2120\n註：OrderModifyRejected→ExecEngine.process :2136",
+   "description": "graph -248 → :1872\n文檔錨 crates/risk/src/engine/mod.rs:2120\n註：OrderModifyRejected→ExecEngine.process :2136",
    "pattern": "^[ \\t]*fn\\ reject_modify_order\\(\\&self,\\ order:\\ \\&OrderAny,\\ reason:\\ \\&str\\)\\ \\{[ \\t]*$",
    "x-codeReality": {
     "symbol": "rust-analyzer cargo nautilus-risk 0.66.0 engine/impl#[RiskEngine]reject_modify_order()."
@@ -86,7 +86,7 @@
    "file": "crates/common/src/throttler.rs",
    "line": 453,
    "title": "            └── send",
-   "description": "graph ✓ 行號一致\n文檔錨 crates/common/src/throttler.rs:501\n註：ORDER_MODIFY_THROTTLER（裝配 :298 create_modify_order_throttler）",
+   "description": "graph -48 → :453\n文檔錨 crates/common/src/throttler.rs:501\n註：ORDER_MODIFY_THROTTLER（裝配 :298 create_modify_order_throttler）",
    "pattern": "^[ \\t]*pub\\ fn\\ send\\(\\&mut\\ self,\\ msg:\\ T\\)[ \\t]*$",
    "x-codeReality": {
     "symbol": "rust-analyzer cargo nautilus-common 0.66.0 throttler/impl#[`Throttler<T, F>`]send()."
@@ -94,16 +94,19 @@
   },
   {
    "file": "crates/common/src/throttler.rs",
-   "line": 247,
+   "line": 197,
    "title": "                ├── delta_next",
-   "description": "graph ✓ 行號一致\n文檔錨 crates/common/src/throttler.rs:247\n註：滑動視窗核心：第 limit 筆距今的剩餘窗口",
-   "pattern": "^[ \\t]*pub\\ fn\\ delta_next\\(\\&self\\)\\ \\->\\ u64\\ \\{[ \\t]*$"
+   "description": "graph -50 → :197\n文檔錨 crates/common/src/throttler.rs:247\n註：滑動視窗核心：第 limit 筆距今的剩餘窗口",
+   "pattern": "^[ \\t]*pub\\ fn\\ delta_next\\(\\&self\\)\\ \\->\\ DurationNanos\\ \\{[ \\t]*$",
+   "x-codeReality": {
+    "symbol": "rust-analyzer cargo nautilus-common 0.66.0 throttler/impl#[`Throttler<T, F>`]delta_next()."
+   }
   },
   {
    "file": "crates/common/src/throttler.rs",
    "line": 365,
    "title": "                ├── send_msg",
-   "description": "graph ✓ 行號一致\n文檔錨 crates/common/src/throttler.rs:413\n註：窗內 accept：success_handler（:303）→ExecEngine.queue_execute",
+   "description": "graph -48 → :365\n文檔錨 crates/common/src/throttler.rs:413\n註：窗內 accept：success_handler（:303）→ExecEngine.queue_execute",
    "pattern": "^[ \\t]*pub\\(crate\\)\\ fn\\ send_msg\\(\\&mut\\ self,\\ msg:\\ T\\)\\ \\{[ \\t]*$",
    "x-codeReality": {
     "symbol": "rust-analyzer cargo nautilus-common 0.66.0 throttler/impl#[`Throttler<T, F>`]send_msg()."
@@ -113,7 +116,7 @@
    "file": "crates/common/src/throttler.rs",
    "line": 424,
    "title": "                └── limit_msg",
-   "description": "graph ✓ 行號一致\n文檔錨 crates/common/src/throttler.rs:472\n註：超窗 drop（:487）→failure_handler",
+   "description": "graph -48 → :424\n文檔錨 crates/common/src/throttler.rs:472\n註：超窗 drop（:487）→failure_handler",
    "pattern": "^[ \\t]*pub\\(crate\\)\\ fn\\ limit_msg\\(\\&mut\\ self,\\ msg:\\ T\\)\\ \\{[ \\t]*$",
    "x-codeReality": {
     "symbol": "rust-analyzer cargo nautilus-common 0.66.0 throttler/impl#[`Throttler<T, F>`]limit_msg()."
@@ -123,7 +126,7 @@
    "file": "crates/risk/src/engine/mod.rs",
    "line": 370,
    "title": "                    └── create_modify_rejected",
-   "description": "graph ✓ 行號一致\n文檔錨 crates/risk/src/engine/mod.rs:383\n註：reason 硬編碼 \"Exceeded MAX_ORDER_MODIFY_RATE\"（:314）",
+   "description": "graph -13 → :370\n文檔錨 crates/risk/src/engine/mod.rs:383\n註：reason 硬編碼 \"Exceeded MAX_ORDER_MODIFY_RATE\"（:314）",
    "pattern": "^[ \\t]*fn\\ create_modify_rejected\\([ \\t]*$",
    "x-codeReality": {
     "symbol": "rust-analyzer cargo nautilus-risk 0.66.0 engine/impl#[RiskEngine]create_modify_rejected()."

@@ -1,19 +1,19 @@
 {
  "title": "03 - 場景 3：LiveNode::run 啟動序列（到 Running 為止）",
- "description": "20 幀 → 20 步；0 幀跳過（無——例：無）。\ngraph 重錨分佈：moved:4 same:16",
+ "description": "20 幀 → 20 步；0 幀跳過（無——例：無）。\ngraph 重錨分佈：moved:16 not-in-graph:4",
  "steps": [
   {
    "file": "crates/live/src/node/mod.rs",
-   "line": 167,
+   "line": 912,
    "title": "LiveNode::run",
-   "description": "graph -745 → :167\n文檔錨 crates/live/src/node/mod.rs:912\n註：自持事件迴圈入口；二呼 bail（runner 已消費）",
-   "pattern": "^[ \\t]*pub\\ struct\\ LiveNode\\ \\{[ \\t]*$"
+   "description": "graph 未索引；substring 判定 drift-far\n文檔錨 crates/live/src/node/mod.rs:912\n註：自持事件迴圈入口；二呼 bail（runner 已消費）",
+   "pattern": "^[ \\t]*self\\.kernel[ \\t]*$"
   },
   {
    "file": "crates/live/src/node/mod.rs",
    "line": 2031,
    "title": "├── prepare_cache",
-   "description": "graph ✓ 行號一致\n文檔錨 crates/live/src/node/mod.rs:1778\n註：cache backing 安裝＋flush_on_start/load_cache 分岔",
+   "description": "graph +253 → :2031\n文檔錨 crates/live/src/node/mod.rs:1778\n註：cache backing 安裝＋flush_on_start/load_cache 分岔",
    "pattern": "^[ \\t]*async\\ fn\\ prepare_cache\\(\\&mut\\ self\\)\\ \\->\\ anyhow::Result<\\(\\)>\\ \\{[ \\t]*$",
    "x-codeReality": {
     "symbol": "rust-analyzer cargo nautilus-live 0.66.0 node/impl#[LiveNode]prepare_cache()."
@@ -23,7 +23,7 @@
    "file": "crates/live/src/node/mod.rs",
    "line": 2074,
    "title": "│   └── install_cache_database",
-   "description": "graph ✓ 行號一致\n文檔錨 crates/live/src/node/mod.rs:1812\n註：factory.create 進 async runtime 才開連線；失敗可重啟",
+   "description": "graph +262 → :2074\n文檔錨 crates/live/src/node/mod.rs:1812\n註：factory.create 進 async runtime 才開連線；失敗可重啟",
    "pattern": "^[ \\t]*async\\ fn\\ install_cache_database\\(\\&mut\\ self\\)\\ \\->\\ anyhow::Result<\\(\\)>\\ \\{[ \\t]*$",
    "x-codeReality": {
     "symbol": "rust-analyzer cargo nautilus-live 0.66.0 node/impl#[LiveNode]install_cache_database()."
@@ -31,23 +31,22 @@
   },
   {
    "file": "crates/system/src/kernel.rs",
-   "line": 84,
+   "line": 740,
    "title": "├── NautilusKernel::start_async",
-   "description": "graph -656 → :84\n文檔錨 crates/system/src/kernel.rs:740\n註：→start()：event-store replay 分岔→start_engines→trader.initialize",
-   "pattern": "^[ \\t]*pub\\ struct\\ NautilusKernel\\ \\{[ \\t]*$"
+   "description": "graph 未索引；substring 判定 drift-far\n文檔錨 crates/system/src/kernel.rs:740\n註：→start()：event-store replay 分岔→start_engines→trader.initialize"
   },
   {
    "file": "crates/system/src/kernel.rs",
-   "line": 84,
+   "line": 651,
    "title": "│   └── NautilusKernel::start",
-   "description": "graph -567 → :84\n文檔錨 crates/system/src/kernel.rs:651\n註：replay 檢查（需 load_state=true）＋engines 啟動＋trader 初始化",
-   "pattern": "^[ \\t]*pub\\ struct\\ NautilusKernel\\ \\{[ \\t]*$"
+   "description": "graph 未索引；substring 判定 drift-far\n文檔錨 crates/system/src/kernel.rs:651\n註：replay 檢查（需 load_state=true）＋engines 啟動＋trader 初始化",
+   "pattern": "^[ \\t]*self\\.ts_shutdown[ \\t]*$"
   },
   {
    "file": "crates/system/src/kernel.rs",
    "line": 1171,
    "title": "│       └── start_engines",
-   "description": "graph ✓ 行號一致\n文檔錨 crates/system/src/kernel.rs:984\n註：四引擎 start（data/exec clients 由 engines 負責啟動）",
+   "description": "graph +187 → :1171\n文檔錨 crates/system/src/kernel.rs:984\n註：四引擎 start（data/exec clients 由 engines 負責啟動）",
    "pattern": "^[ \\t]*fn\\ start_engines\\(\\&self\\)\\ \\{[ \\t]*$",
    "x-codeReality": {
     "symbol": "rust-analyzer cargo nautilus-system 0.66.0 kernel/impl#[NautilusKernel]start_engines()."
@@ -57,7 +56,7 @@
    "file": "crates/live/src/node/mod.rs",
    "line": 2294,
    "title": "├── finish_startup_replay",
-   "description": "graph ✓ 行號一致\n文檔錨 crates/live/src/node/mod.rs:1978\n註：replay 路徑：跳過連線與對帳直接 CAS 進 Running",
+   "description": "graph +316 → :2294\n文檔錨 crates/live/src/node/mod.rs:1978\n註：replay 路徑：跳過連線與對帳直接 CAS 進 Running",
    "pattern": "^[ \\t]*async\\ fn\\ finish_startup_replay\\(\\&mut\\ self\\)\\ \\->\\ anyhow::Result<bool>\\ \\{[ \\t]*$",
    "x-codeReality": {
     "symbol": "rust-analyzer cargo nautilus-live 0.66.0 node/impl#[LiveNode]finish_startup_replay()."
@@ -67,7 +66,7 @@
    "file": "crates/live/src/node/mod.rs",
    "line": 2253,
    "title": "├── connect_data_phase",
-   "description": "graph ✓ 行號一致\n文檔錨 crates/live/src/node/mod.rs:1937\n註：dst timeout 包 data clients 連線（instrument 事件入 channel）",
+   "description": "graph +316 → :2253\n文檔錨 crates/live/src/node/mod.rs:1937\n註：dst timeout 包 data clients 連線（instrument 事件入 channel）",
    "pattern": "^[ \\t]*async\\ fn\\ connect_data_phase\\(\\&mut\\ self,\\ deadline:\\ dst::time::Instant\\)\\ \\->\\ anyhow::Result<\\(\\)>\\ \\{[ \\t]*$",
    "x-codeReality": {
     "symbol": "rust-analyzer cargo nautilus-live 0.66.0 node/impl#[LiveNode]connect_data_phase()."
@@ -77,7 +76,7 @@
    "file": "crates/system/src/kernel.rs",
    "line": 1190,
    "title": "│   └── connect_data_clients",
-   "description": "graph ✓ 行號一致\n文檔錨 crates/system/src/kernel.rs:1003\n註：data_engine.connect()",
+   "description": "graph +187 → :1190\n文檔錨 crates/system/src/kernel.rs:1003\n註：data_engine.connect()",
    "pattern": "^[ \\t]*pub\\ async\\ fn\\ connect_data_clients\\(\\&mut\\ self\\)\\ \\{[ \\t]*$",
    "x-codeReality": {
     "symbol": "rust-analyzer cargo nautilus-system 0.66.0 kernel/impl#[NautilusKernel]connect_data_clients()."
@@ -87,7 +86,7 @@
    "file": "crates/live/src/runner.rs",
    "line": 375,
    "title": "├── AsyncRunner::flush_pending_data",
-   "description": "graph ✓ 行號一致\n文檔錨 crates/live/src/runner.rs:310\n註：instruments 沉澱進 cache；events 先於 commands（訂閱早到會被拒）",
+   "description": "graph +65 → :375\n文檔錨 crates/live/src/runner.rs:310\n註：instruments 沉澱進 cache；events 先於 commands（訂閱早到會被拒）",
    "pattern": "^[ \\t]*pub\\ fn\\ flush_pending_data\\(\\&mut\\ self\\)\\ \\{[ \\t]*$",
    "x-codeReality": {
     "symbol": "rust-analyzer cargo nautilus-live 0.66.0 runner/impl#[AsyncRunner]flush_pending_data()."
@@ -97,7 +96,7 @@
    "file": "crates/live/src/node/mod.rs",
    "line": 2276,
    "title": "├── connect_exec_phase",
-   "description": "graph ✓ 行號一致\n文檔錨 crates/live/src/node/mod.rs:1960\n註：exec clients 連線＋engine 就緒等待（instruments 已在 cache）",
+   "description": "graph +316 → :2276\n文檔錨 crates/live/src/node/mod.rs:1960\n註：exec clients 連線＋engine 就緒等待（instruments 已在 cache）",
    "pattern": "^[ \\t]*async\\ fn\\ connect_exec_phase\\([ \\t]*$",
    "x-codeReality": {
     "symbol": "rust-analyzer cargo nautilus-live 0.66.0 node/impl#[LiveNode]connect_exec_phase()."
@@ -107,7 +106,7 @@
    "file": "crates/live/src/node/mod.rs",
    "line": 2265,
    "title": "│   ├── connect_exec_clients",
-   "description": "graph ✓ 行號一致\n文檔錨 crates/live/src/node/mod.rs:1949\n註：dst timeout 包 kernel 連線",
+   "description": "graph +316 → :2265\n文檔錨 crates/live/src/node/mod.rs:1949\n註：dst timeout 包 kernel 連線",
    "pattern": "^[ \\t]*async\\ fn\\ connect_exec_clients\\(\\&mut\\ self,\\ deadline:\\ dst::time::Instant\\)\\ \\->\\ anyhow::Result<\\(\\)>\\ \\{[ \\t]*$",
    "x-codeReality": {
     "symbol": "rust-analyzer cargo nautilus-live 0.66.0 node/impl#[LiveNode]connect_exec_clients()."
@@ -117,7 +116,7 @@
    "file": "crates/system/src/kernel.rs",
    "line": 1200,
    "title": "│   │   └── NautilusKernel::connect_exec_clients",
-   "description": "graph ✓ 行號一致\n文檔錨 crates/system/src/kernel.rs:1013\n註：exec_engine.connect()",
+   "description": "graph +187 → :1200\n文檔錨 crates/system/src/kernel.rs:1013\n註：exec_engine.connect()",
    "pattern": "^[ \\t]*pub\\ async\\ fn\\ connect_exec_clients\\(\\&mut\\ self\\)\\ \\{[ \\t]*$",
    "x-codeReality": {
     "symbol": "rust-analyzer cargo nautilus-system 0.66.0 kernel/impl#[NautilusKernel]connect_exec_clients()."
@@ -127,7 +126,7 @@
    "file": "crates/live/src/node/mod.rs",
    "line": 790,
    "title": "│   └── await_engines_connected",
-   "description": "graph ✓ 行號一致\n文檔錨 crates/live/src/node/mod.rs:645\n註：100ms 輪詢；stop/shutdown 訊號分岔",
+   "description": "graph +145 → :790\n文檔錨 crates/live/src/node/mod.rs:645\n註：100ms 輪詢；stop/shutdown 訊號分岔",
    "pattern": "^[ \\t]*async\\ fn\\ await_engines_connected\\([ \\t]*$",
    "x-codeReality": {
     "symbol": "rust-analyzer cargo nautilus-live 0.66.0 node/impl#[LiveNode]await_engines_connected()."
@@ -137,7 +136,7 @@
    "file": "crates/system/src/kernel.rs",
    "line": 1231,
    "title": "│       └── check_engines_connected",
-   "description": "graph ✓ 行號一致\n文檔錨 crates/system/src/kernel.rs:1044\n註：data＋exec 兩引擎全連線判定",
+   "description": "graph +187 → :1231\n文檔錨 crates/system/src/kernel.rs:1044\n註：data＋exec 兩引擎全連線判定",
    "pattern": "^[ \\t]*pub\\ fn\\ check_engines_connected\\(\\&self\\)\\ \\->\\ bool\\ \\{[ \\t]*$",
    "x-codeReality": {
     "symbol": "rust-analyzer cargo nautilus-system 0.66.0 kernel/impl#[NautilusKernel]check_engines_connected()."
@@ -147,7 +146,7 @@
    "file": "crates/live/src/node/mod.rs",
    "line": 909,
    "title": "├── perform_startup_reconciliation",
-   "description": "graph ✓ 行號一致\n文檔錨 crates/live/src/node/mod.rs:764\n註：每客戶端 mass status 對帳；逾時 bail；portfolio 三段初始化",
+   "description": "graph +145 → :909\n文檔錨 crates/live/src/node/mod.rs:764\n註：每客戶端 mass status 對帳；逾時 bail；portfolio 三段初始化",
    "pattern": "^[ \\t]*async\\ fn\\ perform_startup_reconciliation\\(\\&mut\\ self\\)\\ \\->\\ anyhow::Result<\\(\\)>\\ \\{[ \\t]*$",
    "x-codeReality": {
     "symbol": "rust-analyzer cargo nautilus-live 0.66.0 node/impl#[LiveNode]perform_startup_reconciliation()."
@@ -155,23 +154,25 @@
   },
   {
    "file": "crates/live/src/execution/manager.rs",
-   "line": 513,
+   "line": 738,
    "title": "│   └── reconcile_execution_mass_status",
-   "description": "graph ✓ 行號一致\n文檔錨 crates/live/src/execution/manager.rs:513\n註：external orders 三態處理主體（claim/EXTERNAL+VENUE/RECONCILIATION）",
-   "pattern": "^[ \\t]*pub\\ async\\ fn\\ reconcile_execution_mass_status\\([ \\t]*$"
+   "description": "graph +225 → :738\n文檔錨 crates/live/src/execution/manager.rs:513\n註：external orders 三態處理主體（claim/EXTERNAL+VENUE/RECONCILIATION）",
+   "pattern": "^[ \\t]*pub\\ fn\\ reconcile_execution_mass_status\\([ \\t]*$",
+   "x-codeReality": {
+    "symbol": "rust-analyzer cargo nautilus-live 0.66.0 execution/manager/impl#[ExecutionManager]reconcile_execution_mass_status()."
+   }
   },
   {
    "file": "crates/system/src/kernel.rs",
-   "line": 84,
+   "line": 752,
    "title": "├── NautilusKernel::start_trader",
-   "description": "graph -668 → :84\n文檔錨 crates/system/src/kernel.rs:752\n註：load_state→order emulator→trader start（部分啟動即回滾＋錯誤彙總）",
-   "pattern": "^[ \\t]*pub\\ struct\\ NautilusKernel\\ \\{[ \\t]*$"
+   "description": "graph 未索引；substring 判定 drift-far\n文檔錨 crates/system/src/kernel.rs:752\n註：load_state→order emulator→trader start（部分啟動即回滾＋錯誤彙總）"
   },
   {
    "file": "crates/live/src/node/mod.rs",
    "line": 2315,
    "title": "└── finish_startup_trader",
-   "description": "graph ✓ 行號一致\n文檔錨 crates/live/src/node/mod.rs:1999\n註：收尾：CAS 進 Running，StopRequested 即 abort",
+   "description": "graph +316 → :2315\n文檔錨 crates/live/src/node/mod.rs:1999\n註：收尾：CAS 進 Running，StopRequested 即 abort",
    "pattern": "^[ \\t]*async\\ fn\\ finish_startup_trader\\([ \\t]*$",
    "x-codeReality": {
     "symbol": "rust-analyzer cargo nautilus-live 0.66.0 node/impl#[LiveNode]finish_startup_trader()."
@@ -181,7 +182,7 @@
    "file": "crates/live/src/node/state.rs",
    "line": 150,
    "title": "    └── try_set_running",
-   "description": "graph ✓ 行號一致\n文檔錨 crates/live/src/node/state.rs:114\n註：Starting→Running CAS；STOP_REQUESTED 位元分岔",
+   "description": "graph +36 → :150\n文檔錨 crates/live/src/node/state.rs:114\n註：Starting→Running CAS；STOP_REQUESTED 位元分岔",
    "pattern": "^[ \\t]*pub\\(super\\)\\ fn\\ try_set_running\\(\\&self\\)\\ \\->\\ RunningTransition\\ \\{[ \\t]*$",
    "x-codeReality": {
     "symbol": "rust-analyzer cargo nautilus-live 0.66.0 node/state/impl#[LiveNodeHandle]try_set_running()."

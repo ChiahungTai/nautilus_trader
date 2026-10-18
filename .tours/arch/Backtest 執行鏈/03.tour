@@ -6,7 +6,7 @@
    "file": "crates/backtest/src/node.rs",
    "line": 446,
    "title": "run_streaming()",
-   "description": "graph ✓ 行號一致\n文檔錨 crates/backtest/src/node.rs:420\n註：chunk_size=Some 路徑：單 config 串流／多 config 合併",
+   "description": "graph ✓ 行號一致\n文檔錨 crates/backtest/src/node.rs:446\n註：chunk_size=Some 路徑：單 config 串流／多 config 合併",
    "pattern": "^[ \\t]*fn\\ run_streaming\\([ \\t]*$",
    "x-codeReality": {
     "symbol": "rust-analyzer cargo nautilus-backtest 0.66.0 node/run_streaming()."
@@ -16,7 +16,7 @@
    "file": "crates/backtest/src/node.rs",
    "line": 665,
    "title": "├── dispatch_query()",
-   "description": "graph ✓ 行號一致\n文檔錨 crates/backtest/src/node.rs:560\n註：單 config：QueryResult 串流迭代（不物化全量）",
+   "description": "graph ✓ 行號一致\n文檔錨 crates/backtest/src/node.rs:665\n註：串流查詢分派（delta 批次另走 dispatch_batch_query :687）",
    "pattern": "^[ \\t]*fn\\ dispatch_query\\([ \\t]*$",
    "x-codeReality": {
     "symbol": "rust-analyzer cargo nautilus-backtest 0.66.0 node/dispatch_query()."
@@ -24,16 +24,19 @@
   },
   {
    "file": "crates/backtest/src/node.rs",
-   "line": 523,
-   "title": "├── load_and_merge_data()",
-   "description": "graph ✓ 行號一致\n文檔錨 crates/backtest/src/node.rs:523\n註：多 config：全載＋跨型別 merge-sort",
-   "pattern": "^[ \\t]*fn\\ load_and_merge_data\\(config:\\ \\&BacktestRunConfig\\)\\ \\->\\ anyhow::Result<Vec<Data>>\\ \\{[ \\t]*$"
+   "line": 503,
+   "title": "├── merge_streams()",
+   "description": "graph ✓ 行號一致\n文檔錨 crates/backtest/src/node.rs:503\n註：多 config：跨流 merge-sort（DataIterator::add_batch／refill_batch）",
+   "pattern": "^[ \\t]*fn\\ merge_streams<I:\\ Iterator<Item\\ =\\ anyhow::Result<ReplayBatch>>>\\([ \\t]*$",
+   "x-codeReality": {
+    "symbol": "rust-analyzer cargo nautilus-backtest 0.66.0 node/merge_streams()."
+   }
   },
   {
    "file": "crates/backtest/src/node.rs",
    "line": 547,
    "title": "└── stream_chunks()",
-   "description": "graph ✓ 行號一致\n文檔錨 crates/backtest/src/node.rs:452\n註：chunk 迴圈：run(streaming=true)→clear_data→下一批",
+   "description": "graph ✓ 行號一致\n文檔錨 crates/backtest/src/node.rs:547\n註：chunk 迴圈：run(streaming=true)→clear_data→下一批",
    "pattern": "^[ \\t]*fn\\ stream_chunks<I:\\ Iterator<Item\\ =\\ anyhow::Result<Data>>>\\([ \\t]*$",
    "x-codeReality": {
     "symbol": "rust-analyzer cargo nautilus-backtest 0.66.0 node/stream_chunks()."
@@ -43,7 +46,7 @@
    "file": "crates/backtest/src/node.rs",
    "line": 610,
    "title": "    ├── take_aligned_chunk()",
-   "description": "graph ✓ 行號一致\n文檔錨 crates/backtest/src/node.rs:497\n註：chunk_size 取量＋同 ts 邊界擴展（timer flush 正確性）",
+   "description": "graph ✓ 行號一致\n文檔錨 crates/backtest/src/node.rs:610\n註：chunk_size 取量＋同 ts 邊界擴展（timer flush 正確性）",
    "pattern": "^[ \\t]*fn\\ take_aligned_chunk<I:\\ Iterator<Item\\ =\\ anyhow::Result<Data>>>\\([ \\t]*$",
    "x-codeReality": {
     "symbol": "rust-analyzer cargo nautilus-backtest 0.66.0 node/take_aligned_chunk()."
@@ -53,7 +56,7 @@
    "file": "crates/backtest/src/engine.rs",
    "line": 701,
    "title": "    └── BacktestEngine::run()",
-   "description": "graph ✓ 行號一致\n文檔錨 crates/backtest/src/engine.rs:664\n註：streaming=true 不收尾；shutdown 請求即止（不進下一 chunk）",
+   "description": "graph ✓ 行號一致\n文檔錨 crates/backtest/src/engine.rs:701\n註：streaming=true 不收尾；shutdown 請求即止（不進下一 chunk）",
    "pattern": "^[ \\t]*pub\\ fn\\ run\\([ \\t]*$",
    "x-codeReality": {
     "symbol": "rust-analyzer cargo nautilus-backtest 0.66.0 engine/impl#[BacktestEngine]run()."

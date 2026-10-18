@@ -1,75 +1,77 @@
 {
  "title": "01 - 場景 1：matching engine 撮合路徑（QuoteTick 驅動 → venue 成交）",
- "description": "15 幀 → 15 步；0 幀跳過（無——例：無）。\ngraph 重錨分佈：moved:12 same:3",
+ "description": "15 幀 → 15 步；0 幀跳過（無——例：無）。\ngraph 重錨分佈：moved:3 not-in-graph:12",
  "steps": [
   {
    "file": "crates/backtest/src/exchange.rs",
-   "line": 868,
+   "line": 1017,
    "title": "SimulatedExchange::process_quote_tick",
-   "description": "graph ✓ 行號一致\n文檔錨 crates/backtest/src/exchange.rs:868\n註：venue 資料入口；modules pre_process 後分派至各 instrument 的 matching engine",
-   "pattern": "^[ \\t]*pub\\ fn\\ process_quote_tick\\(\\&mut\\ self,\\ quote:\\ \\&QuoteTick\\)\\ \\{[ \\t]*$"
+   "description": "graph +149 → :1017\n文檔錨 crates/backtest/src/exchange.rs:868\n註：venue 資料入口；modules pre_process 後分派至各 instrument 的 matching engine",
+   "pattern": "^[ \\t]*pub\\ fn\\ process_quote_tick\\(\\&mut\\ self,\\ quote:\\ \\&QuoteTick\\)\\ \\->\\ anyhow::Result<\\(\\)>\\ \\{[ \\t]*$",
+   "x-codeReality": {
+    "symbol": "rust-analyzer cargo nautilus-backtest 0.66.0 exchange/impl#[SimulatedExchange]process_quote_tick()."
+   }
   },
   {
    "file": "crates/execution/src/matching_engine/mod.rs",
-   "line": 86,
+   "line": 1516,
    "title": "└── OrderMatchingEngine::process_quote_tick",
-   "description": "graph -1430 → :86\n文檔錨 crates/execution/src/matching_engine/mod.rs:1516\n註：精度檢查→L1 book 更新→驅動 iterate",
-   "pattern": "^[ \\t]*pub\\ struct\\ OrderMatchingEngine\\ \\{[ \\t]*$"
+   "description": "graph 未索引；substring 判定 drift-far\n文檔錨 crates/execution/src/matching_engine/mod.rs:1516\n註：精度檢查→L1 book 更新→驅動 iterate",
+   "pattern": "^[ \\t]*\\}[ \\t]*$"
   },
   {
    "file": "crates/execution/src/matching_engine/mod.rs",
-   "line": 86,
+   "line": 3641,
    "title": "    └── OrderMatchingEngine::iterate",
-   "description": "graph -3555 → :86\n文檔錨 crates/execution/src/matching_engine/mod.rs:3641\n註：撮合主循環：book bid/ask 回寫 core；bids 先 asks 後（OCO/OUO 跨 side 順序）",
-   "pattern": "^[ \\t]*pub\\ struct\\ OrderMatchingEngine\\ \\{[ \\t]*$"
+   "description": "graph 未索引；substring 判定 drift-far\n文檔錨 crates/execution/src/matching_engine/mod.rs:3641\n註：撮合主循環：book bid/ask 回寫 core；bids 先 asks 後（OCO/OUO 跨 side 順序）",
+   "pattern": "^[ \\t]*let\\ instrument_id\\ =\\ command\\.instrument_id;[ \\t]*$"
   },
   {
    "file": "crates/execution/src/matching_core.rs",
-   "line": 244,
+   "line": 396,
    "title": "        ├── OrderMatchingCore::set_bid_raw",
-   "description": "graph -152 → :244\n文檔錨 crates/execution/src/matching_core.rs:396\n註：market snapshot 寫入 core（ask 走 set_ask_raw :401；last 走 set_last_raw :391）",
-   "pattern": "^[ \\t]*pub\\ struct\\ OrderMatchingCore\\ \\{[ \\t]*$"
+   "description": "graph 未索引；substring 判定 drift-far\n文檔錨 crates/execution/src/matching_core.rs:396\n註：market snapshot 寫入 core（ask 走 set_ask_raw :401；last 走 set_last_raw :391）",
+   "pattern": "^[ \\t]*///\\ Returns\\ whether\\ a\\ limit\\ order\\ at\\ `price`\\ would\\ cross\\ the\\ opposite\\ side[ \\t]*$"
   },
   {
    "file": "crates/execution/src/matching_core.rs",
-   "line": 244,
+   "line": 539,
    "title": "        ├── OrderMatchingCore::iterate_bids",
-   "description": "graph -295 → :244\n文檔錨 crates/execution/src/matching_core.rs:539\n註：limits 最優先→stops 最近觸發→pending 跳過；逐單判定 yield MatchAction",
-   "pattern": "^[ \\t]*pub\\ struct\\ OrderMatchingCore\\ \\{[ \\t]*$"
+   "description": "graph 未索引；substring 判定 drift-far\n文檔錨 crates/execution/src/matching_core.rs:539\n註：limits 最優先→stops 最近觸發→pending 跳過；逐單判定 yield MatchAction",
+   "pattern": "^[ \\t]*\\}[ \\t]*$"
   },
   {
    "file": "crates/execution/src/matching_core.rs",
-   "line": 244,
+   "line": 562,
    "title": "        │   └── OrderMatchingCore::match_order",
-   "description": "graph -318 → :244\n文檔錨 crates/execution/src/matching_core.rs:562\n註：stop/limit/無價單三分派；兩消費者共用的判定核心",
-   "pattern": "^[ \\t]*pub\\ struct\\ OrderMatchingCore\\ \\{[ \\t]*$"
+   "description": "graph 未索引；substring 判定 drift-far\n文檔錨 crates/execution/src/matching_core.rs:562\n註：stop/limit/無價單三分派；兩消費者共用的判定核心",
+   "pattern": "^[ \\t]*order\\.order_side,[ \\t]*$"
   },
   {
    "file": "crates/execution/src/matching_core.rs",
-   "line": 244,
+   "line": 572,
    "title": "        │       ├── OrderMatchingCore::match_limit_order",
-   "description": "graph -328 → :244\n文檔錨 crates/execution/src/matching_core.rs:572\n註：limit 判定→FillLimit",
-   "pattern": "^[ \\t]*pub\\ struct\\ OrderMatchingCore\\ \\{[ \\t]*$"
+   "description": "graph 未索引；substring 判定 drift-far\n文檔錨 crates/execution/src/matching_core.rs:572\n註：limit 判定→FillLimit"
   },
   {
    "file": "crates/execution/src/matching_core.rs",
-   "line": 244,
+   "line": 689,
    "title": "        │       │   └── OrderMatchingCore::is_limit_fillable",
-   "description": "graph -445 → :244\n文檔錨 crates/execution/src/matching_core.rs:689\n註：cross 判定（is_limit_matched :612）或 inside-spread 模式",
-   "pattern": "^[ \\t]*pub\\ struct\\ OrderMatchingCore\\ \\{[ \\t]*$"
+   "description": "graph 未索引；substring 判定 drift-far\n文檔錨 crates/execution/src/matching_core.rs:689\n註：cross 判定（is_limit_matched :612）或 inside-spread 模式",
+   "pattern": "^[ \\t]*StopOrderAny::StopLimit\\(o\\)\\ =>\\ Some\\(o\\.price\\),[ \\t]*$"
   },
   {
    "file": "crates/execution/src/matching_core.rs",
-   "line": 244,
+   "line": 582,
    "title": "        │       └── OrderMatchingCore::match_stop_order",
-   "description": "graph -338 → :244\n文檔錨 crates/execution/src/matching_core.rs:582\n註：未激活先擋；IF_TOUCHED 走 touch 語義（反向）其餘走 stop 語義",
-   "pattern": "^[ \\t]*pub\\ struct\\ OrderMatchingCore\\ \\{[ \\t]*$"
+   "description": "graph 未索引；substring 判定 drift-far\n文檔錨 crates/execution/src/matching_core.rs:582\n註：未激活先擋；IF_TOUCHED 走 touch 語義（反向）其餘走 stop 語義",
+   "pattern": "^[ \\t]*side:\\ OrderSide,[ \\t]*$"
   },
   {
    "file": "crates/execution/src/matching_core.rs",
    "line": 580,
    "title": "        │           └── OrderMatchingCore::market_price_for_trigger",
-   "description": "graph ✓ 行號一致\n文檔錨 crates/execution/src/matching_core.rs:661\n註：trigger_type 選參考價：LastPrice→last、預設→對側 quote",
+   "description": "graph -81 → :580\n文檔錨 crates/execution/src/matching_core.rs:661\n註：trigger_type 選參考價：LastPrice→last、預設→對側 quote",
    "pattern": "^[ \\t]*fn\\ market_price_for_trigger\\([ \\t]*$",
    "x-codeReality": {
     "symbol": "rust-analyzer cargo nautilus-execution 0.66.0 matching_core/impl#[OrderMatchingCore]market_price_for_trigger()."
@@ -77,30 +79,29 @@
   },
   {
    "file": "crates/execution/src/matching_engine/mod.rs",
-   "line": 86,
+   "line": 4316,
    "title": "        ├── OrderMatchingEngine::fill_limit_order",
-   "description": "graph -4230 → :86\n文檔錨 crates/execution/src/matching_engine/mod.rs:4316\n註：消費 FillLimit——fill model 檢查後 venue 直接成交",
-   "pattern": "^[ \\t]*pub\\ struct\\ OrderMatchingEngine\\ \\{[ \\t]*$"
+   "description": "graph 未索引；substring 判定 drift-far\n文檔錨 crates/execution/src/matching_engine/mod.rs:4316\n註：消費 FillLimit——fill model 檢查後 venue 直接成交",
+   "pattern": "^[ \\t]*if\\ self\\.maybe_activate_trailing_stop\\([ \\t]*$"
   },
   {
    "file": "crates/execution/src/matching_engine/mod.rs",
-   "line": 86,
+   "line": 4850,
    "title": "        │   └── OrderMatchingEngine::fill_order",
-   "description": "graph -4764 → :86\n文檔錨 crates/execution/src/matching_engine/mod.rs:4850\n註：產生 OrderFilled（generate_order_filled :6191）；全成交後 delete_core_order（:4922）",
-   "pattern": "^[ \\t]*pub\\ struct\\ OrderMatchingEngine\\ \\{[ \\t]*$"
+   "description": "graph 未索引；substring 判定 drift-far\n文檔錨 crates/execution/src/matching_engine/mod.rs:4850\n註：產生 OrderFilled（generate_order_filled :6191）；全成交後 delete_core_order（:4922）",
+   "pattern": "^[ \\t]*order\\.order_type\\(\\),[ \\t]*$"
   },
   {
    "file": "crates/execution/src/matching_engine/mod.rs",
-   "line": 86,
+   "line": 5735,
    "title": "        ├── OrderMatchingEngine::trigger_stop_order",
-   "description": "graph -5649 → :86\n文檔錨 crates/execution/src/matching_engine/mod.rs:5735\n註：消費 TriggerStop——venue 觸發語義（就地轉成交）",
-   "pattern": "^[ \\t]*pub\\ struct\\ OrderMatchingEngine\\ \\{[ \\t]*$"
+   "description": "graph 未索引；substring 判定 drift-far\n文檔錨 crates/execution/src/matching_engine/mod.rs:5735\n註：消費 TriggerStop——venue 觸發語義（就地轉成交）"
   },
   {
    "file": "crates/execution/src/matching_engine/mod.rs",
    "line": 6883,
    "title": "        │   └── OrderMatchingEngine::trigger_limit_style_stop_order",
-   "description": "graph ✓ 行號一致\n文檔錨 crates/execution/src/matching_engine/mod.rs:5772\n註：發 OrderTriggered（create_order_triggered :6157）後轉 fill_limit",
+   "description": "graph +1111 → :6883\n文檔錨 crates/execution/src/matching_engine/mod.rs:5772\n註：發 OrderTriggered（create_order_triggered :6157）後轉 fill_limit",
    "pattern": "^[ \\t]*fn\\ trigger_limit_style_stop_order\\(\\&mut\\ self,\\ client_order_id:\\ ClientOrderId,\\ order:\\ OrderAny\\)\\ \\{[ \\t]*$",
    "x-codeReality": {
     "symbol": "rust-analyzer cargo nautilus-execution 0.66.0 matching_engine/impl#[OrderMatchingEngine]trigger_limit_style_stop_order()."
@@ -108,10 +109,9 @@
   },
   {
    "file": "crates/execution/src/matching_core.rs",
-   "line": 244,
+   "line": 551,
    "title": "        └── OrderMatchingCore::iterate_asks",
-   "description": "graph -307 → :244\n文檔錨 crates/execution/src/matching_core.rs:551\n註：ask 側同構（stops 反向：最近觸發＝最高 trigger 先）",
-   "pattern": "^[ \\t]*pub\\ struct\\ OrderMatchingCore\\ \\{[ \\t]*$"
+   "description": "graph 未索引；substring 判定 drift-far\n文檔錨 crates/execution/src/matching_core.rs:551\n註：ask 側同構（stops 反向：最近觸發＝最高 trigger 先）"
   }
  ]
 }

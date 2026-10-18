@@ -3,38 +3,50 @@
  "description": "8 幀 → 8 步；0 幀跳過（無——例：無）。\ngraph 重錨分佈：same:8",
  "steps": [
   {
-   "file": "crates/persistence/src/python/catalog.rs",
-   "line": 218,
+   "file": "crates/persistence/src/python/backend/parquet/catalog.rs",
+   "line": 314,
    "title": "write_bars",
-   "description": "graph ✓ 行號一致\n文檔錨 crates/persistence/src/python/catalog.rs:218\n註：Python catalog 寫入入口（write_quote_ticks 等同型）",
-   "pattern": "^[ \\t]*pub\\ fn\\ write_bars\\([ \\t]*$"
+   "description": "graph ✓ 行號一致\n文檔錨 crates/persistence/src/python/backend/parquet/catalog.rs:314\n註：Python catalog 寫入入口（write_quote_ticks 等同型）",
+   "pattern": "^[ \\t]*pub\\ fn\\ write_bars\\([ \\t]*$",
+   "x-codeReality": {
+    "symbol": "rust-analyzer cargo nautilus-persistence 0.66.0 python/backend/parquet/catalog/impl#[PyParquetDataCatalog]write_bars()."
+   }
   },
   {
-   "file": "crates/persistence/src/backend/catalog.rs",
-   "line": 582,
+   "file": "crates/persistence/src/backend/parquet/catalog/write.rs",
+   "line": 216,
    "title": "└── write_to_parquet",
-   "description": "graph ✓ 行號一致\n文檔錨 crates/persistence/src/backend/catalog.rs:582\n註：混合 identity/精度即 bail（fail-loud）",
-   "pattern": "^[ \\t]*pub\\ fn\\ write_to_parquet<T>\\([ \\t]*$"
+   "description": "graph ✓ 行號一致\n文檔錨 crates/persistence/src/backend/parquet/catalog/write.rs:216\n註：混合 identity/精度即 bail（fail-loud）",
+   "pattern": "^[ \\t]*pub\\ fn\\ write_to_parquet<T>\\([ \\t]*$",
+   "x-codeReality": {
+    "symbol": "rust-analyzer cargo nautilus-persistence 0.66.0 backend/parquet/catalog/write/impl#[ParquetDataCatalog]write_to_parquet()."
+   }
   },
   {
-   "file": "crates/persistence/src/backend/catalog.rs",
-   "line": 1205,
+   "file": "crates/persistence/src/backend/parquet/catalog/write.rs",
+   "line": 682,
    "title": "    ├── data_to_record_batches",
-   "description": "graph ✓ 行號一致\n文檔錨 crates/persistence/src/backend/catalog.rs:1205\n註：按批切 chunk 編碼",
-   "pattern": "^[ \\t]*pub\\ fn\\ data_to_record_batches<T>\\(\\&self,\\ data:\\ \\&\\[T\\]\\)\\ \\->\\ anyhow::Result<Vec<RecordBatch>>[ \\t]*$"
+   "description": "graph ✓ 行號一致\n文檔錨 crates/persistence/src/backend/parquet/catalog/write.rs:682\n註：按批切 chunk 編碼",
+   "pattern": "^[ \\t]*pub\\ fn\\ data_to_record_batches<T>\\(\\&self,\\ data:\\ \\&\\[T\\]\\)\\ \\->\\ anyhow::Result<Vec<RecordBatch>>[ \\t]*$",
+   "x-codeReality": {
+    "symbol": "rust-analyzer cargo nautilus-persistence 0.66.0 backend/parquet/catalog/write/impl#[ParquetDataCatalog]data_to_record_batches()."
+   }
   },
   {
    "file": "crates/serialization/src/arrow/mod.rs",
-   "line": 308,
+   "line": 961,
    "title": "    │   ├── chunk_metadata",
-   "description": "graph ✓ 行號一致\n文檔錨 crates/serialization/src/arrow/mod.rs:308\n註：首元素 metadata=整批 schema metadata",
-   "pattern": "^[ \\t]*fn\\ chunk_metadata\\(chunk:\\ \\&\\[Self\\]\\)\\ \\->\\ HashMap<String,\\ String>\\ \\{[ \\t]*$"
+   "description": "graph ✓ 行號一致\n文檔錨 crates/serialization/src/arrow/mod.rs:961\n註：首元素 metadata=整批 schema metadata",
+   "pattern": "^[ \\t]*fn\\ chunk_metadata<T>\\(chunk:\\ \\&\\[T\\]\\)\\ \\->\\ HashMap<String,\\ String>[ \\t]*$",
+   "x-codeReality": {
+    "symbol": "rust-analyzer cargo nautilus-serialization 0.66.0 arrow/EncodeToRecordBatch#chunk_metadata()."
+   }
   },
   {
    "file": "crates/serialization/src/arrow/bar.rs",
    "line": 137,
    "title": "    │   │   └── Bar::metadata()",
-   "description": "graph ✓ 行號一致\n文檔錨 crates/serialization/src/arrow/bar.rs:129\n註：值級：open/volume precision 上報",
+   "description": "graph ✓ 行號一致\n文檔錨 crates/serialization/src/arrow/bar.rs:137\n註：值級：open/volume precision 上報",
    "pattern": "^[ \\t]*fn\\ metadata\\(\\&self\\)\\ \\->\\ HashMap<String,\\ String>\\ \\{[ \\t]*$",
    "x-codeReality": {
     "symbol": "rust-analyzer cargo nautilus-serialization 0.66.0 arrow/bar/impl#[Bar][EncodeToRecordBatch]metadata()."
@@ -44,7 +56,7 @@
    "file": "crates/model/src/data/bar.rs",
    "line": 1257,
    "title": "    │   │       └── Bar::get_metadata()",
-   "description": "graph ✓ 行號一致\n文檔錨 crates/model/src/data/bar.rs:1134\n註：bar_type+instrument_id+雙精度→HashMap",
+   "description": "graph ✓ 行號一致\n文檔錨 crates/model/src/data/bar.rs:1257\n註：bar_type+instrument_id+雙精度→HashMap",
    "pattern": "^[ \\t]*pub\\ fn\\ get_metadata\\([ \\t]*$",
    "x-codeReality": {
     "symbol": "rust-analyzer cargo nautilus-model 0.66.0 data/bar/impl#[Bar]get_metadata()."
@@ -52,17 +64,23 @@
   },
   {
    "file": "crates/serialization/src/arrow/bar.rs",
-   "line": 77,
+   "line": 75,
    "title": "    │   └── Bar::encode_batch()",
-   "description": "graph ✓ 行號一致\n文檔錨 crates/serialization/src/arrow/bar.rs:77\n註：raw 定點 to_le_bytes→FixedSizeBinary 欄",
-   "pattern": "^[ \\t]*fn\\ encode_batch\\([ \\t]*$"
+   "description": "graph ✓ 行號一致\n文檔錨 crates/serialization/src/arrow/bar.rs:75\n註：raw 定點→scale-16 Decimal128 欄",
+   "pattern": "^[ \\t]*fn\\ encode_batch<T>\\([ \\t]*$",
+   "x-codeReality": {
+    "symbol": "rust-analyzer cargo nautilus-serialization 0.66.0 arrow/bar/impl#[Bar][EncodeToRecordBatch]encode_batch()."
+   }
   },
   {
-   "file": "crates/persistence/src/parquet.rs",
-   "line": 170,
+   "file": "crates/persistence/src/backend/parquet/io.rs",
+   "line": 106,
    "title": "    └── write_batches_to_object_store",
-   "description": "graph ✓ 行號一致\n文檔錨 crates/persistence/src/parquet.rs:170\n註：ArrowWriter 嵌 schema metadata（ARROW:schema）",
-   "pattern": "^[ \\t]*pub\\ async\\ fn\\ write_batches_to_object_store\\([ \\t]*$"
+   "description": "graph ✓ 行號一致\n文檔錨 crates/persistence/src/backend/parquet/io.rs:106\n註：ArrowWriter 嵌 schema metadata（ARROW:schema）",
+   "pattern": "^[ \\t]*pub\\ async\\ fn\\ write_batches_to_object_store\\([ \\t]*$",
+   "x-codeReality": {
+    "symbol": "rust-analyzer cargo nautilus-persistence 0.66.0 backend/parquet/io/write_batches_to_object_store()."
+   }
   }
  ]
 }

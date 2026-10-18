@@ -1,12 +1,12 @@
 {
- "title": "02 - 場景 2：backtest 推進——TestClock 事件產出與執行",
+ "title": "02 - 場景 2：backtest 推進——VirtualClock 事件產出與執行",
  "description": "12 幀 → 12 步；0 幀跳過（無——例：無）。\ngraph 重錨分佈：same:12",
  "steps": [
   {
    "file": "crates/backtest/src/engine.rs",
    "line": 1673,
    "title": "advance_time_impl()",
-   "description": "graph ✓ 行號一致\n文檔錨 crates/backtest/src/engine.rs:1417\n註：每筆數據推進所有 clock；處理 ts_event < ts_now 的事件",
+   "description": "graph ✓ 行號一致\n文檔錨 crates/backtest/src/engine.rs:1673\n註：每筆數據推進所有 clock；處理 ts_event < ts_now 的事件",
    "pattern": "^[ \\t]*fn\\ advance_time_impl\\([ \\t]*$",
    "x-codeReality": {
     "symbol": "rust-analyzer cargo nautilus-backtest 0.66.0 engine/impl#[BacktestEngine]advance_time_impl()."
@@ -16,7 +16,7 @@
    "file": "crates/backtest/src/engine.rs",
    "line": 2205,
    "title": "├── advance_clock_on_accumulator()",
-   "description": "graph ✓ 行號一致\n文檔錨 crates/backtest/src/engine.rs:1887\n註：engine 側包裝（`Self::` 關聯函式下穿）",
+   "description": "graph ✓ 行號一致\n文檔錨 crates/backtest/src/engine.rs:2205\n註：engine 側包裝（`Self::` 關聯函式下穿）",
    "pattern": "^[ \\t]*fn\\ advance_clock_on_accumulator\\([ \\t]*$",
    "x-codeReality": {
     "symbol": "rust-analyzer cargo nautilus-backtest 0.66.0 engine/impl#[BacktestEngine]advance_clock_on_accumulator()."
@@ -27,58 +27,76 @@
    "line": 96,
    "title": "│   └── advance_clock()",
    "description": "graph ✓ 行號一致\n文檔錨 crates/backtest/src/accumulator.rs:96\n註：advance_time＋match_handlers＋push 進 heap",
-   "pattern": "^[ \\t]*pub\\ fn\\ advance_clock\\(\\&mut\\ self,\\ clock:\\ \\&mut\\ TestClock,\\ to_time_ns:\\ UnixNanos,\\ set_time:\\ bool\\)\\ \\{[ \\t]*$"
+   "pattern": "^[ \\t]*pub\\ fn\\ advance_clock\\([ \\t]*$",
+   "x-codeReality": {
+    "symbol": "rust-analyzer cargo nautilus-backtest 0.66.0 accumulator/impl#[TimeEventAccumulator]advance_clock()."
+   }
   },
   {
-   "file": "crates/common/src/clock.rs",
-   "line": 898,
+   "file": "crates/common/src/clock/virtual.rs",
+   "line": 80,
    "title": "│       ├── advance_time()",
-   "description": "graph ✓ 行號一致\n文檔錨 crates/common/src/clock.rs:898\n註：assert 時間不可倒退（:903）→ drain timer_queue → sort(ts_event,name)",
-   "pattern": "^[ \\t]*pub\\ fn\\ advance_time\\(\\&mut\\ self,\\ to_time_ns:\\ UnixNanos,\\ set_time:\\ bool\\)\\ \\->\\ Vec<TimeEvent>\\ \\{[ \\t]*$"
+   "description": "graph ✓ 行號一致\n文檔錨 crates/common/src/clock/virtual.rs:80\n註：assert 時間不可倒退（:85）→ pop timer_queue → sort(ts_event,name)",
+   "pattern": "^[ \\t]*pub\\ fn\\ advance_time\\(\\&mut\\ self,\\ to_time_ns:\\ UnixNanos,\\ set_time:\\ bool\\)\\ \\->\\ Vec<TimeEvent>\\ \\{[ \\t]*$",
+   "x-codeReality": {
+    "symbol": "rust-analyzer cargo nautilus-common 0.66.0 clock/virtual_clock/impl#[VirtualClock]advance_time()."
+   }
   },
   {
-   "file": "crates/common/src/clock.rs",
-   "line": 982,
+   "file": "crates/common/src/clock/virtual.rs",
+   "line": 164,
    "title": "│       │   └── advance_timer_from_entry()",
-   "description": "graph ✓ 行號一致\n文檔錨 crates/common/src/clock.rs:982\n註：驗 entry 仍有效 → TestTimer 迭代 → 重排下次",
-   "pattern": "^[ \\t]*fn\\ advance_timer_from_entry\\([ \\t]*$"
+   "description": "graph ✓ 行號一致\n文檔錨 crates/common/src/clock/virtual.rs:164\n註：驗 entry 仍有效 → VirtualTimer 迭代 → 重排下次",
+   "pattern": "^[ \\t]*fn\\ advance_timer_from_entry\\([ \\t]*$",
+   "x-codeReality": {
+    "symbol": "rust-analyzer cargo nautilus-common 0.66.0 clock/virtual_clock/impl#[VirtualClock]advance_timer_from_entry()."
+   }
   },
   {
    "file": "crates/common/src/timer.rs",
    "line": 508,
    "title": "│       │       └── next()",
-   "description": "graph ✓ 行號一致\n文檔錨 crates/common/src/timer.rs:481\n註：產 TimeEvent（UUID4::new）＋stop_time 邊界到期判定",
+   "description": "graph ✓ 行號一致\n文檔錨 crates/common/src/timer.rs:508\n註：產 TimeEvent（UUID4::new）＋stop_time 邊界到期判定",
    "pattern": "^[ \\t]*fn\\ next\\(\\&mut\\ self\\)\\ \\->\\ Option<Self::Item>\\ \\{[ \\t]*$",
    "x-codeReality": {
     "symbol": "rust-analyzer cargo nautilus-common 0.66.0 timer/impl#[VirtualTimer][Iterator]next()."
    }
   },
   {
-   "file": "crates/common/src/clock.rs",
-   "line": 964,
+   "file": "crates/common/src/clock/virtual.rs",
+   "line": 146,
    "title": "│       └── match_handlers()",
-   "description": "graph ✓ 行號一致\n文檔錨 crates/common/src/clock.rs:964\n註：event→callback 配對（無 named 用 default）",
-   "pattern": "^[ \\t]*pub\\ fn\\ match_handlers\\(\\&self,\\ events:\\ Vec<TimeEvent>\\)\\ \\->\\ Vec<TimeEventHandler>\\ \\{[ \\t]*$"
+   "description": "graph ✓ 行號一致\n文檔錨 crates/common/src/clock/virtual.rs:146\n註：event→callback 配對（無 named 用 default）",
+   "pattern": "^[ \\t]*pub\\ fn\\ match_handlers\\(\\&self,\\ events:\\ Vec<TimeEvent>\\)\\ \\->\\ Vec<TimeEventHandler>\\ \\{[ \\t]*$",
+   "x-codeReality": {
+    "symbol": "rust-analyzer cargo nautilus-common 0.66.0 clock/virtual_clock/impl#[VirtualClock]match_handlers()."
+   }
   },
   {
-   "file": "crates/common/src/clock.rs",
-   "line": 729,
+   "file": "crates/common/src/clock/mod.rs",
+   "line": 373,
    "title": "│           └── get_handler()",
-   "description": "graph ✓ 行號一致\n文檔錨 crates/common/src/clock.rs:729\n註：CallbackRegistry 查 named／default callback",
-   "pattern": "^[ \\t]*pub\\ fn\\ get_handler\\(\\&self,\\ event:\\ TimeEvent\\)\\ \\->\\ TimeEventHandler\\ \\{[ \\t]*$"
+   "description": "graph ✓ 行號一致\n文檔錨 crates/common/src/clock/mod.rs:373\n註：CallbackRegistry 查 named／default callback",
+   "pattern": "^[ \\t]*pub\\ fn\\ get_handler\\(\\&self,\\ event:\\ TimeEvent\\)\\ \\->\\ TimeEventHandler\\ \\{[ \\t]*$",
+   "x-codeReality": {
+    "symbol": "rust-analyzer cargo nautilus-common 0.66.0 clock/impl#[CallbackRegistry]get_handler()."
+   }
   },
   {
    "file": "crates/backtest/src/accumulator.rs",
-   "line": 115,
+   "line": 120,
    "title": "├── pop_next_at_or_before()",
-   "description": "graph ✓ 行號一致\n文檔錨 crates/backtest/src/accumulator.rs:115\n註：heap 取下一個 ≤ ts 的事件（tie-break 見場景 3）",
-   "pattern": "^[ \\t]*pub\\ fn\\ pop_next_at_or_before\\(\\&mut\\ self,\\ ts:\\ UnixNanos\\)\\ \\->\\ Option<TimeEventHandler>\\ \\{[ \\t]*$"
+   "description": "graph ✓ 行號一致\n文檔錨 crates/backtest/src/accumulator.rs:120\n註：heap 取下一個 ≤ ts 的事件（tie-break 見場景 3）",
+   "pattern": "^[ \\t]*pub\\ fn\\ pop_next_at_or_before\\(\\&mut\\ self,\\ ts_now:\\ UnixNanos\\)\\ \\->\\ Option<TimeEventHandler>\\ \\{[ \\t]*$",
+   "x-codeReality": {
+    "symbol": "rust-analyzer cargo nautilus-backtest 0.66.0 accumulator/impl#[TimeEventAccumulator]pop_next_at_or_before()."
+   }
   },
   {
    "file": "crates/backtest/src/engine.rs",
    "line": 1805,
    "title": "└── run_timer_handlers_at()",
-   "description": "graph ✓ 行號一致\n文檔錨 crates/backtest/src/engine.rs:1551\n註：同 ts_event 逐個執行；先設 clock 再跑 callback",
+   "description": "graph ✓ 行號一致\n文檔錨 crates/backtest/src/engine.rs:1805\n註：同 ts_event 逐個執行；先設 clock 再跑 callback",
    "pattern": "^[ \\t]*fn\\ run_timer_handlers_at\\([ \\t]*$",
    "x-codeReality": {
     "symbol": "rust-analyzer cargo nautilus-backtest 0.66.0 engine/impl#[BacktestEngine]run_timer_handlers_at()."
@@ -86,16 +104,19 @@
   },
   {
    "file": "crates/backtest/src/engine.rs",
-   "line": 1901,
+   "line": 2219,
    "title": "    ├── set_all_clocks_time()",
-   "description": "graph ✓ 行號一致\n文檔錨 crates/backtest/src/engine.rs:1901\n註：所有 clock 設到 ts_event（callback 看到事件時間）",
-   "pattern": "^[ \\t]*fn\\ set_all_clocks_time\\(clocks:\\ \\&\\[Rc<RefCell<dyn\\ Clock>>\\],\\ ts:\\ UnixNanos\\)\\ \\{[ \\t]*$"
+   "description": "graph ✓ 行號一致\n文檔錨 crates/backtest/src/engine.rs:2219\n註：所有 clock 設到 ts_event（callback 看到事件時間）",
+   "pattern": "^[ \\t]*fn\\ set_all_clocks_time\\(clocks:\\ \\&\\[Rc<RefCell<dyn\\ Clock>>\\],\\ time_ns:\\ UnixNanos\\)\\ \\{[ \\t]*$",
+   "x-codeReality": {
+    "symbol": "rust-analyzer cargo nautilus-backtest 0.66.0 engine/impl#[BacktestEngine]set_all_clocks_time()."
+   }
   },
   {
    "file": "crates/common/src/timer.rs",
    "line": 361,
    "title": "    └── run()",
-   "description": "graph ✓ 行號一致\n文檔錨 crates/common/src/timer.rs:333\n註：TimeEventHandler 執行：msgbus tap dispatch → callback.call",
+   "description": "graph ✓ 行號一致\n文檔錨 crates/common/src/timer.rs:361\n註：TimeEventHandler 執行：msgbus tap dispatch → callback.call",
    "pattern": "^[ \\t]*pub\\ fn\\ run\\(self\\)\\ \\{[ \\t]*$",
    "x-codeReality": {
     "symbol": "rust-analyzer cargo nautilus-common 0.66.0 timer/impl#[TimeEventHandler]run()."

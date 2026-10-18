@@ -6,7 +6,7 @@
    "file": "crates/network/src/tls.rs",
    "line": 54,
    "title": "tcp_tls()",
-   "description": "graph ✓ 行號一致\n文檔錨 crates/network/src/tls.rs:33\n註：socket client TLS 包裹入口（socket/client.rs:347 消費）；WS tungstenite 路徑的 TLS 在其 connector 內",
+   "description": "graph ✓ 行號一致\n文檔錨 crates/network/src/tls.rs:54\n註：socket client TLS 包裹入口（socket/client.rs 消費）；WS tungstenite 路徑的 TLS 在其 connector 內",
    "pattern": "^[ \\t]*pub\\(crate\\)\\ async\\ fn\\ tcp_tls<S>\\([ \\t]*$",
    "x-codeReality": {
     "symbol": "rust-analyzer cargo nautilus-network 0.66.0 tls/tcp_tls()."
@@ -16,7 +16,7 @@
    "file": "crates/network/src/tls.rs",
    "line": 69,
    "title": "└── wrap_stream()",
-   "description": "graph ✓ 行號一致\n文檔錨 crates/network/src/tls.rs:48\n註：Mode::Plain 直通；Mode::Tls→rustls TlsConnector 握手（ServerName 驗證）",
+   "description": "graph ✓ 行號一致\n文檔錨 crates/network/src/tls.rs:69\n註：Mode::Plain 直通；Mode::Tls→rustls TlsConnector 握手（ServerName 驗證）",
    "pattern": "^[ \\t]*async\\ fn\\ wrap_stream<S>\\([ \\t]*$",
    "x-codeReality": {
     "symbol": "rust-analyzer cargo nautilus-network 0.66.0 tls/wrap_stream()."
@@ -26,7 +26,7 @@
    "file": "crates/network/src/tls.rs",
    "line": 108,
    "title": "create_tls_config_from_certs_dir()",
-   "description": "graph ✓ 行號一致\n文檔錨 crates/network/src/tls.rs:87\n註：certs 目錄→rustls ClientConfig：webpki roots＋排序後首把 private key＋可選 client auth",
+   "description": "graph ✓ 行號一致\n文檔錨 crates/network/src/tls.rs:108\n註：certs 目錄→rustls ClientConfig：webpki roots＋排序後（list_files :204）首把 private key＋可選 client auth",
    "pattern": "^[ \\t]*pub\\(crate\\)\\ fn\\ create_tls_config_from_certs_dir\\([ \\t]*$",
    "x-codeReality": {
     "symbol": "rust-analyzer cargo nautilus-network 0.66.0 tls/create_tls_config_from_certs_dir()."
@@ -34,10 +34,13 @@
   },
   {
    "file": "crates/network/src/tls.rs",
-   "line": 186,
+   "line": 221,
    "title": "└── load_private_key()",
-   "description": "graph ✓ 行號一致\n文檔錨 crates/network/src/tls.rs:186\n註：PEM key 載入（combined PEM 同檔含 cert 會繼續往下掃）",
-   "pattern": "^[ \\t]*fn\\ load_private_key\\(path:\\ \\&Path\\)\\ \\->\\ anyhow::Result<PrivateKeyDer<'static>>\\ \\{[ \\t]*$"
+   "description": "graph ✓ 行號一致\n文檔錨 crates/network/src/tls.rs:221\n註：PEM key 載入（PKCS8→PKCS1→SEC1 依序嘗試；無 key 回 None；malformed PEM block 跳過但 I/O 錯誤傳播）",
+   "pattern": "^[ \\t]*fn\\ load_private_key\\(path:\\ \\&Path\\)\\ \\->\\ anyhow::Result<Option<PrivateKeyDer<'static>>>\\ \\{[ \\t]*$",
+   "x-codeReality": {
+    "symbol": "rust-analyzer cargo nautilus-network 0.66.0 tls/load_private_key()."
+   }
   }
  ]
 }

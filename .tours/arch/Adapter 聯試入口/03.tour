@@ -1,12 +1,12 @@
 {
  "title": "03 - 場景 3：data_tester 訂閱驗證鏈（subscribe→收到資料→列印）",
- "description": "7 幀 → 7 步；0 幀跳過（無——例：無）。\ngraph 重錨分佈：same:7",
+ "description": "7 幀 → 7 步；0 幀跳過（無——例：無）。\ngraph 重錨分佈：moved:7",
  "steps": [
   {
    "file": "crates/testkit/src/testers/data/actor.rs",
    "line": 63,
    "title": "DataTester::on_start()",
-   "description": "graph ✓ 行號一致\n文檔錨 crates/testkit/src/testers/data/actor.rs:62\n註：start_trader 後觸發：逐 instrument 依 config 旗標訂閱/請求",
+   "description": "graph +1 → :63\n文檔錨 crates/testkit/src/testers/data/actor.rs:62\n註：start_trader 後觸發：逐 instrument 依 config 旗標訂閱/請求",
    "pattern": "^[ \\t]*fn\\ on_start\\(\\&mut\\ self\\)\\ \\->\\ anyhow::Result<\\(\\)>\\ \\{[ \\t]*$",
    "x-codeReality": {
     "symbol": "rust-analyzer cargo nautilus-testkit 0.66.0 testers/data/actor/impl#[DataTester][DataActor]on_start()."
@@ -14,30 +14,39 @@
   },
   {
    "file": "crates/common/src/actor/data_actor.rs",
-   "line": 4228,
+   "line": 4674,
    "title": "├── subscribe_book_at_interval()",
-   "description": "graph ✓ 行號一致\n文檔錨 crates/common/src/actor/data_actor.rs:4228\n註：binance data_tester 主訂閱（book_interval_ms 週期書本）",
-   "pattern": "^[ \\t]*pub\\ fn\\ subscribe_book_at_interval\\([ \\t]*$"
+   "description": "graph +446 → :4674\n文檔錨 crates/common/src/actor/data_actor.rs:4228\n註：binance data_tester 主訂閱（book_interval_ms 週期書本）",
+   "pattern": "^[ \\t]*pub\\ fn\\ subscribe_book_at_interval\\([ \\t]*$",
+   "x-codeReality": {
+    "symbol": "rust-analyzer cargo nautilus-common 0.66.0 actor/data_actor/impl#[DataActorCore]subscribe_book_at_interval()."
+   }
   },
   {
    "file": "crates/common/src/actor/data_actor.rs",
-   "line": 4260,
+   "line": 4707,
    "title": "├── subscribe_trades()",
-   "description": "graph ✓ 行號一致\n文檔錨 crates/common/src/actor/data_actor.rs:4260\n註：databento 型腳本用（subscribe_trades=True）",
-   "pattern": "^[ \\t]*pub\\ fn\\ subscribe_trades\\([ \\t]*$"
+   "description": "graph +447 → :4707\n文檔錨 crates/common/src/actor/data_actor.rs:4260\n註：databento 型腳本用（subscribe_trades=True）",
+   "pattern": "^[ \\t]*pub\\ fn\\ subscribe_trades\\([ \\t]*$",
+   "x-codeReality": {
+    "symbol": "rust-analyzer cargo nautilus-common 0.66.0 actor/data_actor/impl#[DataActorCore]subscribe_trades()."
+   }
   },
   {
    "file": "crates/common/src/actor/data_actor.rs",
-   "line": 5040,
+   "line": 5513,
    "title": "├── request_instruments()",
-   "description": "graph ✓ 行號一致\n文檔錨 crates/common/src/actor/data_actor.rs:5040\n註：request_instruments 旗標：venue 商品定義全量拉取",
-   "pattern": "^[ \\t]*pub\\ fn\\ request_instruments\\([ \\t]*$"
+   "description": "graph +473 → :5513\n文檔錨 crates/common/src/actor/data_actor.rs:5040\n註：request_instruments 旗標：venue 商品定義全量拉取",
+   "pattern": "^[ \\t]*pub\\ fn\\ request_instruments\\([ \\t]*$",
+   "x-codeReality": {
+    "symbol": "rust-analyzer cargo nautilus-common 0.66.0 actor/data_actor/impl#[DataActorCore]request_instruments()."
+   }
   },
   {
    "file": "crates/testkit/src/testers/data/actor.rs",
    "line": 389,
    "title": "├── DataTester::on_book()",
-   "description": "graph ✓ 行號一致\n文檔錨 crates/testkit/src/testers/data/actor.rs:381\n註：驗證點：收到書本→log_data 才 pprint（data engine 分派，非 on_start 呼叫）",
+   "description": "graph +8 → :389\n文檔錨 crates/testkit/src/testers/data/actor.rs:381\n註：驗證點：收到書本→log_data 才 pprint（data engine 分派，非 on_start 呼叫）",
    "pattern": "^[ \\t]*fn\\ on_book\\(\\&mut\\ self,\\ book:\\ \\&OrderBook\\)\\ \\->\\ anyhow::Result<\\(\\)>\\ \\{[ \\t]*$",
    "x-codeReality": {
     "symbol": "rust-analyzer cargo nautilus-testkit 0.66.0 testers/data/actor/impl#[DataTester][DataActor]on_book()."
@@ -47,7 +56,7 @@
    "file": "crates/testkit/src/testers/data/actor.rs",
    "line": 429,
    "title": "├── DataTester::on_quote()",
-   "description": "graph ✓ 行號一致\n文檔錨 crates/testkit/src/testers/data/actor.rs:417\n註：驗證點：報價列印——沒輸出先查腳本 kwargs（config 預設全 false）",
+   "description": "graph +12 → :429\n文檔錨 crates/testkit/src/testers/data/actor.rs:417\n註：驗證點：報價列印——沒輸出先查腳本 kwargs（config 預設全 false）",
    "pattern": "^[ \\t]*fn\\ on_quote\\(\\&mut\\ self,\\ quote:\\ \\&QuoteTick\\)\\ \\->\\ anyhow::Result<\\(\\)>\\ \\{[ \\t]*$",
    "x-codeReality": {
     "symbol": "rust-analyzer cargo nautilus-testkit 0.66.0 testers/data/actor/impl#[DataTester][DataActor]on_quote()."
@@ -57,7 +66,7 @@
    "file": "crates/testkit/src/testers/data/actor.rs",
    "line": 515,
    "title": "└── DataTester::on_historical_trades()",
-   "description": "graph ✓ 行號一致\n文檔錨 crates/testkit/src/testers/data/actor.rs:480\n註：request_* 回應：印前 5 筆＋總數",
+   "description": "graph +35 → :515\n文檔錨 crates/testkit/src/testers/data/actor.rs:480\n註：request_* 回應：印前 5 筆＋總數",
    "pattern": "^[ \\t]*fn\\ on_historical_trades\\(\\&mut\\ self,\\ trades:\\ \\&\\[TradeTick\\]\\)\\ \\->\\ anyhow::Result<\\(\\)>\\ \\{[ \\t]*$",
    "x-codeReality": {
     "symbol": "rust-analyzer cargo nautilus-testkit 0.66.0 testers/data/actor/impl#[DataTester][DataActor]on_historical_trades()."

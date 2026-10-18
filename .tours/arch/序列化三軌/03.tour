@@ -16,7 +16,7 @@
    "file": "crates/model/src/data/bar.rs",
    "line": 1257,
    "title": "└── Bar::get_metadata()",
-   "description": "graph ✓ 行號一致\n文檔錨 crates/model/src/data/bar.rs:1134\n註：精度來源=建構參數（Quote/Trade/Delta/Depth wrangler 同型）",
+   "description": "graph ✓ 行號一致\n文檔錨 crates/model/src/data/bar.rs:1257\n註：精度來源=建構參數（Quote/Trade/Delta/Depth wrangler 同型）",
    "pattern": "^[ \\t]*pub\\ fn\\ get_metadata\\([ \\t]*$",
    "x-codeReality": {
     "symbol": "rust-analyzer cargo nautilus-model 0.66.0 data/bar/impl#[Bar]get_metadata()."

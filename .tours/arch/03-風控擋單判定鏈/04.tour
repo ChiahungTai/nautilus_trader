@@ -1,12 +1,12 @@
 {
- "title": "04 - 場景 4：繞徑對照——誰不經 risk（排查「沒被擋」先看這裡）",
- "description": "10 幀 → 10 步；0 幀跳過（無——例：無）。\ngraph 重錨分佈：same:10",
+ "title": "03 - 風控擋單判定鏈｜場景 4：繞徑對照——誰不經 risk（排查「沒被擋」先看這裡）",
+ "description": "10 幀 → 10 步；0 幀跳過（無——例：無）。\ngraph 重錨分佈：moved:10",
  "steps": [
   {
    "file": "crates/trading/src/strategy/mod.rs",
    "line": 175,
    "title": "submit_order",
-   "description": "graph ✓ 行號一致\n文檔錨 crates/trading/src/strategy/mod.rs:143\n註：routing 三岔在 :209-215（emulation→algo→risk）",
+   "description": "graph +32 → :175\n文檔錨 crates/trading/src/strategy/mod.rs:143\n註：routing 三岔在 :209-215（emulation→algo→risk）",
    "pattern": "^[ \\t]*fn\\ submit_order\\([ \\t]*$",
    "x-codeReality": {
     "symbol": "rust-analyzer cargo nautilus-trading 0.66.0 strategy/Strategy#submit_order()."
@@ -16,7 +16,7 @@
    "file": "crates/trading/src/strategy/mod.rs",
    "line": 2441,
    "title": "├── send_emulator_command",
-   "description": "graph ✓ 行號一致\n文檔錨 crates/trading/src/strategy/mod.rs:2219\n註：emulation_trigger≠NoTrigger→order_emulator_execute（switchboard.rs:219）",
+   "description": "graph +222 → :2441\n文檔錨 crates/trading/src/strategy/mod.rs:2219\n註：emulation_trigger≠NoTrigger→order_emulator_execute（switchboard.rs:219）",
    "pattern": "^[ \\t]*fn\\ send_emulator_command\\(command:\\ TradingCommand\\)\\ \\{[ \\t]*$",
    "x-codeReality": {
     "symbol": "rust-analyzer cargo nautilus-trading 0.66.0 strategy/send_emulator_command()."
@@ -26,7 +26,7 @@
    "file": "crates/execution/src/order_emulator/emulator.rs",
    "line": 487,
    "title": "│   └── execute",
-   "description": "graph ✓ 行號一致\n文檔錨 crates/execution/src/order_emulator/emulator.rs:486\n註：emulator 收單（endpoint 註冊 :111/:127）",
+   "description": "graph +1 → :487\n文檔錨 crates/execution/src/order_emulator/emulator.rs:486\n註：emulator 收單（endpoint 註冊 :111/:127）",
    "pattern": "^[ \\t]*pub\\ fn\\ execute\\(\\&mut\\ self,\\ command:\\ TradingCommand\\)\\ \\{[ \\t]*$",
    "x-codeReality": {
     "symbol": "rust-analyzer cargo nautilus-execution 0.66.0 order_emulator/emulator/impl#[OrderEmulator]execute()."
@@ -36,7 +36,7 @@
    "file": "crates/execution/src/order_emulator/emulator.rs",
    "line": 560,
    "title": "│       └── handle_submit_order",
-   "description": "graph ✓ 行號一致\n文檔錨 crates/execution/src/order_emulator/emulator.rs:544\n註：訂單入 matching core 本地模擬（非同步）",
+   "description": "graph +16 → :560\n文檔錨 crates/execution/src/order_emulator/emulator.rs:544\n註：訂單入 matching core 本地模擬（非同步）",
    "pattern": "^[ \\t]*pub\\ fn\\ handle_submit_order\\(\\&mut\\ self,\\ command:\\ \\&SubmitOrder\\)\\ \\{[ \\t]*$",
    "x-codeReality": {
     "symbol": "rust-analyzer cargo nautilus-execution 0.66.0 order_emulator/emulator/impl#[OrderEmulator]handle_submit_order()."
@@ -46,7 +46,7 @@
    "file": "crates/execution/src/order_emulator/emulator.rs",
    "line": 1259,
    "title": "│           └── fill_limit_order",
-   "description": "graph ✓ 行號一致\n文檔錨 crates/execution/src/order_emulator/emulator.rs:1256\n註：行情驅動釋放（iterate_orders :1059→trigger :1225）",
+   "description": "graph +3 → :1259\n文檔錨 crates/execution/src/order_emulator/emulator.rs:1256\n註：行情驅動釋放（iterate_orders :1059→trigger :1225）",
    "pattern": "^[ \\t]*pub\\ fn\\ fill_limit_order\\(\\&mut\\ self,\\ client_order_id:\\ ClientOrderId\\)\\ \\{[ \\t]*$",
    "x-codeReality": {
     "symbol": "rust-analyzer cargo nautilus-execution 0.66.0 order_emulator/emulator/impl#[OrderEmulator]fill_limit_order()."
@@ -56,7 +56,7 @@
    "file": "crates/execution/src/order_emulator/emulator.rs",
    "line": 1772,
    "title": "│               └── send_exec_command",
-   "description": "graph ✓ 行號一致\n文檔錨 crates/execution/src/order_emulator/emulator.rs:1779\n註：釋出直達 ExecEngine :1412／:1547——全程零 risk 檢查",
+   "description": "graph -7 → :1772\n文檔錨 crates/execution/src/order_emulator/emulator.rs:1779\n註：釋出直達 ExecEngine :1412／:1547——全程零 risk 檢查",
    "pattern": "^[ \\t]*fn\\ send_exec_command\\(\\&self,\\ command:\\ TradingCommand\\)\\ \\{[ \\t]*$",
    "x-codeReality": {
     "symbol": "rust-analyzer cargo nautilus-execution 0.66.0 order_emulator/emulator/impl#[OrderEmulator]send_exec_command()."
@@ -66,7 +66,7 @@
    "file": "crates/trading/src/strategy/mod.rs",
    "line": 2447,
    "title": "├── send_algo_command",
-   "description": "graph ✓ 行號一致\n文檔錨 crates/trading/src/strategy/mod.rs:2225\n註：exec_algorithm→\"<algo>.execute\" endpoint；主單不經 risk",
+   "description": "graph +222 → :2447\n文檔錨 crates/trading/src/strategy/mod.rs:2225\n註：exec_algorithm→\"<algo>.execute\" endpoint；主單不經 risk",
    "pattern": "^[ \\t]*fn\\ send_algo_command\\(command:\\ SubmitOrder,\\ exec_algorithm_id:\\ ExecAlgorithmId\\)\\ \\{[ \\t]*$",
    "x-codeReality": {
     "symbol": "rust-analyzer cargo nautilus-trading 0.66.0 strategy/send_algo_command()."
@@ -76,7 +76,7 @@
    "file": "crates/trading/src/algorithm/mod.rs",
    "line": 1012,
    "title": "│   └── submit_order",
-   "description": "graph ✓ 行號一致\n文檔錨 crates/trading/src/algorithm/mod.rs:732\n註：algo spawn 的子單回送 risk（risk_engine_queue_execute :790）",
+   "description": "graph +280 → :1012\n文檔錨 crates/trading/src/algorithm/mod.rs:732\n註：algo spawn 的子單回送 risk（risk_engine_queue_execute :790）",
    "pattern": "^[ \\t]*fn\\ submit_order\\([ \\t]*$",
    "x-codeReality": {
     "symbol": "rust-analyzer cargo nautilus-trading 0.66.0 algorithm/ExecutionAlgorithm#submit_order()."
@@ -86,7 +86,7 @@
    "file": "crates/trading/src/strategy/mod.rs",
    "line": 599,
    "title": "└── cancel_order",
-   "description": "graph ✓ 行號一致\n文檔錨 crates/trading/src/strategy/mod.rs:628\n註：cancel 家族（cancel_all/query 同型 :704/:948/:1252）",
+   "description": "graph -29 → :599\n文檔錨 crates/trading/src/strategy/mod.rs:628\n註：cancel 家族（cancel_all/query 同型 :704/:948/:1252）",
    "pattern": "^[ \\t]*fn\\ cancel_order\\([ \\t]*$",
    "x-codeReality": {
     "symbol": "rust-analyzer cargo nautilus-trading 0.66.0 strategy/Strategy#cancel_order()."
@@ -96,7 +96,7 @@
    "file": "crates/trading/src/strategy/mod.rs",
    "line": 2461,
    "title": "    └── send_exec_command",
-   "description": "graph ✓ 行號一致\n文檔錨 crates/trading/src/strategy/mod.rs:2239\n註：直達 ExecEngine.queue_execute——不經 risk",
+   "description": "graph +222 → :2461\n文檔錨 crates/trading/src/strategy/mod.rs:2239\n註：直達 ExecEngine.queue_execute——不經 risk",
    "pattern": "^[ \\t]*fn\\ send_exec_command\\(command:\\ TradingCommand\\)\\ \\{[ \\t]*$",
    "x-codeReality": {
     "symbol": "rust-analyzer cargo nautilus-trading 0.66.0 strategy/send_exec_command()."

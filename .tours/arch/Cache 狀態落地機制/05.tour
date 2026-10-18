@@ -1,12 +1,12 @@
 {
  "title": "05 - 場景 5：收尾落地（dispose 鏈——buffer 的最後 flush 點）",
- "description": "10 幀 → 10 步；0 幀跳過（無——例：無）。\ngraph 重錨分佈：same:10",
+ "description": "10 幀 → 10 步；0 幀跳過（無——例：無）。\ngraph 重錨分佈：moved:10",
  "steps": [
   {
    "file": "crates/system/src/kernel.rs",
    "line": 1034,
    "title": "NautilusKernel::dispose()",
-   "description": "graph ✓ 行號一致\n文檔錨 crates/system/src/kernel.rs:925\n註：收尾總入口：stop→save→依序 dispose 引擎與 cache（:977）",
+   "description": "graph +109 → :1034\n文檔錨 crates/system/src/kernel.rs:925\n註：收尾總入口：stop→save→依序 dispose 引擎與 cache（:977）",
    "pattern": "^[ \\t]*pub\\ fn\\ dispose\\(\\&mut\\ self\\)\\ \\{[ \\t]*$",
    "x-codeReality": {
     "symbol": "rust-analyzer cargo nautilus-system 0.66.0 kernel/impl#[NautilusKernel]dispose()."
@@ -16,7 +16,7 @@
    "file": "crates/system/src/kernel.rs",
    "line": 979,
    "title": "├── save_trader_state",
-   "description": "graph ✓ 行號一致\n文檔錨 crates/system/src/kernel.rs:870\n註：state_save_armed 一次性消費（mem::take）",
+   "description": "graph +109 → :979\n文檔錨 crates/system/src/kernel.rs:870\n註：state_save_armed 一次性消費（mem::take）",
    "pattern": "^[ \\t]*pub\\ fn\\ save_trader_state\\(\\&mut\\ self\\)\\ \\->\\ anyhow::Result<\\(\\)>\\ \\{[ \\t]*$",
    "x-codeReality": {
     "symbol": "rust-analyzer cargo nautilus-system 0.66.0 kernel/impl#[NautilusKernel]save_trader_state()."
@@ -26,7 +26,7 @@
    "file": "crates/system/src/trader.rs",
    "line": 1632,
    "title": "│   └── Trader::save_state()",
-   "description": "graph ✓ 行號一致\n文檔錨 crates/system/src/trader.rs:1901\n註：註冊序遍歷 save callback——錯誤彙總不短路",
+   "description": "graph -269 → :1632\n文檔錨 crates/system/src/trader.rs:1901\n註：註冊序遍歷 save callback——錯誤彙總不短路",
    "pattern": "^[ \\t]*pub\\(crate\\)\\ fn\\ save_state\\(trader:\\ \\&Rc<RefCell<Self>>\\)\\ \\->\\ anyhow::Result<\\(\\)>\\ \\{[ \\t]*$",
    "x-codeReality": {
     "symbol": "rust-analyzer cargo nautilus-system 0.66.0 trader/impl#[Trader]save_state()."
@@ -36,7 +36,7 @@
    "file": "crates/common/src/cache/mod.rs",
    "line": 952,
    "title": "│       └── Cache::update_actor_state()",
-   "description": "graph ✓ 行號一致\n文檔錨 crates/common/src/cache/mod.rs:2801\n註：encode bytes map→database.update_actor",
+   "description": "graph -1849 → :952\n文檔錨 crates/common/src/cache/mod.rs:2801\n註：encode bytes map→database.update_actor",
    "pattern": "^[ \\t]*pub\\ fn\\ update_actor_state\\([ \\t]*$",
    "x-codeReality": {
     "symbol": "rust-analyzer cargo nautilus-common 0.66.0 cache/impl#[Cache]update_actor_state()."
@@ -46,7 +46,7 @@
    "file": "crates/infrastructure/src/redis/cache.rs",
    "line": 1852,
    "title": "│           └── RedisCacheDatabaseAdapter::update_actor()",
-   "description": "graph ✓ 行號一致\n文檔錨 crates/infrastructure/src/redis/cache.rs:1783\n註：key=actors:<id>:state",
+   "description": "graph +69 → :1852\n文檔錨 crates/infrastructure/src/redis/cache.rs:1783\n註：key=actors:<id>:state",
    "pattern": "^[ \\t]*fn\\ update_actor\\([ \\t]*$",
    "x-codeReality": {
     "symbol": "rust-analyzer cargo nautilus-infrastructure 0.66.0 redis/cache/impl#[RedisCacheDatabaseAdapter][CacheDatabaseAdapter]update_actor()."
@@ -56,7 +56,7 @@
    "file": "crates/infrastructure/src/redis/cache.rs",
    "line": 1301,
    "title": "│               └── RedisCacheDatabaseAdapter::update_state()",
-   "description": "graph ✓ 行號一致\n文檔錨 crates/infrastructure/src/redis/cache.rs:1275\n註：map 序列化→insert 命令入 channel",
+   "description": "graph +26 → :1301\n文檔錨 crates/infrastructure/src/redis/cache.rs:1275\n註：map 序列化→insert 命令入 channel",
    "pattern": "^[ \\t]*fn\\ update_state\\(\\&self,\\ key:\\ String,\\ state:\\ \\&AHashMap<String,\\ Bytes>\\)\\ \\->\\ anyhow::Result<\\(\\)>\\ \\{[ \\t]*$",
    "x-codeReality": {
     "symbol": "rust-analyzer cargo nautilus-infrastructure 0.66.0 redis/cache/impl#[RedisCacheDatabaseAdapter]update_state()."
@@ -66,7 +66,7 @@
    "file": "crates/common/src/cache/mod.rs",
    "line": 2093,
    "title": "└── Cache::dispose()",
-   "description": "graph ✓ 行號一致\n文檔錨 crates/common/src/cache/mod.rs:3928\n註：reset 記憶體→database.close()",
+   "description": "graph -1835 → :2093\n文檔錨 crates/common/src/cache/mod.rs:3928\n註：reset 記憶體→database.close()",
    "pattern": "^[ \\t]*pub\\ fn\\ dispose\\(\\&mut\\ self\\)\\ \\{[ \\t]*$",
    "x-codeReality": {
     "symbol": "rust-analyzer cargo nautilus-common 0.66.0 cache/impl#[Cache]dispose()."
@@ -74,23 +74,29 @@
   },
   {
    "file": "crates/infrastructure/src/redis/cache.rs",
-   "line": 1301,
+   "line": 1327,
    "title": "    └── RedisCacheDatabaseAdapter::close()",
-   "description": "graph ✓ 行號一致\n文檔錨 crates/infrastructure/src/redis/cache.rs:1301\n註：trait 轉接",
-   "pattern": "^[ \\t]*fn\\ close\\(\\&mut\\ self\\)\\ \\->\\ anyhow::Result<\\(\\)>\\ \\{[ \\t]*$"
+   "description": "graph +26 → :1327\n文檔錨 crates/infrastructure/src/redis/cache.rs:1301\n註：trait 轉接",
+   "pattern": "^[ \\t]*fn\\ close\\(\\&mut\\ self\\)\\ \\->\\ anyhow::Result<\\(\\)>\\ \\{[ \\t]*$",
+   "x-codeReality": {
+    "symbol": "rust-analyzer cargo nautilus-infrastructure 0.66.0 redis/cache/impl#[RedisCacheDatabaseAdapter][CacheDatabaseAdapter]close()."
+   }
   },
   {
    "file": "crates/infrastructure/src/redis/cache.rs",
-   "line": 371,
+   "line": 379,
    "title": "        └── RedisCacheDatabase::close()",
-   "description": "graph ✓ 行號一致\n文檔錨 crates/infrastructure/src/redis/cache.rs:371\n註：送 Close 命令→blocking_recv 等背景 task 結束",
-   "pattern": "^[ \\t]*pub\\ fn\\ close\\(\\&mut\\ self\\)\\ \\{[ \\t]*$"
+   "description": "graph +8 → :379\n文檔錨 crates/infrastructure/src/redis/cache.rs:371\n註：送 Close 命令→blocking_recv 等背景 task 結束",
+   "pattern": "^[ \\t]*pub\\ fn\\ close\\(\\&mut\\ self\\)\\ \\{[ \\t]*$",
+   "x-codeReality": {
+    "symbol": "rust-analyzer cargo nautilus-infrastructure 0.66.0 redis/cache/impl#[RedisCacheDatabase]close()."
+   }
   },
   {
    "file": "crates/infrastructure/src/redis/cache.rs",
    "line": 723,
    "title": "            └── handle_command",
-   "description": "graph ✓ 行號一致\n文檔錨 crates/infrastructure/src/redis/cache.rs:710\n註：Close 分支：drain 殘餘 buffer 後 break——最後的 flush 點",
+   "description": "graph +13 → :723\n文檔錨 crates/infrastructure/src/redis/cache.rs:710\n註：Close 分支：drain 殘餘 buffer 後 break——最後的 flush 點",
    "pattern": "^[ \\t]*async\\ fn\\ handle_command\\([ \\t]*$",
    "x-codeReality": {
     "symbol": "rust-analyzer cargo nautilus-infrastructure 0.66.0 redis/cache/handle_command()."

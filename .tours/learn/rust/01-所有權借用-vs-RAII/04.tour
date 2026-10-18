@@ -13,19 +13,19 @@
    }
   },
   {
-   "file": "crates/common/src/throttler.rs",
-   "line": 125,
-   "title": "Rc<RefCell<dyn Clock>>",
+      "file": "crates/common/src/throttler.rs",
+      "line": 136,
+      "title": "Rc<RefCell<dyn Clock>>",
    "description": "`clock: Rc<RefCell<dyn Clock>>`——單執行緒 shared mutable 的標準配方：多個 Throttler 共用同一個時鐘（`:354` 實讀 `self.clock.borrow().timestamp_ns()`）。C++: `shared_ptr<Clock>` 直接改（需自備 mutex）；Python: 天生就是這樣（每個屬性都是共享可變）。↔ Rust 拆兩層：`Rc` 管共享、`RefCell` 管可變——借用檢查從編譯期搬到 runtime（撞車 panic 而非 UB，見 [借用與可變參考：共享或獨佔#6]）。",
    "pattern": "^[ \\t]*clock:\\ Rc<RefCell<dyn\\ Clock>>,$"
   },
-  {
-   "file": "crates/common/src/timer.rs",
-   "line": 210,
-   "title": "clone 增計數，O(1)",
-   "description": "`Rc::clone` 的成本是計數 +1（O(1)），**不是深複製**——`TimeEventCallback` 三 variant 的 clone（`timer.rs:201-206`，兩個 `Arc` 一個 `Rc`）都是這個語意。C++ shared_ptr 複製同 O(1)；最大差異在 Rust 的 `.clone()` 呼叫點在源碼上**顯式可見**，code review 時共享行為無所遁形，C++ 複製 shared_ptr 也顯式、但裸指標複製與它外形無異。Python: 賦值即計數 +1，且你看不見。注意 `Rc` 是非原子計數——跨執行緒要用 `Arc`（下一步）。",
-   "pattern": "^impl\\ Clone\\ for\\ TimeEventCallback\\ \\{$"
-  },
+    {
+      "file": "crates/common/src/timer.rs",
+      "line": 252,
+      "title": "clone 增計數，O(1)",
+      "description": "`Rc::clone` 的成本是計數 +1（O(1)），**不是深複製**——`TimeEventCallback` 三 variant 的 clone（`timer.rs:255-259`，兩個 `Arc` 一個 `Rc`）都是這個語意。C++ shared_ptr 複製同 O(1)；最大差異在 Rust 的 `.clone()` 呼叫點在源碼上**顯式可見**，code review 時共享行為無所遁形，C++ 複製 shared_ptr 也顯式、但裸指標複製與它外形無異。Python: 賦值即計數 +1，且你看不見。注意 `Rc` 是非原子計數——跨執行緒要用 `Arc`（下一步）。",
+      "pattern": "^pub\\ enum\\ TimeEventCallback\\ \\{$"
+    },
   {
    "file": "crates/common/src/cache/quote.rs",
    "line": 41,
@@ -33,10 +33,10 @@
    "description": "QuoteCache 的 doc comment 直接寫出設計哲學：「not thread-safe. If shared across threads, wrap it in `Arc<RwLock<QuoteCache>>` or `Arc<Mutex<QuoteCache>>`」。↔ C++: `shared_ptr<QuoteCache>` + 自備鎖，全靠紀律；Python: GIL 代你序列化（也是代價）。Rust 把「誰能變誰」的決策從 struct 作者移交給**使用者**——**領域模型型別**零內部可變性（`RwLock` 欄位在 model/core/trading 不存在），共享與同步的複雜度只出現在真正需要的呼叫端（common 基礎設施的 `RefCell` 註冊表是另一層故事，見第二條第六步）。",
    "pattern": "^[ \\t]*///\\ synchronization\\ primitive\\ such\\ as\\ `Arc<RwLock<QuoteCache>>`\\ or\\ `Arc<Mutex<QuoteCache>>`\\.$"
   },
-  {
-   "file": "crates/common/src/clock.rs",
-   "line": 274,
-   "title": "Box — 獨佔的第三兄弟",
+    {
+      "file": "crates/common/src/clock/api.rs",
+      "line": 493,
+      "title": "Box — 獨佔的第三兄弟",
    "description": "`Box<dyn Fn() -> UnixNanos + 'a>`——`Box` ≈ C++ `unique_ptr`：獨佔、heap 配置、這裡是為了型別抹除（`dyn`）。C++: 型別抹除同 `std::function`，但 `std::function` **可複製**（連 target 一起拷）；`Box<dyn Fn>` move-only、不可 Clone——更貼切的對照是 C++23 的 `std::move_only_function`。dangling capture 是兩者共同的經典炸彈，Rust 用 `+ 'a` 編譯期擋下。三兄弟對照：C++ 兩件（unique_ptr/shared_ptr）映射 Rust 三件——Box→unique_ptr、Rc→shared_ptr 的非原子版（C++ 標準庫沒有）、Arc→shared_ptr。Python: 一律引用計數，沒有這層選擇。",
    "pattern": "^[ \\t]*timestamp_ns:\\ Box<dyn\\ Fn\\(\\)\\ ->\\ UnixNanos\\ \\+\\ 'a>,$"
   },

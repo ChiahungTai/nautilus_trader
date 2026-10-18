@@ -23,18 +23,24 @@
    }
   },
   {
-   "file": "crates/common/src/clock.rs",
-   "line": 1016,
+   "file": "crates/common/src/clock/virtual.rs",
+   "line": 198,
    "title": "scheduled_event()",
-   "description": "graph ✓ 行號一致\n文檔錨 crates/common/src/clock.rs:1016\n註：TestClock timer_queue 入堆幀（每次排程配新 UUID4）",
-   "pattern": "^[ \\t]*fn\\ scheduled_event\\(timer:\\ \\&TestTimer\\)\\ \\->\\ ScheduledTimeEvent\\ \\{[ \\t]*$"
+   "description": "graph ✓ 行號一致\n文檔錨 crates/common/src/clock/virtual.rs:198\n註：VirtualClock timer_queue 入堆幀（每次排程配新 UUID4）",
+   "pattern": "^[ \\t]*fn\\ scheduled_event\\(timer:\\ \\&VirtualTimer\\)\\ \\->\\ ScheduledTimeEvent\\ \\{[ \\t]*$",
+   "x-codeReality": {
+    "symbol": "rust-analyzer cargo nautilus-common 0.66.0 clock/virtual_clock/impl#[VirtualClock]scheduled_event()."
+   }
   },
   {
    "file": "crates/common/src/timer.rs",
-   "line": 124,
+   "line": 183,
    "title": "└── cmp()",
-   "description": "graph ✓ 行號一致\n文檔錨 crates/common/src/timer.rs:124\n註：clock 層 heap 鍵：ts_event→name→ts_init→event_id 字串（max-heap 反序）",
-   "pattern": "^[ \\t]*fn\\ cmp\\(\\&self,\\ other:\\ \\&Self\\)\\ \\->\\ Ordering\\ \\{[ \\t]*$"
+   "description": "graph ✓ 行號一致\n文檔錨 crates/common/src/timer.rs:183\n註：clock 層 heap 鍵：ts_event→name→ts_init→event_id 字串（max-heap 反序）",
+   "pattern": "^[ \\t]*fn\\ cmp\\(\\&self,\\ other:\\ \\&Self\\)\\ \\->\\ Ordering\\ \\{[ \\t]*$",
+   "x-codeReality": {
+    "symbol": "rust-analyzer cargo nautilus-common 0.66.0 timer/impl#[ScheduledTimeEvent][Ord]cmp()."
+   }
   }
  ]
 }

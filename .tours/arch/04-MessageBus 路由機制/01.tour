@@ -1,19 +1,22 @@
 {
- "title": "01 - 場景 1：typed 訂閱鏈（Actor `subscribe_bars` → `TopicRouter`）",
- "description": "10 幀 → 10 步；0 幀跳過（無——例：無）。\ngraph 重錨分佈：not-in-graph:2 same:8",
+ "title": "04 - MessageBus 路由機制｜場景 1：typed 訂閱鏈（Actor `subscribe_bars` → `TopicRouter`）",
+ "description": "10 幀 → 10 步；0 幀跳過（無——例：無）。\ngraph 重錨分佈：moved:7 not-in-graph:1 same:2",
  "steps": [
   {
    "file": "crates/common/src/actor/data_actor.rs",
-   "line": 1697,
+   "line": 1823,
    "title": "subscribe_bars",
-   "description": "graph ✓ 行號一致\n文檔錨 crates/common/src/actor/data_actor.rs:1697\n註：DataActor trait 入口（策略/actor 呼叫）",
-   "pattern": "^[ \\t]*fn\\ subscribe_bars\\([ \\t]*$"
+   "description": "graph +126 → :1823\n文檔錨 crates/common/src/actor/data_actor.rs:1697\n註：DataActor trait 入口（策略/actor 呼叫）",
+   "pattern": "^[ \\t]*fn\\ subscribe_bars\\([ \\t]*$",
+   "x-codeReality": {
+    "symbol": "rust-analyzer cargo nautilus-common 0.66.0 actor/data_actor/DataActor#subscribe_bars()."
+   }
   },
   {
    "file": "crates/model/src/data/bar.rs",
    "line": 848,
    "title": "├── BarType::standard",
-   "description": "graph ✓ 行號一致\n文檔錨 crates/model/src/data/bar.rs:725\n註：Composite→Standard 萃取；aggregator 以 standard type 發佈",
+   "description": "graph +123 → :848\n文檔錨 crates/model/src/data/bar.rs:725\n註：Composite→Standard 萃取；aggregator 以 standard type 發佈",
    "pattern": "^[ \\t]*pub\\ fn\\ standard\\(\\&self\\)\\ \\->\\ Self\\ \\{[ \\t]*$",
    "x-codeReality": {
     "symbol": "rust-analyzer cargo nautilus-model 0.66.0 data/bar/impl#[BarType]standard()."
@@ -23,7 +26,7 @@
    "file": "crates/common/src/msgbus/switchboard.rs",
    "line": 696,
    "title": "├── get_bars_topic",
-   "description": "文檔錨 crates/common/src/msgbus/switchboard.rs:649\n註：topic 真相源 wrapper：data.bars.{bar_type}",
+   "description": "graph +47 → :696\n文檔錨 crates/common/src/msgbus/switchboard.rs:649\n註：topic 真相源 wrapper：data.bars.{bar_type}",
    "pattern": "^[ \\t]*get_bars_topic\\(bar_type:\\ BarType\\)\\ \\->\\ MStr<Topic>,[ \\t]*$",
    "x-codeReality": {
     "symbol": "rust-analyzer cargo nautilus-common 0.66.0 msgbus/switchboard/get_bars_topic()."
@@ -33,28 +36,34 @@
    "file": "crates/common/src/actor/data_actor.rs",
    "line": 1710,
    "title": "├── TypedHandler::from",
-   "description": "文檔錨 crates/common/src/actor/data_actor.rs:1710\n註：建立送達閉包：actor.handle_bar(bar)＝最終送達點",
-   "pattern": "^[ \\t]*let\\ handler\\ =\\ TypedHandler::from\\(move\\ \\|bar:\\ \\&Bar\\|\\ \\{[ \\t]*$"
+   "description": "graph 未索引；substring 判定 drift-far\n文檔錨 crates/common/src/actor/data_actor.rs:1710\n註：建立送達閉包：actor.handle_bar(bar)＝最終送達點",
+   "pattern": "^[ \\t]*///[ \\t]*$"
   },
   {
    "file": "crates/common/src/actor/data_actor.rs",
-   "line": 4286,
+   "line": 4733,
    "title": "└── DataActorCore::subscribe_bars",
-   "description": "graph ✓ 行號一致\n文檔錨 crates/common/src/actor/data_actor.rs:4286\n註：雙動作：本地訂閱＋發 SubscribeBars command",
-   "pattern": "^[ \\t]*pub\\ fn\\ subscribe_bars\\([ \\t]*$"
+   "description": "graph +447 → :4733\n文檔錨 crates/common/src/actor/data_actor.rs:4286\n註：雙動作：本地訂閱＋發 SubscribeBars command",
+   "pattern": "^[ \\t]*pub\\ fn\\ subscribe_bars\\([ \\t]*$",
+   "x-codeReality": {
+    "symbol": "rust-analyzer cargo nautilus-common 0.66.0 actor/data_actor/impl#[DataActorCore]subscribe_bars()."
+   }
   },
   {
    "file": "crates/common/src/actor/data_actor.rs",
-   "line": 3121,
+   "line": 3297,
    "title": "    ├── add_bar_subscription",
-   "description": "graph ✓ 行號一致\n文檔錨 crates/common/src/actor/data_actor.rs:3121\n註：duplicate 訂閱 warn 擋下；否則掛入 msgbus",
-   "pattern": "^[ \\t]*pub\\(crate\\)\\ fn\\ add_bar_subscription\\(\\&mut\\ self,\\ topic:\\ MStr<Topic>,\\ handler:\\ TypedHandler<Bar>\\)\\ \\{[ \\t]*$"
+   "description": "graph +176 → :3297\n文檔錨 crates/common/src/actor/data_actor.rs:3121\n註：duplicate 訂閱 warn 擋下；否則掛入 msgbus",
+   "pattern": "^[ \\t]*pub\\(crate\\)\\ fn\\ add_bar_subscription\\([ \\t]*$",
+   "x-codeReality": {
+    "symbol": "rust-analyzer cargo nautilus-common 0.66.0 actor/data_actor/impl#[DataActorCore]add_bar_subscription()."
+   }
   },
   {
    "file": "crates/common/src/msgbus/api.rs",
    "line": 360,
    "title": "    │   └── subscribe_bars",
-   "description": "graph ✓ 行號一致\n文檔錨 crates/common/src/msgbus/api.rs:358\n註：typed API——路由進 router_bars",
+   "description": "graph +2 → :360\n文檔錨 crates/common/src/msgbus/api.rs:358\n註：typed API——路由進 router_bars",
    "pattern": "^[ \\t]*pub\\ fn\\ subscribe_bars\\(pattern:\\ MStr<Pattern>,\\ handler:\\ TypedHandler<Bar>,\\ priority:\\ Option<u32>\\)\\ \\{[ \\t]*$",
    "x-codeReality": {
     "symbol": "rust-analyzer cargo nautilus-common 0.66.0 msgbus/api/subscribe_bars()."
@@ -75,13 +84,16 @@
    "line": 55,
    "title": "    │           └── TypedSubscription::new()",
    "description": "graph ✓ 行號一致\n文檔錨 crates/common/src/msgbus/typed_router.rs:55\n註：identity＝pattern×handler_id（priority 不參與）",
-   "pattern": "^[ \\t]*pub\\ fn\\ new\\(pattern:\\ MStr<Pattern>,\\ handler:\\ TypedHandler<T>,\\ priority:\\ Option<u32>\\)\\ \\->\\ Self\\ \\{[ \\t]*$"
+   "pattern": "^[ \\t]*pub\\ fn\\ new\\(pattern:\\ MStr<Pattern>,\\ handler:\\ TypedHandler<T>,\\ priority:\\ Option<u32>\\)\\ \\->\\ Self\\ \\{[ \\t]*$",
+   "x-codeReality": {
+    "symbol": "rust-analyzer cargo nautilus-common 0.66.0 msgbus/typed_router/impl#[`TypedSubscription<T>`]new()."
+   }
   },
   {
    "file": "crates/common/src/actor/data_actor.rs",
    "line": 4268,
    "title": "    └── send_data_cmd",
-   "description": "graph ✓ 行號一致\n文檔錨 crates/common/src/actor/data_actor.rs:3855\n註：點對點 DataCommand → DataEngine（見場景 5）",
+   "description": "graph +413 → :4268\n文檔錨 crates/common/src/actor/data_actor.rs:3855\n註：點對點 DataCommand → DataEngine（見場景 5）",
    "pattern": "^[ \\t]*pub\\(crate\\)\\ fn\\ send_data_cmd\\(\\&self,\\ command:\\ DataCommand\\)\\ \\{[ \\t]*$",
    "x-codeReality": {
     "symbol": "rust-analyzer cargo nautilus-common 0.66.0 actor/data_actor/impl#[DataActorCore]send_data_cmd()."

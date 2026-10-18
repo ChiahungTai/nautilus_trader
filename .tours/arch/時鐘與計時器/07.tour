@@ -6,7 +6,7 @@
    "file": "crates/common/src/python/actor.rs",
    "line": 1378,
    "title": "py_clock()",
-   "description": "graph ✓ 行號一致\n文檔錨 crates/common/src/python/actor.rs:1286\n註：Actor.clock property→PyClock（未註冊即取→PyRuntimeError :1292）",
+   "description": "graph ✓ 行號一致\n文檔錨 crates/common/src/python/actor.rs:1378\n註：Actor.clock property→PyClock（未註冊即取→PyRuntimeError）",
    "pattern": "^[ \\t]*fn\\ py_clock\\(\\&self\\)\\ \\->\\ PyResult<PyClock>\\ \\{[ \\t]*$",
    "x-codeReality": {
     "symbol": "rust-analyzer cargo nautilus-common 0.66.0 python/actor/impl#[PyDataActor]py_clock()."
@@ -16,24 +16,27 @@
    "file": "crates/common/src/python/clock.rs",
    "line": 57,
    "title": "├── py_new_test()",
-   "description": "graph ✓ 行號一致\n文檔錨 crates/common/src/python/clock.rs:55\n註：Clock.new_test()→TestClock（Python 面無 TestClock／LiveClock 之分）",
+   "description": "graph ✓ 行號一致\n文檔錨 crates/common/src/python/clock.rs:57\n註：Clock.new_test()→VirtualClock（Python 面無 VirtualClock／LiveClock 之分）",
    "pattern": "^[ \\t]*fn\\ py_new_test\\(\\)\\ \\->\\ Self\\ \\{[ \\t]*$",
    "x-codeReality": {
     "symbol": "rust-analyzer cargo nautilus-common 0.66.0 python/clock/impl#[PyClock]py_new_test()."
    }
   },
   {
-   "file": "crates/common/src/clock.rs",
-   "line": 559,
+   "file": "crates/common/src/clock/api.rs",
+   "line": 297,
    "title": "├── set_timer_ns()",
-   "description": "graph ✓ 行號一致\n文檔錨 crates/common/src/clock.rs:559\n註：Rust actor 的 ClockApi 面：borrow_mut().set_timer_ns 透傳",
-   "pattern": "^[ \\t]*pub\\ fn\\ set_timer_ns\\([ \\t]*$"
+   "description": "graph ✓ 行號一致\n文檔錨 crates/common/src/clock/api.rs:297\n註：Rust actor 的 ClockApi 面：borrow_mut().set_timer_ns 透傳",
+   "pattern": "^[ \\t]*pub\\ fn\\ set_timer_ns\\([ \\t]*$",
+   "x-codeReality": {
+    "symbol": "rust-analyzer cargo nautilus-common 0.66.0 clock/api/impl#[`ClockApi<'a>`]set_timer_ns()."
+   }
   },
   {
    "file": "crates/common/src/python/clock.rs",
    "line": 92,
    "title": "├── py_set_time()",
-   "description": "graph ✓ 行號一致\n文檔錨 crates/common/src/python/clock.rs:90\n註：Clock.set_time：僅 TestClock（downcast 逃逸 :92）；raw set 不觸發事件",
+   "description": "graph ✓ 行號一致\n文檔錨 crates/common/src/python/clock.rs:92\n註：Clock.set_time：僅 VirtualClock（downcast 逃逸 :94）；raw set 不觸發事件",
    "pattern": "^[ \\t]*fn\\ py_set_time\\(\\&mut\\ self,\\ to_time_ns:\\ u64\\)\\ \\->\\ PyResult<\\(\\)>\\ \\{[ \\t]*$",
    "x-codeReality": {
     "symbol": "rust-analyzer cargo nautilus-common 0.66.0 python/clock/impl#[PyClock]py_set_time()."
@@ -43,7 +46,7 @@
    "file": "crates/common/src/python/clock.rs",
    "line": 340,
    "title": "└── py_cancel_timer()",
-   "description": "graph ✓ 行號一致\n文檔錨 crates/common/src/python/clock.rs:259\n註：Clock.cancel_timer——透傳 inner clock（同名 cancel 取代）",
+   "description": "graph ✓ 行號一致\n文檔錨 crates/common/src/python/clock.rs:340\n註：Clock.cancel_timer——透傳 inner clock（同名 cancel 取代）",
    "pattern": "^[ \\t]*fn\\ py_cancel_timer\\(\\&mut\\ self,\\ name:\\ \\&str\\)\\ \\{[ \\t]*$",
    "x-codeReality": {
     "symbol": "rust-analyzer cargo nautilus-common 0.66.0 python/clock/impl#[PyClock]py_cancel_timer()."

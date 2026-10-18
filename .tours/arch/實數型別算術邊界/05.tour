@@ -1,12 +1,12 @@
 {
  "title": "05 - 場景 5：引擎填單算術——崩潰面三型並存",
- "description": "4 幀 → 4 步；0 幀跳過（無——例：無）。\ngraph 重錨分佈：moved:1 same:3",
+ "description": "4 幀 → 4 步；0 幀跳過（無——例：無）。\ngraph 重錨分佈：moved:4",
  "steps": [
   {
    "file": "crates/execution/src/matching_engine/mod.rs",
    "line": 5261,
    "title": "OrderMatchingEngine::apply_fills()",
-   "description": "graph ✓ 行號一致\n文檔錨 crates/execution/src/matching_engine/mod.rs:4559\n註：市價單逐檔填單迴圈（leaves 上限）",
+   "description": "graph +702 → :5261\n文檔錨 crates/execution/src/matching_engine/mod.rs:4559\n註：市價單逐檔填單迴圈（leaves 上限）",
    "pattern": "^[ \\t]*fn\\ apply_fills\\([ \\t]*$",
    "x-codeReality": {
     "symbol": "rust-analyzer cargo nautilus-execution 0.66.0 matching_engine/impl#[OrderMatchingEngine]apply_fills()."
@@ -16,7 +16,7 @@
    "file": "crates/model/src/types/quantity.rs",
    "line": 343,
    "title": "├── Quantity::saturating_sub()",
-   "description": "graph ✓ 行號一致\n文檔錨 crates/model/src/types/quantity.rs:334\n註：quantity−total_filled：負→鉗 0＋log::warn",
+   "description": "graph +9 → :343\n文檔錨 crates/model/src/types/quantity.rs:334\n註：quantity−total_filled：負→鉗 0＋log::warn",
    "pattern": "^[ \\t]*pub\\ fn\\ saturating_sub\\(self,\\ rhs:\\ Self\\)\\ \\->\\ Self\\ \\{[ \\t]*$",
    "x-codeReality": {
     "symbol": "rust-analyzer cargo nautilus-model 0.66.0 types/quantity/impl#[Quantity]saturating_sub()."
@@ -26,7 +26,7 @@
    "file": "crates/model/src/types/quantity.rs",
    "line": 208,
    "title": "├── Quantity::from_raw()",
-   "description": "graph ✓ 行號一致\n文檔錨 crates/model/src/types/quantity.rs:231\n註：reduce-only 目標量 raw 直構回包",
+   "description": "graph -23 → :208\n文檔錨 crates/model/src/types/quantity.rs:231\n註：reduce-only 目標量 raw 直構回包",
    "pattern": "^[ \\t]*pub\\ fn\\ from_raw\\(raw:\\ QuantityRaw,\\ precision:\\ u8\\)\\ \\->\\ Self\\ \\{[ \\t]*$",
    "x-codeReality": {
     "symbol": "rust-analyzer cargo nautilus-model 0.66.0 types/quantity/impl#[Quantity]from_raw()."
@@ -34,10 +34,13 @@
   },
   {
    "file": "crates/model/src/types/quantity.rs",
-   "line": 789,
+   "line": 741,
    "title": "└── Quantity::add()",
-   "description": "graph +89 → :789\n文檔錨 crates/model/src/types/quantity.rs:700\n註：total_filled.add() 累加：impl Add for Quantity（非 :789 的 Add<f64>）——溢位 expect panic",
-   "pattern": "^[ \\t]*fn\\ add\\(self,\\ rhs:\\ f64\\)\\ \\->\\ Self::Output\\ \\{[ \\t]*$"
+   "description": "graph +41 → :741\n文檔錨 crates/model/src/types/quantity.rs:700\n註：total_filled.add() 累加：impl Add for Quantity（非 :789 的 Add<f64>）——溢位 expect panic",
+   "pattern": "^[ \\t]*fn\\ add\\(self,\\ rhs:\\ Self\\)\\ \\->\\ Self::Output\\ \\{[ \\t]*$",
+   "x-codeReality": {
+    "symbol": "rust-analyzer cargo nautilus-model 0.66.0 types/quantity/impl#[Quantity][`Add<Self>`]add()."
+   }
   }
  ]
 }

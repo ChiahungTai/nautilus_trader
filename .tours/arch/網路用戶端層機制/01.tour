@@ -1,12 +1,12 @@
 {
- "title": "01 - 場景 1：HTTP 請求鏈（GCRA 等待式限流 → reqwest 單次執行——無 retry）",
+ "title": "01 - 場景 1：HTTP 請求鏈（GCRA 等待式限流 → 自家 transport 單次執行——無 retry）",
  "description": "13 幀 → 13 步；0 幀跳過（無——例：無）。\ngraph 重錨分佈：same:13",
  "steps": [
   {
    "file": "crates/network/src/http/client.rs",
    "line": 263,
    "title": "HttpClient::request()",
-   "description": "graph ✓ 行號一致\n文檔錨 crates/network/src/http/client.rs:199\n註：公開請求入口（get/post/patch/delete 全收斂於此）",
+   "description": "graph ✓ 行號一致\n文檔錨 crates/network/src/http/client.rs:263\n註：公開請求入口（get/post/patch/delete/request_with_params 全收斂於此）",
    "pattern": "^[ \\t]*pub\\ async\\ fn\\ request\\([ \\t]*$",
    "x-codeReality": {
     "symbol": "rust-analyzer cargo nautilus-network 0.66.0 http/client/impl#[HttpClient]request()."
@@ -16,7 +16,7 @@
    "file": "crates/network/src/http/client.rs",
    "line": 365,
    "title": "└── request_with_ustr_keys()",
-   "description": "graph ✓ 行號一致\n文檔錨 crates/network/src/http/client.rs:275\n註：String keys→Ustr 後的實體路徑",
+   "description": "graph ✓ 行號一致\n文檔錨 crates/network/src/http/client.rs:365\n註：String keys→Ustr 後的實體路徑",
    "pattern": "^[ \\t]*pub\\ async\\ fn\\ request_with_ustr_keys\\([ \\t]*$",
    "x-codeReality": {
     "symbol": "rust-analyzer cargo nautilus-network 0.66.0 http/client/impl#[HttpClient]request_with_ustr_keys()."
@@ -26,7 +26,7 @@
    "file": "crates/network/src/http/client.rs",
    "line": 382,
    "title": "    ├── await_rate_limits()",
-   "description": "graph ✓ 行號一致\n文檔錨 crates/network/src/http/client.rs:292\n註：等待式限流：逐一 await 所有共享 limiter 的 keys",
+   "description": "graph ✓ 行號一致\n文檔錨 crates/network/src/http/client.rs:382\n註：等待式限流：批次等待所有共享 limiter 的 keys",
    "pattern": "^[ \\t]*pub\\(crate\\)\\ async\\ fn\\ await_rate_limits\\(\\&self,\\ keys:\\ Option<\\&\\[Ustr\\]>\\)\\ \\{[ \\t]*$",
    "x-codeReality": {
     "symbol": "rust-analyzer cargo nautilus-network 0.66.0 http/client/impl#[HttpClient]await_rate_limits()."
@@ -34,55 +34,28 @@
   },
   {
    "file": "crates/network/src/ratelimiter/mod.rs",
-   "line": 277,
-   "title": "    │   └── await_keys_ready()",
-   "description": "graph ✓ 行號一致\n文檔錨 crates/network/src/ratelimiter/mod.rs:262\n註：0-2 keys fast path；>2 併發等待",
-   "pattern": "^[ \\t]*pub\\ async\\ fn\\ await_keys_ready\\(\\&self,\\ keys:\\ Option<\\&\\[K\\]>\\)\\ \\{[ \\t]*$",
+   "line": 352,
+   "title": "    │   └── await_limiters_ready()",
+   "description": "graph ✓ 行號一致\n文檔錨 crates/network/src/ratelimiter/mod.rs:352\n註：limiter 指標排序去重；decision_lock 下跨顆批次決策——全數通過才放行",
+   "pattern": "^[ \\t]*pub\\(crate\\)\\ async\\ fn\\ await_limiters_ready\\(rate_limiters:\\ \\&\\[Arc<Self>\\],\\ keys:\\ Option<\\&\\[K\\]>\\)\\ \\{[ \\t]*$",
    "x-codeReality": {
-    "symbol": "rust-analyzer cargo nautilus-network 0.66.0 ratelimiter/impl#[`RateLimiter<K, C>`]await_keys_ready()."
+    "symbol": "rust-analyzer cargo nautilus-network 0.66.0 ratelimiter/impl#[`RateLimiter<K, MonotonicClock>`]await_limiters_ready()."
    }
   },
   {
    "file": "crates/network/src/ratelimiter/mod.rs",
-   "line": 261,
-   "title": "    │       └── until_key_ready()",
-   "description": "graph ✓ 行號一致\n文檔錨 crates/network/src/ratelimiter/mod.rs:245\n註：check→NotUntil→sleep(wait_time) 迴圈",
-   "pattern": "^[ \\t]*pub\\ async\\ fn\\ until_key_ready\\(\\&self,\\ key:\\ \\&K\\)\\ \\{[ \\t]*$",
+   "line": 302,
+   "title": "    │       ├── plan_keys()",
+   "description": "graph ✓ 行號一致\n文檔錨 crates/network/src/ratelimiter/mod.rs:302\n註：逐 key GCRA test 規劃 TAT；任一拒絕→彙整最長等待",
+   "pattern": "^[ \\t]*fn\\ plan_keys<'a>\\([ \\t]*$",
    "x-codeReality": {
-    "symbol": "rust-analyzer cargo nautilus-network 0.66.0 ratelimiter/impl#[`RateLimiter<K, C>`]until_key_ready()."
+    "symbol": "rust-analyzer cargo nautilus-network 0.66.0 ratelimiter/impl#[`RateLimiter<K, C>`]plan_keys()."
    }
-  },
-  {
-   "file": "crates/network/src/ratelimiter/mod.rs",
-   "line": 249,
-   "title": "    │           ├── check_key()",
-   "description": "graph ✓ 行號一致\n文檔錨 crates/network/src/ratelimiter/mod.rs:235\n註：keyed GCRA 優先，無 key quota 落 default GCRA",
-   "pattern": "^[ \\t]*pub\\ fn\\ check_key\\(\\&self,\\ key:\\ \\&K\\)\\ \\->\\ Result<\\(\\),\\ NotUntil<C::Instant>>\\ \\{[ \\t]*$",
-   "x-codeReality": {
-    "symbol": "rust-analyzer cargo nautilus-network 0.66.0 ratelimiter/impl#[`RateLimiter<K, C>`]check_key()."
-   }
-  },
-  {
-   "file": "crates/network/src/ratelimiter/gcra.rs",
-   "line": 125,
-   "title": "    │           │   └── test_and_update()",
-   "description": "graph ✓ 行號一致\n文檔錨 crates/network/src/ratelimiter/gcra.rs:126\n註：GCRA TAT 比較：t0<earliest 拒絕，否則前進 TAT",
-   "pattern": "^[ \\t]*pub\\(crate\\)\\ fn\\ test_and_update<K,\\ S:\\ StateStore<Key\\ =\\ K>,\\ P:\\ clock::Reference>\\([ \\t]*$",
-   "x-codeReality": {
-    "symbol": "rust-analyzer cargo nautilus-network 0.66.0 ratelimiter/gcra/impl#[Gcra]test_and_update()."
-   }
-  },
-  {
-   "file": "crates/network/src/ratelimiter/mod.rs",
-   "line": 116,
-   "title": "    │           │       └── measure_and_replace()",
-   "description": "graph ✓ 行號一致\n文檔錨 crates/network/src/ratelimiter/mod.rs:116\n註：state store 原子更新（CAS 重試）",
-   "pattern": "^[ \\t]*fn\\ measure_and_replace<T,\\ F,\\ E>\\(\\&self,\\ key:\\ \\&Self::Key,\\ f:\\ F\\)\\ \\->\\ Result<T,\\ E>[ \\t]*$"
   },
   {
    "file": "crates/network/src/ratelimiter/gcra.rs",
    "line": 77,
-   "title": "    │           └── wait_time_from()",
+   "title": "    │       │   └── wait_time_from()",
    "description": "graph ✓ 行號一致\n文檔錨 crates/network/src/ratelimiter/gcra.rs:77\n註：拒絕時計算最早可送時間（等待的長度）",
    "pattern": "^[ \\t]*pub\\ fn\\ wait_time_from\\(\\&self,\\ from:\\ P\\)\\ \\->\\ Duration\\ \\{[ \\t]*$",
    "x-codeReality": {
@@ -90,10 +63,20 @@
    }
   },
   {
+   "file": "crates/network/src/ratelimiter/mod.rs",
+   "line": 341,
+   "title": "    │       └── commit_keys()",
+   "description": "graph ✓ 行號一致\n文檔錨 crates/network/src/ratelimiter/mod.rs:341\n註：規劃全過才一次寫回 TAT——部分通過不落帳",
+   "pattern": "^[ \\t]*fn\\ commit_keys\\(\\&self,\\ planned:\\ HashMap<\\&K,\\ Nanos>\\)\\ \\{[ \\t]*$",
+   "x-codeReality": {
+    "symbol": "rust-analyzer cargo nautilus-network 0.66.0 ratelimiter/impl#[`RateLimiter<K, C>`]commit_keys()."
+   }
+  },
+  {
    "file": "crates/network/src/http/client.rs",
    "line": 498,
    "title": "    └── send_request()",
-   "description": "graph ✓ 行號一致\n文檔錨 crates/network/src/http/client.rs:402\n註：進 InnerHttpClient（URL redaction wrapper 在 :429 轉發）",
+   "description": "graph ✓ 行號一致\n文檔錨 crates/network/src/http/client.rs:498\n註：進 InnerHttpClient（body 包 RequestBody 後轉發）",
    "pattern": "^[ \\t]*pub\\ async\\ fn\\ send_request\\([ \\t]*$",
    "x-codeReality": {
     "symbol": "rust-analyzer cargo nautilus-network 0.66.0 http/client/impl#[InnerHttpClient]send_request()."
@@ -101,9 +84,19 @@
   },
   {
    "file": "crates/network/src/http/client.rs",
+   "line": 538,
+   "title": "        └── send_request_with_body()",
+   "description": "graph ✓ 行號一致\n文檔錨 crates/network/src/http/client.rs:538\n註：params 編碼入 URL（encode_url_params :826）後進內部實作",
+   "pattern": "^[ \\t]*async\\ fn\\ send_request_with_body\\([ \\t]*$",
+   "x-codeReality": {
+    "symbol": "rust-analyzer cargo nautilus-network 0.66.0 http/client/impl#[InnerHttpClient]send_request_with_body()."
+   }
+  },
+  {
+   "file": "crates/network/src/http/client.rs",
    "line": 592,
-   "title": "        └── send_request_internal()",
-   "description": "graph ✓ 行號一致\n文檔錨 crates/network/src/http/client.rs:479\n註：reqwest 組裝＋execute——單次執行，無 retry 迴圈",
+   "title": "            └── send_request_internal()",
+   "description": "graph ✓ 行號一致\n文檔錨 crates/network/src/http/client.rs:592\n註：串流取得回應後收斂讀取——單次執行，無 retry 迴圈",
    "pattern": "^[ \\t]*async\\ fn\\ send_request_internal<Q:\\ serde::Serialize>\\([ \\t]*$",
    "x-codeReality": {
     "symbol": "rust-analyzer cargo nautilus-network 0.66.0 http/client/impl#[InnerHttpClient]send_request_internal()."
@@ -111,17 +104,33 @@
   },
   {
    "file": "crates/network/src/http/client.rs",
-   "line": 562,
-   "title": "            └── to_response_internal()",
-   "description": "graph ✓ 行號一致\n文檔錨 crates/network/src/http/client.rs:562\n註：reqwest Response→HttpResponse（只保留配置的 header keys）",
-   "pattern": "^[ \\t]*async\\ fn\\ to_response_internal\\([ \\t]*$"
+   "line": 610,
+   "title": "                ├── send_stream_internal()",
+   "description": "graph ✓ 行號一致\n文檔錨 crates/network/src/http/client.rs:610\n註：URL/header 組裝＋transport 執行（deadline 有界；redact 模式剝 origin）",
+   "pattern": "^[ \\t]*async\\ fn\\ send_stream_internal<Q:\\ serde::Serialize>\\([ \\t]*$",
+   "x-codeReality": {
+    "symbol": "rust-analyzer cargo nautilus-network 0.66.0 http/client/impl#[InnerHttpClient]send_stream_internal()."
+   }
   },
   {
    "file": "crates/network/src/http/client.rs",
-   "line": 609,
-   "title": "                └── read_body_capped()",
-   "description": "graph ✓ 行號一致\n文檔錨 crates/network/src/http/client.rs:609\n註：100 MiB 上限流式讀 body（Content-Length 超額先擋）",
-   "pattern": "^[ \\t]*async\\ fn\\ read_body_capped\\([ \\t]*$"
+   "line": 729,
+   "title": "                └── consume_response()",
+   "description": "graph ✓ 行號一致\n文檔錨 crates/network/src/http/client.rs:729\n註：回應裝配：只萃取建構時登記的 header keys；body 超過 max_response_bytes（預設 100 MiB，:67）串流中途拒絕",
+   "pattern": "^[ \\t]*async\\ fn\\ consume_response<B>\\([ \\t]*$",
+   "x-codeReality": {
+    "symbol": "rust-analyzer cargo nautilus-network 0.66.0 http/client/impl#[InnerHttpClient]consume_response()."
+   }
+  },
+  {
+   "file": "crates/network/src/http/stream.rs",
+   "line": 59,
+   "title": "                    └── read_chunk()",
+   "description": "graph ✓ 行號一致\n文檔錨 crates/network/src/http/stream.rs:59\n註：逐 frame 讀 body（跳過 trailers；deadline 到即 TimeoutError）",
+   "pattern": "^[ \\t]*pub\\(super\\)\\ async\\ fn\\ read_chunk<B>\\([ \\t]*$",
+   "x-codeReality": {
+    "symbol": "rust-analyzer cargo nautilus-network 0.66.0 http/stream/read_chunk()."
+   }
   }
  ]
 }

@@ -4,7 +4,7 @@
  "steps": [
   {
    "file": "crates/model/src/types/price.rs",
-   "line": 218,
+   "line": 225,
    "title": "Price::new",
    "description": "C++: return by value 搭 RVO，或 make_unique 交給智慧指標。Python: `Price(...)` 這種類別呼叫回傳的只是物件引用（`__new__` 在 heap 建物件、`__init__` 只做初始化），物件生死由 GC 管。↔ Rust: `Price::new` 內部 `Self { raw, precision }` 直接構造在回傳位置，呼叫端拿到的是**所有權本身**——`new_checked(...).expect_display(FAILED)` 的結果被 move 給呼叫者。NT 裡的 Price 也經 `from_raw`/`.clone()` 誕生，但都走這套固定點構造路徑；`must_use` 屬性對「丟棄回傳值」發出警告。",
    "pattern": "^[ \\t]*pub\\ fn\\ new\\(value:\\ f64,\\ precision:\\ u8\\)\\ ->\\ Self\\ \\{$"
@@ -28,28 +28,28 @@
   },
   {
    "file": "crates/common/src/throttler.rs",
-   "line": 384,
+   "line": 336,
    "title": "Throttler::to_actor",
    "description": "consuming method——簽名裡的 `self` 是裸參數（不是 `&self`）：呼叫 `to_actor()` 後整個 Throttler move 進 `Rc<UnsafeCell<Self>>`，呼叫端原變數失效。C++: 等價 `std::move(*this)` 的成員函數，但 Rust 不需要呼叫端寫任何東西——方法簽名本身就宣告了移轉。Python: `self` 永遠是共享引用，沒有對應語法。NT 的 risk 節流器就是這樣把自身交給 actor 系統託管的。",
    "pattern": "^[ \\t]*pub\\ fn\\ to_actor\\(self\\)\\ ->\\ Rc<UnsafeCell<Self>>\\ \\{$"
   },
   {
    "file": "crates/common/src/component.rs",
-   "line": 473,
+   "line": 508,
    "title": "impl Drop for BorrowGuard",
    "description": "C++: RAII 析構函數，destructor 由作用域結束自動呼叫。Python: RAII 的對應物是 `with`（context manager）——但 `with` 結束即釋放、guard **存不下來**；Rust 的 Drop 是型別本身的能力，guard 可以被回傳、被存放，壽命到哪釋放到哪。↔ Rust: `Drop` trait 的 `fn drop(&mut self)` 在值離開作用域時自動執行——上方的 doc comment 明言「even if the code panics」也保證歸還。這個 guard 借出元件時建立（`with_component_registry` 模式），存活期間登記「誰在借」，drop 時 `registry.release_borrow(&self.id)` 銷登記——釋放邏輯與建立邏輯成對，散不掉。",
    "pattern": "^impl\\ Drop\\ for\\ BorrowGuard\\ \\{$"
   },
   {
-   "file": "crates/persistence/src/backend/session.rs",
-   "line": 547,
-   "title": "impl Drop for DataQueryResult",
-   "description": "注意 drop 的簽名是 `fn drop(&mut self)`——**不是拿走 self**。drop 期間你還擁有這個值，但只能以可變借用觸碰它，且不能在 drop 內再把 self move 出去（C++ dtor 內仍可透過 this 觸碰成員——誤用已析構成員才是 UB；Rust 在編譯期就限制 drop 只拿到 `&mut self`）。body 一行 `self.result.clear()` 釋放 DataFusion 查詢資源。這個 struct 同時是 `unsendable` pyclass（跨縫的所有權故事見第五族，敬請期待）。",
-   "pattern": "^impl\\ Drop\\ for\\ DataQueryResult\\ \\{$"
+   "file": "crates/event_store/src/kernel.rs",
+   "line": 408,
+   "title": "impl Drop for EventStoreSession",
+   "description": "注意 drop 的簽名是 `fn drop(&mut self)`——**不是拿走 self**。drop 期間你還擁有這個值，但只能以可變借用觸碰它，且不能在 drop 內再把 self move 出去（C++ dtor 內仍可透過 this 觸碰成員——誤用已析構成員才是 UB；Rust 在編譯期就限制 drop 只拿到 `&mut self`）。body 三個 `.take()` 依序釋放 `adapter`/`marker_capture`/`writer`——`.take()` 把 `Option` 欄位裡的值移出、留下 `None`，正是「drop 期間能做什麼」的展示：移得出成員、move 不走整個 self。註解明言「Drop without close」時也要讓 writer 執行緒退出 unsealed、下次 boot 可恢復——正常關閉走 `finalize_stop()`，忘了走也有這條 drop 底線兜底。這個 struct 由 kernel 在 `start()` 到 `finalize_stop()` 之間持有（doc comment 明言 session owned by the kernel）。",
+   "pattern": "^impl\\ Drop\\ for\\ EventStoreSession\\ \\{$"
   },
   {
    "file": "crates/common/src/logging/logger.rs",
-   "line": 1482,
+   "line": 1505,
    "title": "impl Drop for LogGuard",
    "description": "C++: destructor 裡做 flush 是經典 RAII 收尾；dtor 順序規則（區域變數反序、成員依宣告序）兩邊同源。↔ Rust: 這裡展示 drop 內做**跨執行緒協調**——drop 內對 `LOGGING_GUARDS_ACTIVE`（`logging/mod.rs:79` 的 static AtomicU8）做 `try_update` 遞減，最後一個 guard 離開時同步 flush 並 sync 檔案輸出（doc comment 完整描述此契約）。「最後一個離開關門」在 Rust 是用 drop 順序＋原子計數寫出來的。",
    "pattern": "^impl\\ Drop\\ for\\ LogGuard\\ \\{$"
@@ -63,7 +63,7 @@
   },
   {
    "file": "crates/common/src/throttler.rs",
-   "line": 941,
+   "line": 991,
    "title": "drop(clock) — 提前釋放",
    "description": "C++ 學習者的第一個問題：沒有 delete，怎麼提前釋放？答案：`drop(x)` 函數（就是吃掉值讓它立刻離開作用域）。Python: `del x` 只刪名字綁定——refcount 歸零通常即死（近乎確定性），互指成環時才交給 cycle GC 延後處理；`drop(x)` 是永遠立刻、確定性的。此例位於 cfg(test) 測試模組（誠實標示——全 repo 顯式 `drop(x)` 呼叫集中於測試；生產碼的提前釋放多靠內層 scope 結構）。註解直說目的——`// Release the mutable borrow`：結束 `RefCell` 的可變借用，讓後續 callback 能再借。同一行是「提前釋放」與「借用紀律」的交會點。",
    "pattern": "^[ \\t]*drop\\(clock\\);\\ //\\ Release\\ the\\ mutable\\ borrow$"

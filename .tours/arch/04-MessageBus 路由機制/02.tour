@@ -1,19 +1,18 @@
 {
- "title": "02 - 場景 2：typed 發佈送達鏈（DataEngine `publish_bar` → handler 送達）",
- "description": "8 幀 → 8 步；0 幀跳過（無——例：無）。\ngraph 重錨分佈：not-in-graph:1 same:7",
+ "title": "04 - MessageBus 路由機制｜場景 2：typed 發佈送達鏈（DataEngine `publish_bar` → handler 送達）",
+ "description": "8 幀 → 8 步；0 幀跳過（無——例：無）。\ngraph 重錨分佈：moved:5 not-in-graph:1 same:2",
  "steps": [
   {
    "file": "crates/data/src/engine/mod.rs",
    "line": 5405,
    "title": "process_engine_bar",
-   "description": "graph ✓ 行號一致\n文檔錨 crates/data/src/engine/mod.rs:5405\n註：bar 序列驗證＋cache 寫入＋發佈共用路徑",
-   "pattern": "^[ \\t]*fn\\ process_engine_bar\\([ \\t]*$"
+   "description": "graph 未索引；substring 判定 drift-far\n文檔錨 crates/data/src/engine/mod.rs:5405\n註：bar 序列驗證＋cache 寫入＋發佈共用路徑"
   },
   {
    "file": "crates/model/src/data/bar.rs",
    "line": 824,
    "title": "├── is_standard",
-   "description": "graph ✓ 行號一致\n文檔錨 crates/model/src/data/bar.rs:695\n註：debug_assert 用（release 不炸）——bars 必以 standard type 發佈",
+   "description": "graph +129 → :824\n文檔錨 crates/model/src/data/bar.rs:695\n註：debug_assert 用（release 不炸）——bars 必以 standard type 發佈",
    "pattern": "^[ \\t]*pub\\ fn\\ is_standard\\(\\&self\\)\\ \\->\\ bool\\ \\{[ \\t]*$",
    "x-codeReality": {
     "symbol": "rust-analyzer cargo nautilus-model 0.66.0 data/bar/impl#[BarType]is_standard()."
@@ -23,7 +22,7 @@
    "file": "crates/common/src/msgbus/switchboard.rs",
    "line": 696,
    "title": "├── get_bars_topic",
-   "description": "文檔錨 crates/common/src/msgbus/switchboard.rs:649\n註：data.bars.{bar_type}——與訂閱側同一 topic 源",
+   "description": "graph +47 → :696\n文檔錨 crates/common/src/msgbus/switchboard.rs:649\n註：data.bars.{bar_type}——與訂閱側同一 topic 源",
    "pattern": "^[ \\t]*get_bars_topic\\(bar_type:\\ BarType\\)\\ \\->\\ MStr<Topic>,[ \\t]*$",
    "x-codeReality": {
     "symbol": "rust-analyzer cargo nautilus-common 0.66.0 msgbus/switchboard/get_bars_topic()."
@@ -33,7 +32,7 @@
    "file": "crates/common/src/msgbus/api.rs",
    "line": 1070,
    "title": "└── publish_bar",
-   "description": "graph ✓ 行號一致\n文檔錨 crates/common/src/msgbus/api.rs:1084\n註：typed 發佈 API（external egress 在 fanout 後）",
+   "description": "graph -14 → :1070\n文檔錨 crates/common/src/msgbus/api.rs:1084\n註：typed 發佈 API（external egress 在 fanout 後）",
    "pattern": "^[ \\t]*pub\\ fn\\ publish_bar\\(topic:\\ MStr<Topic>,\\ bar:\\ \\&Bar\\)\\ \\{[ \\t]*$",
    "x-codeReality": {
     "symbol": "rust-analyzer cargo nautilus-common 0.66.0 msgbus/api/publish_bar()."
@@ -43,7 +42,7 @@
    "file": "crates/common/src/msgbus/api.rs",
    "line": 1289,
    "title": "    └── publish_typed",
-   "description": "graph ✓ 行號一致\n文檔錨 crates/common/src/msgbus/api.rs:1303\n註：共用 fanout：tap→TLS buffer→borrow scope 外 dispatch",
+   "description": "graph -14 → :1289\n文檔錨 crates/common/src/msgbus/api.rs:1303\n註：共用 fanout：tap→TLS buffer→borrow scope 外 dispatch",
    "pattern": "^[ \\t]*fn\\ publish_typed<T:\\ 'static>\\([ \\t]*$",
    "x-codeReality": {
     "symbol": "rust-analyzer cargo nautilus-common 0.66.0 msgbus/api/publish_typed()."
@@ -53,7 +52,7 @@
    "file": "crates/common/src/msgbus/typed_router.rs",
    "line": 329,
    "title": "        └── TopicRouter::fill_matching_handlers",
-   "description": "graph ✓ 行號一致\n文檔錨 crates/common/src/msgbus/typed_router.rs:333\n註：cache 命中即用；miss 全訂閱比對",
+   "description": "graph -4 → :329\n文檔錨 crates/common/src/msgbus/typed_router.rs:333\n註：cache 命中即用；miss 全訂閱比對",
    "pattern": "^[ \\t]*pub\\(crate\\)\\ fn\\ fill_matching_handlers\\([ \\t]*$",
    "x-codeReality": {
     "symbol": "rust-analyzer cargo nautilus-common 0.66.0 msgbus/typed_router/impl#[`TopicRouter<T>`]fill_matching_handlers()."
@@ -74,7 +73,10 @@
    "line": 73,
    "title": "            └── TypedHandler::handle()",
    "description": "graph ✓ 行號一致\n文檔錨 crates/common/src/msgbus/typed_handler.rs:73\n註：Rc<dyn Handler<T>>——&Bar 直達閉包（場景 1 送達點）",
-   "pattern": "^[ \\t]*pub\\ fn\\ handle\\(\\&self,\\ message:\\ \\&T\\)\\ \\{[ \\t]*$"
+   "pattern": "^[ \\t]*pub\\ fn\\ handle\\(\\&self,\\ message:\\ \\&T\\)\\ \\{[ \\t]*$",
+   "x-codeReality": {
+    "symbol": "rust-analyzer cargo nautilus-common 0.66.0 msgbus/typed_handler/impl#[`TypedHandler<T>`]handle()."
+   }
   }
  ]
 }

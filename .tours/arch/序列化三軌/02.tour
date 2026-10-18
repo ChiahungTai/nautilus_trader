@@ -3,41 +3,50 @@
  "description": "8 幀 → 8 步；0 幀跳過（無——例：無）。\ngraph 重錨分佈：same:8",
  "steps": [
   {
-   "file": "crates/persistence/src/backend/session.rs",
-   "line": 247,
-   "title": "add_file",
-   "description": "graph ✓ 行號一致\n文檔錨 crates/persistence/src/backend/session.rs:247\n註：註冊 Parquet 表（skip_metadata:false 保留 ARROW:schema）",
-   "pattern": "^[ \\t]*pub\\ fn\\ add_file<T>\\([ \\t]*$"
-  },
-  {
-   "file": "crates/persistence/src/backend/session.rs",
-   "line": 391,
-   "title": "└── decode_batches",
-   "description": "graph ✓ 行號一致\n文檔錨 crates/persistence/src/backend/session.rs:391\n註：逐批 stream decode；首錯即止",
-   "pattern": "^[ \\t]*fn\\ decode_batches<T>\\([ \\t]*$"
-  },
-  {
-   "file": "crates/persistence/src/backend/session.rs",
-   "line": 413,
-   "title": "    └── decode_batch",
-   "description": "graph ✓ 行號一致\n文檔錨 crates/persistence/src/backend/session.rs:413\n註：metadata=batch.schema().metadata()（檔案還原）",
-   "pattern": "^[ \\t]*fn\\ decode_batch<T>\\([ \\t]*$"
-  },
-  {
-   "file": "crates/serialization/src/arrow/bar.rs",
-   "line": 195,
-   "title": "        └── Bar::decode_data_batch()",
-   "description": "graph ✓ 行號一致\n文檔錨 crates/serialization/src/arrow/bar.rs:209\n註：解成 Data enum 供 KMerge",
-   "pattern": "^[ \\t]*fn\\ decode_data_batch\\([ \\t]*$",
+   "file": "crates/persistence/src/backend/parquet/catalog/query.rs",
+   "line": 415,
+   "title": "query",
+   "description": "graph ✓ 行號一致\n文檔錨 crates/persistence/src/backend/parquet/catalog/query.rs:415\n註：ParquetDataCatalog 泛型讀回：resolve 檔案→DataFusion 表→收集批次",
+   "pattern": "^[ \\t]*pub\\ fn\\ query<T>\\([ \\t]*$",
    "x-codeReality": {
-    "symbol": "rust-analyzer cargo nautilus-serialization 0.66.0 arrow/bar/impl#[Bar][DecodeDataFromRecordBatch]decode_data_batch()."
+    "symbol": "rust-analyzer cargo nautilus-persistence 0.66.0 backend/parquet/catalog/query/impl#[ParquetDataCatalog]query()."
+   }
+  },
+  {
+   "file": "crates/persistence/src/common/datafusion.rs",
+   "line": 162,
+   "title": "├── collect_parquet_files_batches",
+   "description": "graph ✓ 行號一致\n文檔錨 crates/persistence/src/common/datafusion.rs:162\n註：DataBackendSession 註冊 Parquet 檔案並收集批次（保留 ARROW:schema）",
+   "pattern": "^[ \\t]*pub\\(crate\\)\\ fn\\ collect_parquet_files_batches\\([ \\t]*$",
+   "x-codeReality": {
+    "symbol": "rust-analyzer cargo nautilus-persistence 0.66.0 common/datafusion/impl#[DataBackendSession]collect_parquet_files_batches()."
+   }
+  },
+  {
+   "file": "crates/persistence/src/backend/parquet/feather_session.rs",
+   "line": 505,
+   "title": "└── convert_record_batches_to_typed",
+   "description": "graph ✓ 行號一致\n文檔錨 crates/persistence/src/backend/parquet/feather_session.rs:505\n註：metadata=batch.schema().metadata()（檔案還原）→decode_typed_batch",
+   "pattern": "^[ \\t]*pub\\(crate\\)\\ fn\\ convert_record_batches_to_typed<T>\\([ \\t]*$",
+   "x-codeReality": {
+    "symbol": "rust-analyzer cargo nautilus-persistence 0.66.0 backend/parquet/feather_session/impl#[ParquetDataCatalog]convert_record_batches_to_typed()."
+   }
+  },
+  {
+   "file": "crates/serialization/src/arrow/mod.rs",
+   "line": 1123,
+   "title": "    └── decode_typed_batch",
+   "description": "graph ✓ 行號一致\n文檔錨 crates/serialization/src/arrow/mod.rs:1123\n註：blanket impl 轉發 Self::decode_batch",
+   "pattern": "^[ \\t]*fn\\ decode_typed_batch\\([ \\t]*$",
+   "x-codeReality": {
+    "symbol": "rust-analyzer cargo nautilus-serialization 0.66.0 arrow/DecodeTypedFromRecordBatch#decode_typed_batch()."
    }
   },
   {
    "file": "crates/serialization/src/arrow/bar.rs",
    "line": 143,
-   "title": "            └── Bar::decode_batch()",
-   "description": "graph ✓ 行號一致\n文檔錨 crates/serialization/src/arrow/bar.rs:135\n註：主解碼",
+   "title": "        └── Bar::decode_batch()",
+   "description": "graph ✓ 行號一致\n文檔錨 crates/serialization/src/arrow/bar.rs:143\n註：主解碼（Decimal128 欄）",
    "pattern": "^[ \\t]*fn\\ decode_batch\\([ \\t]*$",
    "x-codeReality": {
     "symbol": "rust-analyzer cargo nautilus-serialization 0.66.0 arrow/bar/impl#[Bar][DecodeFromRecordBatch]decode_batch()."
@@ -46,8 +55,8 @@
   {
    "file": "crates/serialization/src/arrow/bar.rs",
    "line": 52,
-   "title": "                ├── parse_metadata",
-   "description": "graph ✓ 行號一致\n文檔錨 crates/serialization/src/arrow/bar.rs:54\n註：字串→BarType+雙精度；缺 key 即錯",
+   "title": "            ├── parse_metadata",
+   "description": "graph ✓ 行號一致\n文檔錨 crates/serialization/src/arrow/bar.rs:52\n註：字串→BarType+雙精度；缺 key 即錯",
    "pattern": "^[ \\t]*fn\\ parse_metadata\\(metadata:\\ \\&HashMap<String,\\ String>\\)\\ \\->\\ Result<\\(BarType,\\ u8,\\ u8\\),\\ EncodingError>\\ \\{[ \\t]*$",
    "x-codeReality": {
     "symbol": "rust-analyzer cargo nautilus-serialization 0.66.0 arrow/bar/parse_metadata()."
@@ -55,17 +64,23 @@
   },
   {
    "file": "crates/serialization/src/arrow/mod.rs",
-   "line": 590,
-   "title": "                ├── validate_precision_bytes",
-   "description": "graph ✓ 行號一致\n文檔錨 crates/serialization/src/arrow/mod.rs:590\n註：byte 寬≠PRECISION_BYTES=模式錯配",
-   "pattern": "^[ \\t]*pub\\ fn\\ validate_precision_bytes\\([ \\t]*$"
+   "line": 1454,
+   "title": "            ├── extract_column",
+   "description": "graph ✓ 行號一致\n文檔錨 crates/serialization/src/arrow/mod.rs:1454\n註：逐欄取用＋型別驗證（InvalidColumnType 即錯）",
+   "pattern": "^[ \\t]*pub\\ fn\\ extract_column<'a,\\ T:\\ Array\\ \\+\\ 'static>\\([ \\t]*$",
+   "x-codeReality": {
+    "symbol": "rust-analyzer cargo nautilus-serialization 0.66.0 arrow/extract_column()."
+   }
   },
   {
    "file": "crates/serialization/src/arrow/mod.rs",
-   "line": 186,
-   "title": "                └── decode_price",
-   "description": "graph ✓ 行號一致\n文檔錨 crates/serialization/src/arrow/mod.rs:186\n註：raw bytes+precision→Price（含舊檔誤差修正）",
-   "pattern": "^[ \\t]*pub\\ fn\\ decode_price\\([ \\t]*$"
+   "line": 800,
+   "title": "            └── decode_required_decimal_price",
+   "description": "graph ✓ 行號一致\n文檔錨 crates/serialization/src/arrow/mod.rs:800\n註：scale-16 Decimal128+precision→Price",
+   "pattern": "^[ \\t]*pub\\ fn\\ decode_required_decimal_price\\([ \\t]*$",
+   "x-codeReality": {
+    "symbol": "rust-analyzer cargo nautilus-serialization 0.66.0 arrow/decode_required_decimal_price()."
+   }
   }
  ]
 }

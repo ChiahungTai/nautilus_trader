@@ -4,23 +4,29 @@
  "steps": [
   {
    "file": "crates/network/src/websocket/client.rs",
-   "line": 2550,
-   "title": "WebSocketClient::connect_with_rate_limiter()",
-   "description": "graph ✓ 行號一致\n文檔錨 crates/network/src/websocket/client.rs:2550\n註：注入外部 Arc<RateLimiter>——data/execution 共享單一 quota 桶",
-   "pattern": "^[ \\t]*pub\\ async\\ fn\\ connect_with_rate_limiter\\([ \\t]*$"
+   "line": 2979,
+   "title": "WebSocketClient::builder()",
+   "description": "graph ✓ 行號一致\n文檔錨 crates/network/src/websocket/client.rs:2979\n註：handler mode 入口（bon builder）：可注入外部 rate_limiter——data/execution 共享單一 quota 桶；另可掛 connection_rate_limiter／initial_connect_retry_policy／cancellation_token",
+   "pattern": "^[ \\t]*pub\\ async\\ fn\\ builder\\([ \\t]*$",
+   "x-codeReality": {
+    "symbol": "rust-analyzer cargo nautilus-network 0.66.0 websocket/client/impl#[WebSocketClient]builder()."
+   }
   },
   {
    "file": "crates/network/src/websocket/client.rs",
-   "line": 2645,
-   "title": "└── connect_with_handler()",
-   "description": "graph ✓ 行號一致\n文檔錨 crates/network/src/websocket/client.rs:2645\n註：共用建立路徑：inner 建好後 spawn controller",
-   "pattern": "^[ \\t]*async\\ fn\\ connect_with_handler\\([ \\t]*$"
+   "line": 3136,
+   "title": "└── connect_with_handler_scoped()",
+   "description": "graph ✓ 行號一致\n文檔錨 crates/network/src/websocket/client.rs:3136\n註：共用建立路徑：inner 建好後 spawn controller",
+   "pattern": "^[ \\t]*async\\ fn\\ connect_with_handler_scoped\\([ \\t]*$",
+   "x-codeReality": {
+    "symbol": "rust-analyzer cargo nautilus-network 0.66.0 websocket/client/impl#[WebSocketClient]connect_with_handler_scoped()."
+   }
   },
   {
    "file": "crates/network/src/websocket/client.rs",
    "line": 360,
    "title": "    ├── connect_url_with_handler()",
-   "description": "graph ✓ 行號一致\n文檔錨 crates/network/src/websocket/client.rs:419\n註：config 驗證（零值即 InvalidInput）＋ExponentialBackoff 建構＋首連（dial 有界）",
+   "description": "graph ✓ 行號一致\n文檔錨 crates/network/src/websocket/client.rs:360\n註：config 驗證（零值即 InvalidInput）＋ExponentialBackoff 建構＋首連（dial 有界）",
    "pattern": "^[ \\t]*async\\ fn\\ connect_url_with_handler\\([ \\t]*$",
    "x-codeReality": {
     "symbol": "rust-analyzer cargo nautilus-network 0.66.0 websocket/client/impl#[WebSocketClientInner]connect_url_with_handler()."
@@ -30,7 +36,7 @@
    "file": "crates/network/src/websocket/client.rs",
    "line": 601,
    "title": "    │   ├── connect_with_server()",
-   "description": "graph ✓ 行號一致\n文檔錨 crates/network/src/websocket/client.rs:604\n註：backend 分派（Tungstenite/Sockudo）；proxy 只支援 HTTP CONNECT",
+   "description": "graph ✓ 行號一致\n文檔錨 crates/network/src/websocket/client.rs:601\n註：backend 分派（Tungstenite/Sockudo）；proxy 只支援 HTTP CONNECT",
    "pattern": "^[ \\t]*pub\\ async\\ fn\\ connect_with_server\\([ \\t]*$",
    "x-codeReality": {
     "symbol": "rust-analyzer cargo nautilus-network 0.66.0 websocket/client/impl#[WebSocketClientInner]connect_with_server()."
@@ -40,7 +46,7 @@
    "file": "crates/network/src/websocket/client.rs",
    "line": 1638,
    "title": "    │   ├── spawn_message_handler_task()",
-   "description": "graph ✓ 行號一致\n文檔錨 crates/network/src/websocket/client.rs:1249\n註：reader 迴圈：訊息以 connection_epoch 餵 handler；idle/heartbeat 逾時即斷",
+   "description": "graph ✓ 行號一致\n文檔錨 crates/network/src/websocket/client.rs:1638\n註：reader 迴圈：訊息以 connection_epoch 餵 handler；idle/heartbeat 逾時即斷",
    "pattern": "^[ \\t]*fn\\ spawn_message_handler_task\\([ \\t]*$",
    "x-codeReality": {
     "symbol": "rust-analyzer cargo nautilus-network 0.66.0 websocket/client/impl#[WebSocketClientInner]spawn_message_handler_task()."
@@ -50,7 +56,7 @@
    "file": "crates/network/src/websocket/client.rs",
    "line": 1959,
    "title": "    │   └── spawn_write_task()",
-   "description": "graph ✓ 行號一致\n文檔錨 crates/network/src/websocket/client.rs:1535\n註：writer 迴圈：WriterCommand 分派＋replay buffer＋寫入 5s 逾時",
+   "description": "graph ✓ 行號一致\n文檔錨 crates/network/src/websocket/client.rs:1959\n註：writer 迴圈：WriterCommand 分派＋replay buffer＋寫入 5s 逾時",
    "pattern": "^[ \\t]*fn\\ spawn_write_task\\([ \\t]*$",
    "x-codeReality": {
     "symbol": "rust-analyzer cargo nautilus-network 0.66.0 websocket/client/impl#[WebSocketClientInner]spawn_write_task()."
@@ -60,7 +66,7 @@
    "file": "crates/network/src/websocket/client.rs",
    "line": 3647,
    "title": "    └── spawn_controller_task()",
-   "description": "graph ✓ 行號一致\n文檔錨 crates/network/src/websocket/client.rs:3158\n註：生命週期編排：死連偵測→重連→backoff→max attempts（見場景 3）",
+   "description": "graph ✓ 行號一致\n文檔錨 crates/network/src/websocket/client.rs:3647\n註：生命週期編排：死連偵測→重連→backoff→max attempts（見場景 3）",
    "pattern": "^[ \\t]*fn\\ spawn_controller_task\\([ \\t]*$",
    "x-codeReality": {
     "symbol": "rust-analyzer cargo nautilus-network 0.66.0 websocket/client/impl#[WebSocketClient]spawn_controller_task()."

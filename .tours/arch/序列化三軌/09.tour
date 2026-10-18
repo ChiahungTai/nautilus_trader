@@ -1,12 +1,12 @@
 {
  "title": "09 - 場景 9：線格式 ingress——capnp decode＋republish 回內部 bus",
- "description": "5 幀 → 5 步；0 幀跳過（無——例：無）。\ngraph 重錨分佈：not-in-graph:1 same:4",
+ "description": "5 幀 → 5 步；0 幀跳過（無——例：無）。\ngraph 重錨分佈：moved:2 same:3",
  "steps": [
   {
    "file": "crates/live/src/node/mod.rs",
    "line": 2105,
    "title": "republish_external_msgbus_message",
-   "description": "graph ✓ 行號一致\n文檔錨 crates/live/src/node/mod.rs:1843\n註：live node ingress 收到 BusMessage",
+   "description": "graph +262 → :2105\n文檔錨 crates/live/src/node/mod.rs:1843\n註：live node ingress 收到 BusMessage",
    "pattern": "^[ \\t]*fn\\ republish_external_msgbus_message\\(message:\\ \\&BusMessage\\)\\ \\{[ \\t]*$",
    "x-codeReality": {
     "symbol": "rust-analyzer cargo nautilus-live 0.66.0 node/impl#[LiveNode]republish_external_msgbus_message()."
@@ -16,7 +16,7 @@
    "file": "crates/common/src/msgbus/external/mod.rs",
    "line": 185,
    "title": "└── republish_external_message",
-   "description": "graph ✓ 行號一致\n文檔錨 crates/common/src/msgbus/external/mod.rs:110\n註：用訊息自帶 encoding 分派（producer 端決定）",
+   "description": "graph +75 → :185\n文檔錨 crates/common/src/msgbus/external/mod.rs:110\n註：用訊息自帶 encoding 分派（producer 端決定）",
    "pattern": "^[ \\t]*pub\\ fn\\ republish_external_message\\(message:\\ \\&BusMessage\\)\\ \\->\\ anyhow::Result<\\(\\)>\\ \\{[ \\t]*$",
    "x-codeReality": {
     "symbol": "rust-analyzer cargo nautilus-common 0.66.0 msgbus/external/republish_external_message()."
@@ -26,7 +26,7 @@
    "file": "crates/common/src/msgbus/external/codec/capnp.rs",
    "line": 79,
    "title": "    └── deserialize_bar",
-   "description": "文檔錨 crates/common/src/msgbus/external/codec/capnp.rs:79\n註：read_message→root reader（macro 生成）",
+   "description": "graph ✓ 行號一致\n文檔錨 crates/common/src/msgbus/external/codec/capnp.rs:79\n註：read_message→root reader（macro 生成）",
    "pattern": "^[ \\t]*define_deserializer!\\(deserialize_bar,\\ Bar,\\ \"Bar\",\\ market_capnp::bar::Reader\\);[ \\t]*$",
    "x-codeReality": {
     "symbol": "rust-analyzer cargo nautilus-common 0.66.0 msgbus/external/codec/capnp/deserialize_bar()."
@@ -34,17 +34,23 @@
   },
   {
    "file": "crates/serialization/src/capnp/conversions.rs",
-   "line": 2098,
-   "title": "        └── Bar::from_capnp()",
-   "description": "graph ✓ 行號一致\n文檔錨 crates/serialization/src/capnp/conversions.rs:2098\n註：子 reader 逐欄取",
-   "pattern": "^[ \\t]*fn\\ from_capnp\\(reader:\\ Self::Reader\\)\\ \\->\\ Result<Self,\\ Box<dyn\\ Error>>\\ \\{[ \\t]*$"
+   "line": 2101,
+   "title": "            └── Bar::from_capnp()",
+   "description": "graph ✓ 行號一致\n文檔錨 crates/serialization/src/capnp/conversions.rs:2101\n註：子 reader 逐欄取",
+   "pattern": "^[ \\t]*fn\\ from_capnp\\(reader:\\ Self::Reader\\)\\ \\->\\ Result<Self,\\ Box<dyn\\ Error>>\\ \\{[ \\t]*$",
+   "x-codeReality": {
+    "symbol": "rust-analyzer cargo nautilus-serialization 0.66.0 capnp/conversions/impl#[BarType][`FromCapnp<'a>`]from_capnp()."
+   }
   },
   {
    "file": "crates/serialization/src/capnp/conversions.rs",
-   "line": 465,
-   "title": "            └── Price::from_capnp()",
-   "description": "graph ✓ 行號一致\n文檔錨 crates/serialization/src/capnp/conversions.rs:465\n註：lo/hi→i128 符號擴展+溢位即錯",
-   "pattern": "^[ \\t]*fn\\ from_capnp\\(reader:\\ Self::Reader\\)\\ \\->\\ Result<Self,\\ Box<dyn\\ Error>>\\ \\{[ \\t]*$"
+   "line": 466,
+   "title": "                └── Price::from_capnp()",
+   "description": "graph ✓ 行號一致\n文檔錨 crates/serialization/src/capnp/conversions.rs:466\n註：lo/hi→i128 符號擴展+溢位即錯",
+   "pattern": "^[ \\t]*fn\\ from_capnp\\(reader:\\ Self::Reader\\)\\ \\->\\ Result<Self,\\ Box<dyn\\ Error>>\\ \\{[ \\t]*$",
+   "x-codeReality": {
+    "symbol": "rust-analyzer cargo nautilus-serialization 0.66.0 capnp/conversions/impl#[Venue][`FromCapnp<'a>`]from_capnp()."
+   }
   }
  ]
 }

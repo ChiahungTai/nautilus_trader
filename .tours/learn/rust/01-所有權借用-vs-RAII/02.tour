@@ -18,35 +18,35 @@
     },
     {
       "file": "crates/common/src/throttler.rs",
-      "line": 344,
+      "line": 296,
       "title": "Throttler 觀測器群（&self）",
       "description": "impl block 裡 `qsize`/`used`/`is_limiting`/`recv_count`/`sent_count` 一排觀測器全是 `&self`——讀狀態不動狀態。C++: 這排會標 `const`，但忘了標也照編譯。Python: 沒有 const 方法這回事，讀寫全靠 self 紀律。↔ Rust: 這排簽名同時是**自我文件**（一眼看出誰只讀）與**編譯期保證**。對照下方 `send`/`dispose` 的 `&mut self`。",
       "pattern": "^[ \\t]*pub\\ fn\\ qsize\\(&self\\)\\ ->\\ usize\\ \\{$"
     },
     {
       "file": "crates/common/src/throttler.rs",
-      "line": 501,
+      "line": 453,
       "title": "Throttler::send（&mut self）",
       "description": "變異器：`send(&mut self, msg: T)` 改 buffer、可能觸發節流決策——需要獨佔。`dispose(&mut self)`（`:404`）同理。C++: non-const method；差異在 Rust 讓「讀時不可寫」成為編譯錯誤而非 code review 惡夢。觀測器與變異器在同一個 struct 上並列，是借用規則最日常的展示場。",
       "pattern": "^[ \\t]*pub\\ fn\\ send\\(&mut\\ self,\\ msg:\\ T\\)$"
     },
     {
-      "file": "crates/common/src/clock.rs",
-      "line": 242,
+      "file": "crates/common/src/clock/mod.rs",
+      "line": 292,
       "title": "Clock trait 的借用契約",
-      "description": "trait 層級的宣告：`next_time_ns(&self)`（`:239`）查詢 vs `cancel_timer(&mut self)`（本行）取消——C++: `virtual const` 成員的對照；const 是簽名的一部分，覆寫必須逐字匹配——危險在於沒寫 `override` 關鍵字時，漏 const 的版本只是宣告了新函式（silent hiding），編譯器不吭聲。↔ Rust: trait 的借用契約（`&self` vs `&mut self`）是簽名本身，`impl Clock` 的每個型別不匹配即編譯錯誤，不存在「悄悄沒覆寫到」——NT 全系統的時鐘操作因此共享同一套讀寫規則。",
+      "description": "trait 層級的宣告：`next_time_ns(&self, name: &str)`（`:286`，就在上方幾行）查詢 vs `cancel_timer(&mut self)`（本行）取消——C++: `virtual const` 成員的對照；const 是簽名的一部分，覆寫必須逐字匹配——危險在於沒寫 `override` 關鍵字時，漏 const 的版本只是宣告了新函式（silent hiding），編譯器不吭聲。↔ Rust: trait 的借用契約（`&self` vs `&mut self`）是簽名本身，`impl Clock` 的每個型別不匹配即編譯錯誤，不存在「悄悄沒覆寫到」——NT 全系統的時鐘操作因此共享同一套讀寫規則。",
       "pattern": "^[ \\t]*fn\\ cancel_timer\\(&mut\\ self,\\ name:\\ &str\\);$"
     },
     {
       "file": "crates/common/src/component.rs",
-      "line": 424,
+      "line": 459,
       "title": "ComponentRegistry::insert（&self 內 borrow_mut）",
       "description": "interior mutability 預告：這個 `insert` 是 **`&self`**，body 卻 `self.components.borrow_mut()` 改了 map——「簽名不可變、內部可變」。精確對應：`RefCell` = `UnsafeCell` ＋ 執行期借用檢查（撞車 panic）；C++ `mutable` 對應的是**無檢查**的 `UnsafeCell`（本族錨點 `component.rs:489` 起就在用）。代價：兩個 `borrow_mut` 撞在一起是 **runtime panic**（不是 UB）——上方 doc comment（`:392-393`）明言這設計是為了防 simultaneous mutable borrows。`RefCell`/`Mutex`/`Atomic` 的完整武器庫屬第四族（並發）；這裡先記住：`&self` 不等於「什麼都不能改」。",
       "pattern": "^[ \\t]*pub\\ fn\\ insert\\(&self,\\ id:\\ Ustr,\\ component:\\ Rc<UnsafeCell<dyn\\ Component>>\\)\\ \\{$"
     },
     {
       "file": "crates/common/src/throttler.rs",
-      "line": 941,
+      "line": 991,
       "title": "drop(clock) — 借用紀律的實證",
       "description": "第一條看過的 `drop(clock)`，從借用視角再看一次（此例位於 cfg(test) 測試模組，誠實標示）：`clock` 是 `RefCell` 借用守衛（`RefMut`），`match_handlers` 已回傳 owned Vec，但 `clock` 變數本身活到區塊結束——不先 `drop(clock)` 歸還，下一行 `each_event.callback.call(...)` 內部再 `borrow_mut` clock 就會 panic。C++ 有對應物：`unique_lock::unlock()` 或內層 scope 提前結束 guard；差別在 C++ 不強制你縮短持有期，且撞車通常是無聲死鎖，RefCell 是立刻 panic 附帶明確錯誤訊息——明寫 early drop 是 RefCell 借用紀律的標準解除法。",
       "pattern": "^[ \\t]*drop\\(clock\\);\\ //\\ Release\\ the\\ mutable\\ borrow$"

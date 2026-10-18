@@ -16,7 +16,7 @@
    "file": "crates/serialization/src/arrow/bar.rs",
    "line": 143,
    "title": "└── Bar::decode_batch()",
-   "description": "graph ✓ 行號一致\n文檔錨 crates/serialization/src/arrow/bar.rs:135\n註：用 self.metadata（建構凍結）——不用檔案 schema metadata",
+   "description": "graph ✓ 行號一致\n文檔錨 crates/serialization/src/arrow/bar.rs:143\n註：用 self.metadata（建構凍結）——不用檔案 schema metadata",
    "pattern": "^[ \\t]*fn\\ decode_batch\\([ \\t]*$",
    "x-codeReality": {
     "symbol": "rust-analyzer cargo nautilus-serialization 0.66.0 arrow/bar/impl#[Bar][DecodeFromRecordBatch]decode_batch()."

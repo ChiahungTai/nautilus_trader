@@ -6,7 +6,7 @@
    "file": "crates/network/src/websocket/client.rs",
    "line": 3647,
    "title": "spawn_controller_task()",
-   "description": "graph ✓ 行號一致\n文檔錨 crates/network/src/websocket/client.rs:3158\n註：controller 主迴圈：Active 但 !is_alive → 轉 Reconnect",
+   "description": "graph ✓ 行號一致\n文檔錨 crates/network/src/websocket/client.rs:3647\n註：controller 主迴圈：Active 但 !is_alive → 轉 Reconnect",
    "pattern": "^[ \\t]*fn\\ spawn_controller_task\\([ \\t]*$",
    "x-codeReality": {
     "symbol": "rust-analyzer cargo nautilus-network 0.66.0 websocket/client/impl#[WebSocketClient]spawn_controller_task()."
@@ -26,7 +26,7 @@
    "file": "crates/network/src/backoff.rs",
    "line": 159,
    "title": "├── next_duration()",
-   "description": "graph ✓ 行號一致\n文檔錨 crates/network/src/backoff.rs:97\n註：指數退避＋jitter；immediate-first 讓首次重連零延遲",
+   "description": "graph ✓ 行號一致\n文檔錨 crates/network/src/backoff.rs:159\n註：指數退避＋jitter；immediate-first 讓首次重連零延遲",
    "pattern": "^[ \\t]*pub\\ fn\\ next_duration\\(\\&mut\\ self\\)\\ \\->\\ Duration\\ \\{[ \\t]*$",
    "x-codeReality": {
     "symbol": "rust-analyzer cargo nautilus-network 0.66.0 backoff/impl#[ExponentialBackoff]next_duration()."
@@ -36,7 +36,7 @@
    "file": "crates/network/src/websocket/client.rs",
    "line": 1468,
    "title": "└── reconnect_with_outcome()",
-   "description": "graph ✓ 行號一致\n文檔錨 crates/network/src/websocket/client.rs:1094\n註：重連主體：三個 abort 點都在 disconnect 競態檢查",
+   "description": "graph ✓ 行號一致\n文檔錨 crates/network/src/websocket/client.rs:1468\n註：重連主體：三個 abort 點都在 disconnect 競態檢查",
    "pattern": "^[ \\t]*async\\ fn\\ reconnect_with_outcome\\(\\&mut\\ self\\)\\ \\->\\ Result<ReconnectOutcome,\\ TransportError>\\ \\{[ \\t]*$",
    "x-codeReality": {
     "symbol": "rust-analyzer cargo nautilus-network 0.66.0 websocket/client/impl#[WebSocketClientInner]reconnect_with_outcome()."
@@ -46,7 +46,7 @@
    "file": "crates/network/src/websocket/client.rs",
    "line": 601,
    "title": "    ├── connect_with_server()",
-   "description": "graph ✓ 行號一致\n文檔錨 crates/network/src/websocket/client.rs:604\n註：建新連線（reconnect_timeout 有界；writer 經 Update 指令換 socket、epoch+1）",
+   "description": "graph ✓ 行號一致\n文檔錨 crates/network/src/websocket/client.rs:601\n註：建新連線（reconnect_timeout 有界；writer 經 Update 指令換 socket、epoch+1）",
    "pattern": "^[ \\t]*pub\\ async\\ fn\\ connect_with_server\\([ \\t]*$",
    "x-codeReality": {
     "symbol": "rust-analyzer cargo nautilus-network 0.66.0 websocket/client/impl#[WebSocketClientInner]connect_with_server()."
@@ -66,7 +66,7 @@
    "file": "crates/network/src/websocket/client.rs",
    "line": 1959,
    "title": "spawn_write_task()",
-   "description": "graph ✓ 行號一致\n文檔錨 crates/network/src/websocket/client.rs:1535\n註：writer 側的兩個重放關鍵分支",
+   "description": "graph ✓ 行號一致\n文檔錨 crates/network/src/websocket/client.rs:1959\n註：writer 側的兩個重放關鍵分支",
    "pattern": "^[ \\t]*fn\\ spawn_write_task\\([ \\t]*$",
    "x-codeReality": {
     "symbol": "rust-analyzer cargo nautilus-network 0.66.0 websocket/client/impl#[WebSocketClientInner]spawn_write_task()."
@@ -74,16 +74,19 @@
   },
   {
    "file": "crates/network/src/websocket/client.rs",
-   "line": 1417,
+   "line": 1836,
    "title": "├── buffer_for_replay()",
-   "description": "graph ✓ 行號一致\n文檔錨 crates/network/src/websocket/client.rs:1417\n註：Reconnect 期間 Send 進 buffer（control frame 一律丟——Pong 屬於原連線）",
-   "pattern": "^[ \\t]*fn\\ buffer_for_replay\\(buffer:\\ \\&mut\\ VecDeque<Message>,\\ msg:\\ Message\\)\\ \\{[ \\t]*$"
+   "description": "graph ✓ 行號一致\n文檔錨 crates/network/src/websocket/client.rs:1836\n註：Reconnect 期間 Send 進 buffer（連同 semaphore permit——writer_capacity 背壓）；control frame 一律丟——Pong 屬於原連線",
+   "pattern": "^[ \\t]*fn\\ buffer_for_replay\\([ \\t]*$",
+   "x-codeReality": {
+    "symbol": "rust-analyzer cargo nautilus-network 0.66.0 websocket/client/impl#[WebSocketClientInner]buffer_for_replay()."
+   }
   },
   {
    "file": "crates/network/src/websocket/client.rs",
    "line": 1857,
    "title": "└── drain_reconnect_buffer()",
-   "description": "graph ✓ 行號一致\n文檔錨 crates/network/src/websocket/client.rs:1434\n註：Active 後重放：auth gate——Authenticated 放行／Failed 全棄／未定等待",
+   "description": "graph ✓ 行號一致\n文檔錨 crates/network/src/websocket/client.rs:1857\n註：Active 後重放：auth gate——Authenticated 放行／Failed 全棄／未定等待",
    "pattern": "^[ \\t]*async\\ fn\\ drain_reconnect_buffer\\([ \\t]*$",
    "x-codeReality": {
     "symbol": "rust-analyzer cargo nautilus-network 0.66.0 websocket/client/impl#[WebSocketClientInner]drain_reconnect_buffer()."

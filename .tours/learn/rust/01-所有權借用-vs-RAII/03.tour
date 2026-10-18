@@ -10,15 +10,15 @@
    "pattern": "^pub\\ struct\\ OrderApi<'a>\\ \\{$"
   },
   {
-   "file": "crates/common/src/clock.rs",
-   "line": 264,
+   "file": "crates/common/src/clock/api.rs",
+   "line": 44,
    "title": "ClockApi<'a>",
-   "description": "同一個 struct 展示 lifetime 的兩種用法：`ClockApi<'a>` 的 `backing: ClockApiBacking<'a>`（`:268`）是**參考欄位**的 `'a`；下面 `ClockApiHandlers` 的 `Box<dyn Fn() -> UnixNanos + 'a>` 是 **trait object 邊界**的 `+ 'a`——閉包捕獲的參考也受死線管。C++: 兩處都是潛在 dangling；Rust 一律編譯期擋下。這是 NT 對 Python 端暴露統一 clock API 的接縫層。",
+   "description": "同一個檔案展示 lifetime 的兩種用法：`ClockApi<'a>` 的 `backing: ClockApiBacking<'a>`（`:45`）是**參考欄位**的 `'a`；下方 `ClockApiHandlers` 的 `Box<dyn Fn() -> UnixNanos + 'a>`（`:493`）是 **trait object 邊界**的 `+ 'a`——閉包捕獲的參考也受死線管。C++: 兩處都是潛在 dangling；Rust 一律編譯期擋下。這是 NT 對 Python 端暴露統一 clock API 的接縫層。",
    "pattern": "^pub\\ struct\\ ClockApi<'a>\\ \\{$"
   },
   {
-   "file": "crates/common/src/clock.rs",
-   "line": 274,
+   "file": "crates/common/src/clock/api.rs",
+   "line": 493,
    "title": "Box<dyn Fn() + 'a>",
    "description": "`timestamp_ns: Box<dyn Fn() -> UnixNanos + 'a>`——`Box` 把閉包搬進 heap 換取型別抹除（`dyn`），`+ 'a` 約束它捕獲的參考壽命。C++: `std::function` 幾乎同形（+unique_ptr 語意），dangling 捕獲是經典炸彈。`Box` 的所有權語意（獨佔 heap 配置）詳見 [共享所有權：Rc 與 Arc#5]。",
    "pattern": "^[ \\t]*timestamp_ns:\\ Box<dyn\\ Fn\\(\\)\\ ->\\ UnixNanos\\ \\+\\ 'a>,$"
@@ -35,28 +35,28 @@
   },
   {
    "file": "crates/model/src/data/mod.rs",
-   "line": 186,
+   "line": 1007,
    "title": "impl Clone for Data",
    "description": "C++: copy constructor 一套邏輯吃遍所有成員。↔ Rust: 分成兩個 trait——`Copy`（位元複製，賦值即複製、move 後原值仍可用）與 `Clone`（可能深複製，必須顯式 `.clone()`）。這個 match 同框展示兩者：`Self::Quote(*x)`（QuoteTick 是 Copy，`*` 解參考即複製）vs `Self::Deltas(x.clone())`（含 heap 向量，深複製）。讀 NT 程式碼時看到 `*x` 就是 Copy、看到 `.clone()` 就要問一句「這複製多貴」。",
    "pattern": "^impl\\ Clone\\ for\\ Data\\ \\{$"
   },
   {
    "file": "crates/core/src/nanos.rs",
-   "line": 74,
+   "line": 375,
    "title": "UnixNanos（Copy newtype）",
    "description": "`#derive(Clone, Copy, …) pub struct UnixNanos(u64)`——全 NT 出現率最高的 Copy 型別：8 byte 無 heap，賦值即複製、傳參不失效。Python: `int` 的值語意接近這種行為（不可變、複製如影隨形），但自訂 class 賦值永遠是引用。Rust 把「複製即位元 memcpy」寫死在語言裡——Copy 是零方法的 marker trait，你連一行複製邏輯都沒得寫（C++ copy ctor 可以亂寫，`clone = *this` 也沒人擋）；宣告用 derive 或手寫空的 `impl Copy for X {}` 皆可，實務上全 NT 一律 derive（手寫 `impl Copy for` 全 repo 0 次）。",
    "pattern": "^#\\[derive\\(Clone,\\ Copy,\\ Debug,\\ Default,\\ PartialEq,\\ Eq,\\ PartialOrd,\\ Ord,\\ Hash,\\ Serialize\\)\\]$"
   },
   {
    "file": "crates/common/src/timer.rs",
-   "line": 210,
+   "line": 252,
    "title": "impl Clone for TimeEventCallback",
-   "description": "手工 impl Clone 的經典理由：三個 variant 各一行——`Python(Arc<…>)`/`Rust(Arc<dyn Fn…>)`/`RustLocal(Rc<dyn Fn…>)`（`timer.rs:201-206`，兩個 Arc 一個 Rc），clone 都是控制代碼**計數 +1**，不是深複製——C++: copy ctor 語意完全由作者自訂（你寫 `clone = *this` 也沒人擋），Rust 逼你把「clone 到底複製了什麼」顯式寫在這。Python: 每個物件天生就是這種 clone=多一個引用的行為。計數共享的所有權故事見 [共享所有權：Rc 與 Arc#3]。",
-   "pattern": "^impl\\ Clone\\ for\\ TimeEventCallback\\ \\{$"
+   "description": "derive(Clone) 也逃不掉的問題——clone 到底複製了什麼：三個 variant 各一行——`Python(Arc<…>)`/`Rust(Arc<dyn Fn…>)`/`RustLocal(Rc<dyn Fn…>)`（`timer.rs:255-259`，兩個 Arc 一個 Rc），derive 為每個 variant 生成的 clone 都是控制代碼**計數 +1**，不是深複製——C++: copy ctor 語意完全由作者自訂（你寫 `clone = *this` 也沒人擋），Rust 的 clone 語意由欄位型別釘死：`Arc`/`Rc` 的 Clone 契約就是計數共享，`.clone()` 呼叫點在源碼上顯式可見。Python: 每個物件天生就是這種 clone=多一個引用的行為。計數共享的所有權故事見 [共享所有權：Rc 與 Arc#3]。",
+   "pattern": "^pub\\ enum\\ TimeEventCallback\\ \\{$"
   },
   {
    "file": "crates/common/src/timer.rs",
-   "line": 197,
+   "line": 249,
    "title": "T: 'static 的真實語意",
    "description": "doc 明言「Closures that are `Fn + Send + Sync + 'static` automatically convert to `Rust`」——C++ 高頻混淆點：`T: 'static` **不是** static storage duration（不是 C++ static 變數），是「T 不含非 'static 的引用」——即「這個值可以活到程式結束」的承諾，owned 資料自動滿足。Python: 沒有對應限制（物件想活多久由引用鏈決定）。第一條 `register_component<T>` 的 `where T: Component + 'static`（`component.rs:486`）就是這個：元件要存進全域 registry，就不能偷偷借著短命的外部參考。",
    "pattern": "///\\ \\-\\ Closures\\ that\\ are\\ `Fn\\ \\+\\ Send\\ \\+\\ Sync\\ \\+\\ 'static`\\ automatically\\ convert\\ to\\ `Rust`\\.$"

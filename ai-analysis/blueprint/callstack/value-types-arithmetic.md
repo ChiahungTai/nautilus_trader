@@ -19,7 +19,7 @@
 
 **環境警語**：
 - ⚠ **fixed-point 不在 crates/core**——真身在 `crates/model/src/types/fixed.rs`（plan 錨點寫 crates/core 是偏差）；`nautilus_core` 只貢獻 correctness 驗證函式（`check_in_range_inclusive_f64`）。
-- ⚠ 預設 build＝標準精度（`FIXED_PRECISION=9`、raw 為 i64/u64、`PRICE_MAX`≈9.2e9）；`high-precision` feature 切成 16 位／i128-u128（defi feature 隱含開啟）——**同一份程式碼兩種可表示範圍與 Arrow FixedSizeBinary(8/16)**。
+- ⚠ 預設 build＝標準精度（`FIXED_PRECISION=9`、raw 為 i64/u64、`PRICE_MAX`≈9.2e9）；`high-precision` feature 切成 16 位／i128-u128（defi feature 隱含開啟）——**同一份程式碼兩種可表示範圍**（Arrow catalog 已統一存 Decimal128(38,16)：標準精度 build decode 縮回時殘位即 Err，見場景 7）。
 - ⚠ 兩種 rounding 並存：f64 邊界 `f64::round()`＝**half-away-from-zero**（fixed.rs 測試 1464-1472 實證）；Decimal 邊界 `bankers_round()`＝**half-to-even**。同一值走不同構造路徑可差一個最小刻度。
 - ⚠ Position 內部是 f64（`signed_qty`／`avg_px_open` position.rs:78/95）——「算不準」先確認在哪一層：Money 邊界內才是 fixed-point 保證。
 - ⚠ `from_raw` 家族的 spurious-bits 驗證整段被註解（`TODO: Enforce ... in v2`，price.rs:245／quantity.rs:245／money.rs:240）——上游需自知防腐（帳戶層 `normalized()` 補償，見場景 3）。
@@ -93,22 +93,22 @@ Position::handle_buy_order_fill() crates/model/src/position.rs:503  # fill 進�
 
 （賣向對稱 `handle_sell_order_fill` position.rs:555；`avg_px_open` 計算錯誤 fallback 到 `last_px`：position.rs:1013-1019。）
 
-### 場景 7：Arrow decode 修正——歷史 catalog 浮點誤差防腐
+### 場景 7：Arrow decode——Decimal128(38,16) 精確儲存與 build 精度邊界
 
 ```
-decode_price() crates/serialization/src/arrow/mod.rs:186  # Arrow bytes→Price（EncodingError Err 面）
-├── get_corrected_raw_price() crates/serialization/src/arrow/mod.rs:148  # sentinel（UNDEF/ERROR）原樣保留
-│   └── correct_price_raw() crates/model/src/types/fixed.rs:623  # PriceRaw 型別 wrapper（cfg 分派 i128/i64）
-│       └── correct_raw_i64() crates/model/src/types/fixed.rs:588  # 修至最近合法倍數（half-away-from-zero）
-└── Price::from_raw_checked() crates/model/src/types/price.rs:266  # 修後 raw 的 bounds 檢查（Err 非 panic）
+decode_required_decimal_price() crates/serialization/src/arrow/mod.rs:800  # required 版入口：null 即 Err（EncodingError Err 面）
+└── decode_decimal_price() crates/serialization/src/arrow/mod.rs:779  # nullable 版：null→PRICE_UNDEF sentinel（precision 0）原樣回
+    ├── decimal_to_price_raw() crates/serialization/src/arrow/mod.rs:730  # Decimal128 i128→PriceRaw 轉接（field/row 錯誤訊息包裝）
+    │   └── decimal_to_raw() crates/serialization/src/arrow/mod.rs:746  # 標準精度 build：scale-16 除以 10^7 縮回 raw——殘位即 ParseError（fail-closed，無修正）
+    └── Price::from_raw_checked() crates/model/src/types/price.rs:273  # raw bounds 檢查（Err 非 panic）
 ```
 
-（2025-12-16 前的 V2 wrangler 用 `int(value * FIXED_SCALAR)` 落髒 raw——fixed.rs 模組 doc 34-56 明言此修正背景。）
+（儲存已從 FixedSizeBinary(8/16) raw 換代為統一 Decimal128(38,16)——`FIXED_DECIMAL_PRECISION=38`／`FIXED_DECIMAL_SCALE=16`（arrow/mod.rs:127-128），encode 側 `validate_encode_precisions`（:240）擋超量綱精度。前代的髒 raw「修正」鏈（`get_corrected_raw_price`→`correct_price_raw`→`correct_raw_i64`）已退出 Arrow decode——decimal 精確縮放無浮點誤差可修，殘位直接 Err；`correct_*` 家族仍存於 fixed.rs 供上游自衛（帳戶層 `normalized()`，見場景 3）。）
 
 ### 場景 8：顯示層——Display 格式化與 precision 語義
 
 ```
-Price::fmt() crates/model/src/types/price.rs:776  # Display：precision>16 印 raw；否則走 Decimal 字串
+Price::fmt() crates/model/src/types/price.rs:845  # Display impl（`impl Display for Price` price.rs:844）：precision>16 印 raw；否則走 Decimal 字串
 └── Price::as_decimal() crates/model/src/types/price.rs:439  # raw 縮至 precision——顯示層的真相來源
     └── scaled_raw_to_decimal() crates/model/src/types/fixed.rs:253  # 96-bit 邊界 fallback（whole+fraction 拆算）
 ```
@@ -122,7 +122,7 @@ Price::fmt() crates/model/src/types/price.rs:776  # Display：precision>16 印 r
 - **算術層**：raw 對 raw 整數運算（無精度損耗），precision 取兩運算元最大值。三種崩潰面並存：運算子 `+`/`-` 溢出 panic（fail-loud 主面）、`checked_*` 返 None（可恢復面）、`saturating_sub` 鉗 0＋warn（靜默面）。跨型別運算（Price+Decimal、Price+f64）**離開 fixed 世界**——結果是 Decimal/f64，精度保證就此斷線。
 - **Position 層**：fill 進場時 `last_px.as_f64()` 把 fixed 降級成 f64，PnL 全程 f64 計算後才 `Money::new()` 包回 fixed——**中間過程無精確保證**（docs 明言）。此設計換速度；對帳差一分錢時優先查這層的 rounding 累積。
 - **Python 縫**：py 面建構走 `new_checked`（ValueError 可捕捉）；`__add__` 走 `checked_add` 回 `ArithmeticError::Overflow`（python/types/price.rs:98-109）——**Python 面不會因算術溢出崩進程**，與 Rust `+` 的 panic 形成語言面斷層。
-- **序列化層**：Arrow decode 對歷史髒 raw 做 `correct_raw` 修正（half-away-from-zero 修至最近倍數），sentinel 原樣保留；修正後仍走 `from_raw_checked` 的 Err 面。注意 Display/serde 走字串（`to_string()` round-trip 經 FromStr→Decimal 邊界）。
+- **序列化層**：Arrow catalog 統一存 Decimal128(38,16)（`FIXED_DECIMAL_PRECISION`／`FIXED_DECIMAL_SCALE`，arrow/mod.rs:127-128）；encode 前精度上限由 `validate_encode_precisions`（arrow/mod.rs:240）擋（>16 即 Err），decode 走精確 decimal 縮放——標準精度 build 的殘位（scale-16 尾 7 位非零）直接 ParseError，不修正、fail-closed；sentinel（PRICE_UNDEF）以 precision 0 走 `from_raw_checked` 回填。注意 Display/serde 走字串（`to_string()` round-trip 經 FromStr→Decimal 邊界）。
 
 ## 4. 資料轉換邊界
 
@@ -134,7 +134,7 @@ Price::fmt() crates/model/src/types/price.rs:776  # Display：precision>16 印 r
 | raw→Decimal（as_decimal） | 縮 scale→from_i128_with_scale | 無（96-bit 溢位拆 whole+fraction） | crates/model/src/types/fixed.rs:253 |
 | Price±Decimal／f64 | widening 離開 fixed 世界 | —（結果非 value type） | crates/model/src/types/price.rs:709-763 |
 | Position PnL | fixed→f64 計算→Money::new 回 fixed | f64 浮點誤差累積 | crates/model/src/position.rs:515-543 |
-| Arrow 髒 raw 修正 | correct_raw 修至最近合法倍數 | half-away-from-zero | crates/serialization/src/arrow/mod.rs:148-176 |
+| Arrow Decimal128→raw | scale-16 i128 精確縮放（標準 build 除 10^7）；殘位即 Err | 無（exact decimal，不修正） | crates/serialization/src/arrow/mod.rs:746 起；常數 :127-128 |
 | serde 字串往返 | Display→FromStr（經 Decimal 邊界） | banker's（回程） | crates/model/src/types/price.rs:785-802 |
 
 ## 5. 不變量與陷阱
@@ -159,10 +159,10 @@ Price::fmt() crates/model/src/types/price.rs:776  # Display：precision>16 印 r
 | fixed 轉換 | `scaled_raw_to_decimal`／`correct_raw_i64`／`correct_price_raw` | crates/model/src/types/fixed.rs:253／:588／:623 |
 | fixed scale | `raw_scales_match` | crates/model/src/types/fixed.rs:233 |
 | correctness | `check_in_range_inclusive_f64` | crates/core/src/correctness.rs:627 |
-| Price 構造 | `new_checked`／`new`／`from_raw`／`from_raw_checked` | crates/model/src/types/price.rs:188／:218／:229／:266 |
+| Price 構造 | `new_checked`／`new`／`from_raw`／`from_raw_checked` | crates/model/src/types/price.rs:188／:218／:229／:273 |
 | Price Decimal | `from_decimal_dp`／`from_decimal`／`from_mantissa_exponent` | crates/model/src/types/price.rs:468／:507／:521 |
 | Price 算術 | `checked_add`／`add`（panic 面）／`eq` | crates/model/src/types/price.rs:334／:685／:628 |
-| Price 轉出 | `as_f64`／`as_decimal`／`fmt` | crates/model/src/types/price.rs:428（hp 版 :411）／:439／:776 |
+| Price 轉出 | `as_f64`／`as_decimal`／`fmt` | crates/model/src/types/price.rs:428（hp 版 :411）／:439／:845（Display） |
 | Quantity | `new_checked`／`from_raw`／`checked_add`／`saturating_sub`／`add`／`fmt` | crates/model/src/types/quantity.rs:155／:231／:290／:334／:700／:889 |
 | Money | `new_checked`／`new`／`from_raw`／`from_raw_checked`／`normalized`／`checked_add`／`add`／`from_decimal`／`as_decimal`／`fmt` | crates/model/src/types/money.rs:174／:207／:217／:229／:301／:336／:596／:462／:421／:718 |
 | Python 縫 | `py_new`／`__add__` | crates/model/src/python/types/price.rs:51／:98 |
@@ -171,4 +171,4 @@ Price::fmt() crates/model/src/types/price.rs:776  # Display：precision>16 印 r
 | fee | `get_commission`（PerContractFeeModel） | crates/execution/src/models/fee.rs:318 |
 | 帳戶 | `try_update_commissions` | crates/model/src/accounts/base.rs:193 |
 | portfolio | `checked_add_money` | crates/portfolio/src/portfolio.rs:3068 |
-| Arrow | `decode_price`／`get_corrected_raw_price`／`get_corrected_raw_quantity` | crates/serialization/src/arrow/mod.rs:186／:148／:167 |
+| Arrow | `decode_required_decimal_price`／`decode_decimal_price`（quantity 同構 `decode_required_decimal_quantity`／`decode_decimal_quantity`）／`decimal_to_price_raw`／`decimal_to_raw`／`extract_column`／`validate_encode_precisions`／`FIXED_DECIMAL_PRECISION`／`FIXED_DECIMAL_SCALE` | crates/serialization/src/arrow/mod.rs:800／:779／:841／:820／:730／:746／:1454／:240／:127-128 |

@@ -1,12 +1,12 @@
 {
  "title": "08 - 場景 8：Redis stream ingress——encoding 欄位還原",
- "description": "2 幀 → 2 步；0 幀跳過（無——例：無）。\ngraph 重錨分佈：same:2",
+ "description": "2 幀 → 2 步；0 幀跳過（無——例：無）。\ngraph 重錨分佈：moved:2",
  "steps": [
   {
    "file": "crates/infrastructure/src/redis/msgbus.rs",
    "line": 620,
    "title": "stream_messages",
-   "description": "graph ✓ 行號一致\n文檔錨 crates/infrastructure/src/redis/msgbus.rs:622\n註：XREAD 輪詢多 stream→mpsc channel",
+   "description": "graph -2 → :620\n文檔錨 crates/infrastructure/src/redis/msgbus.rs:622\n註：XREAD 輪詢多 stream→mpsc channel",
    "pattern": "^[ \\t]*pub\\ async\\ fn\\ stream_messages\\([ \\t]*$",
    "x-codeReality": {
     "symbol": "rust-analyzer cargo nautilus-infrastructure 0.66.0 redis/msgbus/stream_messages()."
@@ -16,7 +16,7 @@
    "file": "crates/infrastructure/src/redis/msgbus.rs",
    "line": 807,
    "title": "└── decode_bus_message",
-   "description": "graph ✓ 行號一致\n文檔錨 crates/infrastructure/src/redis/msgbus.rs:809\n註：欄位→BusMessage；舊 stream 缺 encoding 欄→default(Json)",
+   "description": "graph -2 → :807\n文檔錨 crates/infrastructure/src/redis/msgbus.rs:809\n註：欄位→BusMessage；舊 stream 缺 encoding 欄→default(Json)",
    "pattern": "^[ \\t]*fn\\ decode_bus_message\\(stream_msg:\\ \\&redis::Value\\)\\ \\->\\ anyhow::Result<BusMessage>\\ \\{[ \\t]*$",
    "x-codeReality": {
     "symbol": "rust-analyzer cargo nautilus-infrastructure 0.66.0 redis/msgbus/decode_bus_message()."

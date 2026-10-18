@@ -53,8 +53,8 @@ test_dst_wall_clock_advances_with_virtual_time() crates/common/src/live/dst.rs:3
 `cargo-test-sim` 的 filterset（Makefile:205-208）：common／network／execution 三 crate **全量**；live 只點名 `test_startup_reconciliation_times_out_waiting_for_mass_status`；core 只選名字含 `virtual_time` 的 seam 釘樁。
 
 ```
-test_startup_reconciliation_times_out_waiting_for_mass_status() crates/live/tests/node.rs:2474  # filterset 點名的 live 回歸：reconciliation 逾時走虛擬時鐘才能秒級完成（真 timer 會拖 timeout_reconciliation=50ms 的實際等待）
-├── live_node_with_startup_mass_status_client() crates/live/tests/node.rs:661  # 受測 node 組裝（StartupMassStatusBehavior::Pending 注入永不回應的 mass status client）
+test_startup_reconciliation_times_out_waiting_for_mass_status() crates/live/tests/integration/node.rs:3961  # filterset 點名的 live 回歸：reconciliation 逾時走虛擬時鐘才能秒級完成（真 timer 會拖 timeout_reconciliation=50ms 的實際等待）
+├── live_node_with_startup_mass_status_client() crates/live/tests/integration/node.rs:785  # 受測 node 組裝（StartupMassStatusBehavior::Pending 注入永不回應的 mass status client）
 └── run() crates/live/src/node/mod.rs:912  # LiveNode::run 主 loop——dst::time/signal 最大消費端（select! biased；signal 分支取自 dst::signal）
 test_wall_clock_advances_with_virtual_time() crates/core/src/time.rs:882  # filterset 點名的 core seam 釘樁（test(~virtual_time) contains 匹配唯一命中）
 ```
@@ -116,7 +116,7 @@ capture_madsim_memory_lifecycle_summary() crates/event_store/src/kernel.rs:1934 
 | 真 runtime | `get_runtime()`／`initialize_runtime()` | crates/common/src/live/runtime.rs:122／:72 |
 | 消費端 | `LiveNode::run()`（signal 消費在主 loop select!） | crates/live/src/node/mod.rs:912／:1356 |
 | 釘樁測試 | `test_dst_wall_clock_advances_with_virtual_time()`／`test_wall_clock_advances_with_virtual_time()` | crates/common/src/live/dst.rs:317／crates/core/src/time.rs:882 |
-| 釘樁測試 | `test_startup_reconciliation_times_out_waiting_for_mass_status()` | crates/live/tests/node.rs:2474 |
+| 釘樁測試 | `test_startup_reconciliation_times_out_waiting_for_mass_status()` | crates/live/tests/integration/node.rs:3961 |
 | 釘樁測試 | `test_dst_sleep_uses_virtual_time()`（network 偵測） | crates/network/src/dst.rs:52 |
 | 雙跑機制 | `advance_clock()`（sim／非 sim 枝） | crates/network/src/retry.rs:591／:597 |
 | seed 持久化 | `RunIdentity`／`RunManifest`／`build_manifest()` | crates/system/src/event_store.rs:153／crates/event_store/src/manifest.rs:43／crates/event_store/src/kernel.rs:1103 |

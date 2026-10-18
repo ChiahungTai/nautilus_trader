@@ -1,19 +1,19 @@
 {
  "title": "04 - 場景 4：queue 消費與事件分派（poll 手動路徑；run 迴圈等價）",
- "description": "8 幀 → 8 步；0 幀跳過（無——例：無）。\ngraph 重錨分佈：moved:1 same:7",
+ "description": "8 幀 → 8 步；0 幀跳過（無——例：無）。\ngraph 重錨分佈：moved:7 not-in-graph:1",
  "steps": [
   {
    "file": "crates/live/src/node/mod.rs",
-   "line": 167,
+   "line": 475,
    "title": "LiveNode::poll",
-   "description": "graph -308 → :167\n文檔錨 crates/live/src/node/mod.rs:475\n註：run 外另一種驅動：start() 後 host loop 分批消費",
-   "pattern": "^[ \\t]*pub\\ struct\\ LiveNode\\ \\{[ \\t]*$"
+   "description": "graph 未索引；substring 判定 drift-far\n文檔錨 crates/live/src/node/mod.rs:475\n註：run 外另一種驅動：start() 後 host loop 分批消費",
+   "pattern": "^[ \\t]*let\\ connection_deadline\\ =\\ dst::time::Instant::now\\(\\)\\ \\+\\ self\\.config\\.timeout_connection;[ \\t]*$"
   },
   {
    "file": "crates/live/src/runner.rs",
    "line": 635,
    "title": "└── AsyncRunner::poll_pending",
-   "description": "graph ✓ 行號一致\n文檔錨 crates/live/src/runner.rs:521\n註：七通道 snapshot 長度逐通道清空（批內公平）",
+   "description": "graph +114 → :635\n文檔錨 crates/live/src/runner.rs:521\n註：七通道 snapshot 長度逐通道清空（批內公平）",
    "pattern": "^[ \\t]*pub\\(crate\\)\\ fn\\ poll_pending\\(\\&mut\\ self,\\ mut\\ process:\\ impl\\ FnMut\\(PendingRunnerEvent\\)\\)\\ \\->\\ usize\\ \\{[ \\t]*$",
    "x-codeReality": {
     "symbol": "rust-analyzer cargo nautilus-live 0.66.0 runner/impl#[AsyncRunner]poll_pending()."
@@ -23,7 +23,7 @@
    "file": "crates/live/src/node/mod.rs",
    "line": 669,
    "title": "    └── process_runner_event",
-   "description": "graph ✓ 行號一致\n文檔錨 crates/live/src/node/mod.rs:583\n註：PendingRunnerEvent 七型分派中樞（poll/grace 共用）",
+   "description": "graph +86 → :669\n文檔錨 crates/live/src/node/mod.rs:583\n註：PendingRunnerEvent 七型分派中樞（poll/grace 共用）",
    "pattern": "^[ \\t]*fn\\ process_runner_event\\(\\&mut\\ self,\\ event:\\ PendingRunnerEvent\\)\\ \\{[ \\t]*$",
    "x-codeReality": {
     "symbol": "rust-analyzer cargo nautilus-live 0.66.0 node/impl#[LiveNode]process_runner_event()."
@@ -31,23 +31,29 @@
   },
   {
    "file": "crates/live/src/runner.rs",
-   "line": 415,
+   "line": 492,
    "title": "        ├── AsyncRunner::handle_time_event",
-   "description": "graph ✓ 行號一致\n文檔錨 crates/live/src/runner.rs:415\n註：timer callback 觸發",
-   "pattern": "^[ \\t]*pub\\ fn\\ handle_time_event\\(message:\\ TimeEventMessage\\)\\ \\->\\ bool\\ \\{[ \\t]*$"
+   "description": "graph +77 → :492\n文檔錨 crates/live/src/runner.rs:415\n註：timer callback 觸發",
+   "pattern": "^[ \\t]*pub\\ fn\\ handle_time_event\\(message:\\ DispatchMessage<TimeEventMessage>\\)\\ \\->\\ bool\\ \\{[ \\t]*$",
+   "x-codeReality": {
+    "symbol": "rust-analyzer cargo nautilus-live 0.66.0 runner/impl#[AsyncRunner]handle_time_event()."
+   }
   },
   {
    "file": "crates/live/src/runner.rs",
-   "line": 421,
+   "line": 502,
    "title": "        ├── AsyncRunner::handle_data_command",
-   "description": "graph ✓ 行號一致\n文檔錨 crates/live/src/runner.rs:421\n註：訂閱等命令→data engine",
-   "pattern": "^[ \\t]*pub\\ fn\\ handle_data_command\\(cmd:\\ DataCommand\\)\\ \\{[ \\t]*$"
+   "description": "graph +81 → :502\n文檔錨 crates/live/src/runner.rs:421\n註：訂閱等命令→data engine",
+   "pattern": "^[ \\t]*pub\\ fn\\ handle_data_command\\(cmd:\\ DispatchMessage<DataCommand>\\)\\ \\{[ \\t]*$",
+   "x-codeReality": {
+    "symbol": "rust-analyzer cargo nautilus-live 0.66.0 runner/impl#[AsyncRunner]handle_data_command()."
+   }
   },
   {
    "file": "crates/live/src/runner.rs",
    "line": 528,
    "title": "        ├── AsyncRunner::handle_data_event",
-   "description": "graph ✓ 行號一致\n文檔錨 crates/live/src/runner.rs:427\n註：市場事件→data engine→msgbus",
+   "description": "graph +101 → :528\n文檔錨 crates/live/src/runner.rs:427\n註：市場事件→data engine→msgbus",
    "pattern": "^[ \\t]*pub\\ fn\\ handle_data_event\\(event:\\ DataEvent\\)\\ \\{[ \\t]*$",
    "x-codeReality": {
     "symbol": "rust-analyzer cargo nautilus-live 0.66.0 runner/impl#[AsyncRunner]handle_data_event()."
@@ -57,7 +63,7 @@
    "file": "crates/live/src/node/mod.rs",
    "line": 2190,
    "title": "        ├── process_exec_event",
-   "description": "graph ✓ 行號一致\n文檔錨 crates/live/src/node/mod.rs:1885\n註：exec 事件：recent-fill dedup gate＋closed order 追蹤清理",
+   "description": "graph +305 → :2190\n文檔錨 crates/live/src/node/mod.rs:1885\n註：exec 事件：recent-fill dedup gate＋closed order 追蹤清理",
    "pattern": "^[ \\t]*fn\\ process_exec_event\\(\\&mut\\ self,\\ event:\\ ExecutionEvent\\)\\ \\{[ \\t]*$",
    "x-codeReality": {
     "symbol": "rust-analyzer cargo nautilus-live 0.66.0 node/impl#[LiveNode]process_exec_event()."
@@ -65,10 +71,13 @@
   },
   {
    "file": "crates/live/src/node/mod.rs",
-   "line": 1906,
+   "line": 2224,
    "title": "        └── process_exec_command",
-   "description": "graph ✓ 行號一致\n文檔錨 crates/live/src/node/mod.rs:1906\n註：trading command 遞迴 dispatch（execute 端點先觀察）",
-   "pattern": "^[ \\t]*fn\\ process_exec_command\\(\\&mut\\ self,\\ message:\\ TradingCommandMessage\\)\\ \\{[ \\t]*$"
+   "description": "graph +318 → :2224\n文檔錨 crates/live/src/node/mod.rs:1906\n註：trading command 遞迴 dispatch（execute 端點先觀察）",
+   "pattern": "^[ \\t]*fn\\ process_exec_command\\(\\&mut\\ self,\\ message:\\ DispatchMessage<TradingCommandMessage>\\)\\ \\{[ \\t]*$",
+   "x-codeReality": {
+    "symbol": "rust-analyzer cargo nautilus-live 0.66.0 node/impl#[LiveNode]process_exec_command()."
+   }
   }
  ]
 }

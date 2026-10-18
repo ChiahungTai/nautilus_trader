@@ -1,6 +1,6 @@
 {
  "title": "06 - 場景 6：線格式 codec——SBE 手寫 encode（精度隨值旅行）",
- "description": "7 幀 → 7 步；0 幀跳過（無——例：無）。\ngraph 重錨分佈：same:7",
+ "description": "7 幀 → 7 步；0 幀跳過（無——例：無）。\ngraph 重錨分佈：moved:1 same:6",
  "steps": [
   {
    "file": "crates/common/src/msgbus/external/codec/sbe.rs",
@@ -16,7 +16,7 @@
    "file": "crates/common/src/msgbus/external/codec/sbe.rs",
    "line": 92,
    "title": "└── serialize_payload_as",
-   "description": "graph ✓ 行號一致\n文檔錨 crates/common/src/msgbus/external/codec/sbe.rs:100\n註：downcast+to_sbe（泛型共用人字）",
+   "description": "graph -8 → :92\n文檔錨 crates/common/src/msgbus/external/codec/sbe.rs:100\n註：downcast+to_sbe（泛型共用人字）",
    "pattern": "^[ \\t]*fn\\ serialize_payload_as<T>\\(type_name:\\ \\&str,\\ message:\\ \\&dyn\\ Any\\)\\ \\->\\ Result<Bytes,\\ PayloadCodecError>[ \\t]*$",
    "x-codeReality": {
     "symbol": "rust-analyzer cargo nautilus-common 0.66.0 msgbus/external/codec/sbe/serialize_payload_as()."
@@ -27,7 +27,10 @@
    "line": 157,
    "title": "    └── QuoteTick::to_sbe()",
    "description": "graph ✓ 行號一致\n文檔錨 crates/serialization/src/sbe/market.rs:157\n註：blanket impl：HEADER+body 一次編成",
-   "pattern": "^[ \\t]*fn\\ to_sbe\\(\\&self\\)\\ \\->\\ Result<Vec<u8>,\\ SbeEncodeError>\\ \\{[ \\t]*$"
+   "pattern": "^[ \\t]*fn\\ to_sbe\\(\\&self\\)\\ \\->\\ Result<Vec<u8>,\\ SbeEncodeError>\\ \\{[ \\t]*$",
+   "x-codeReality": {
+    "symbol": "rust-analyzer cargo nautilus-serialization 0.66.0 sbe/market/impl#[T][ToSbe]to_sbe()."
+   }
   },
   {
    "file": "crates/serialization/src/sbe/market.rs",
@@ -54,7 +57,10 @@
    "line": 43,
    "title": "            └── QuoteTick::encode_body()",
    "description": "graph ✓ 行號一致\n文檔錨 crates/serialization/src/sbe/market/ticks.rs:43\n註：欄位逐一手寫編碼",
-   "pattern": "^[ \\t]*fn\\ encode_body\\(\\&self,\\ writer:\\ \\&mut\\ SbeWriter<'_>\\)\\ \\->\\ Result<\\(\\),\\ SbeEncodeError>\\ \\{[ \\t]*$"
+   "pattern": "^[ \\t]*fn\\ encode_body\\(\\&self,\\ writer:\\ \\&mut\\ SbeWriter<'_>\\)\\ \\->\\ Result<\\(\\),\\ SbeEncodeError>\\ \\{[ \\t]*$",
+   "x-codeReality": {
+    "symbol": "rust-analyzer cargo nautilus-serialization 0.66.0 sbe/market/ticks/impl#[QuoteTick][MarketSbeMessage]encode_body()."
+   }
   },
   {
    "file": "crates/serialization/src/sbe/market/common.rs",

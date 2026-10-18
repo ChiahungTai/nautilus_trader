@@ -1,12 +1,12 @@
 {
- "title": "02 - 場景 2：oneshot 資料驅動主迴圈（catalog 全量→TestClock 推進→撮合）",
+ "title": "02 - 場景 2：oneshot 資料驅動主迴圈（catalog 全量→VirtualClock 推進→撮合）",
  "description": "22 幀 → 22 步；0 幀跳過（無——例：無）。\ngraph 重錨分佈：same:22",
  "steps": [
   {
    "file": "crates/backtest/src/python/node.rs",
    "line": 103,
    "title": "BacktestNode::py_run()",
-   "description": "graph ✓ 行號一致\n文檔錨 crates/backtest/src/python/node.rs:98\n註：Python `node.run()` 進入點（PyO3）",
+   "description": "graph ✓ 行號一致\n文檔錨 crates/backtest/src/python/node.rs:103\n註：Python `node.run()` 進入點（PyO3）",
    "pattern": "^[ \\t]*fn\\ py_run\\(\\&mut\\ self\\)\\ \\->\\ PyResult<Vec<BacktestResult>>\\ \\{[ \\t]*$",
    "x-codeReality": {
     "symbol": "rust-analyzer cargo nautilus-backtest 0.66.0 python/node/impl#[BacktestNode]py_run()."
@@ -16,7 +16,7 @@
    "file": "crates/backtest/src/node.rs",
    "line": 162,
    "title": "└── BacktestNode::run()",
-   "description": "graph ✓ 行號一致\n文檔錨 crates/backtest/src/node.rs:147\n註：auto-build→逐 config 執行→收集 BacktestResult",
+   "description": "graph ✓ 行號一致\n文檔錨 crates/backtest/src/node.rs:162\n註：auto-build→逐 config 執行→收集 BacktestResult",
    "pattern": "^[ \\t]*pub\\ fn\\ run\\(\\&mut\\ self\\)\\ \\->\\ anyhow::Result<Vec<BacktestResult>>\\ \\{[ \\t]*$",
    "x-codeReality": {
     "symbol": "rust-analyzer cargo nautilus-backtest 0.66.0 node/impl#[BacktestNode]run()."
@@ -26,7 +26,7 @@
    "file": "crates/backtest/src/node.rs",
    "line": 427,
    "title": "    └── run_oneshot()",
-   "description": "graph ✓ 行號一致\n文檔錨 crates/backtest/src/node.rs:401\n註：chunk_size=None 全量路徑：載入→sort→engine.run",
+   "description": "graph ✓ 行號一致\n文檔錨 crates/backtest/src/node.rs:427\n註：chunk_size=None 全量路徑：載入→sort→engine.run",
    "pattern": "^[ \\t]*fn\\ run_oneshot\\(engine:\\ \\&mut\\ BacktestEngine,\\ config:\\ \\&BacktestRunConfig\\)\\ \\->\\ anyhow::Result<\\(\\)>\\ \\{[ \\t]*$",
    "x-codeReality": {
     "symbol": "rust-analyzer cargo nautilus-backtest 0.66.0 node/run_oneshot()."
@@ -36,7 +36,7 @@
    "file": "crates/backtest/src/node.rs",
    "line": 655,
    "title": "        ├── load_data()",
-   "description": "graph ✓ 行號一致\n文檔錨 crates/backtest/src/node.rs:550\n註：catalog query 全量物化為 Vec<Data>",
+   "description": "graph ✓ 行號一致\n文檔錨 crates/backtest/src/node.rs:655\n註：catalog query 全量物化為 Vec<Data>",
    "pattern": "^[ \\t]*fn\\ load_data\\([ \\t]*$",
    "x-codeReality": {
     "symbol": "rust-analyzer cargo nautilus-backtest 0.66.0 node/load_data()."
@@ -46,7 +46,7 @@
    "file": "crates/backtest/src/node.rs",
    "line": 665,
    "title": "        │   └── dispatch_query()",
-   "description": "graph ✓ 行號一致\n文檔錨 crates/backtest/src/node.rs:560\n註：NautilusDataType→query::<T>；時間窗取交集（max start／min end）",
+   "description": "graph ✓ 行號一致\n文檔錨 crates/backtest/src/node.rs:665\n註：NautilusDataType→query::<T>；時間窗取交集（max start／min end）",
    "pattern": "^[ \\t]*fn\\ dispatch_query\\([ \\t]*$",
    "x-codeReality": {
     "symbol": "rust-analyzer cargo nautilus-backtest 0.66.0 node/dispatch_query()."
@@ -56,7 +56,7 @@
    "file": "crates/backtest/src/engine.rs",
    "line": 420,
    "title": "        ├── BacktestEngine::add_data()",
-   "description": "graph ✓ 行號一致\n文檔錨 crates/backtest/src/engine.rs:424\n註：has_data 追蹤＋時間界擴展＋注入 iterator（validate=false）",
+   "description": "graph ✓ 行號一致\n文檔錨 crates/backtest/src/engine.rs:420\n註：has_data 追蹤＋時間界擴展＋注入 iterator（validate=false）",
    "pattern": "^[ \\t]*pub\\ fn\\ add_data\\([ \\t]*$",
    "x-codeReality": {
     "symbol": "rust-analyzer cargo nautilus-backtest 0.66.0 engine/impl#[BacktestEngine]add_data()."
@@ -64,16 +64,19 @@
   },
   {
    "file": "crates/backtest/src/data_iterator.rs",
-   "line": 119,
+   "line": 40,
    "title": "        │   └── BacktestDataIterator::add_data()",
-   "description": "graph ✓ 行號一致\n文檔錨 crates/backtest/src/data_iterator.rs:119\n註：多資料流 merge-heap（ts_init 序）",
-   "pattern": "^[ \\t]*pub\\ fn\\ add_data\\(\\&mut\\ self,\\ name:\\ \\&str,\\ mut\\ data:\\ Vec<Data>,\\ append_data:\\ bool\\)\\ \\{[ \\t]*$"
+   "description": "graph ✓ 行號一致\n文檔錨 crates/backtest/src/data_iterator.rs:40\n註：多資料流 merge-heap（ts_init 序）",
+   "pattern": "^[ \\t]*pub\\ fn\\ add_data\\(\\&mut\\ self,\\ name:\\ \\&str,\\ data:\\ Vec<Data>,\\ append_data:\\ bool\\)\\ \\{[ \\t]*$",
+   "x-codeReality": {
+    "symbol": "rust-analyzer cargo nautilus-backtest 0.66.0 data_iterator/impl#[BacktestDataIterator]add_data()."
+   }
   },
   {
    "file": "crates/backtest/src/engine.rs",
    "line": 701,
    "title": "        └── BacktestEngine::run()",
-   "description": "graph ✓ 行號一致\n文檔錨 crates/backtest/src/engine.rs:664\n註：funding error gate；非 streaming 即收尾",
+   "description": "graph ✓ 行號一致\n文檔錨 crates/backtest/src/engine.rs:701\n註：funding error gate；非 streaming 即收尾",
    "pattern": "^[ \\t]*pub\\ fn\\ run\\([ \\t]*$",
    "x-codeReality": {
     "symbol": "rust-analyzer cargo nautilus-backtest 0.66.0 engine/impl#[BacktestEngine]run()."
@@ -83,7 +86,7 @@
    "file": "crates/backtest/src/engine.rs",
    "line": 754,
    "title": "            └── BacktestEngine::run_impl()",
-   "description": "graph ✓ 行號一致\n文檔錨 crates/backtest/src/engine.rs:693\n註：主迴圈本體（iteration=0 首輪初始化＋kernel.start）",
+   "description": "graph ✓ 行號一致\n文檔錨 crates/backtest/src/engine.rs:754\n註：主迴圈本體（iteration=0 首輪初始化＋kernel.start）",
    "pattern": "^[ \\t]*fn\\ run_impl\\([ \\t]*$",
    "x-codeReality": {
     "symbol": "rust-analyzer cargo nautilus-backtest 0.66.0 engine/impl#[BacktestEngine]run_impl()."
@@ -93,7 +96,7 @@
    "file": "crates/backtest/src/engine.rs",
    "line": 1673,
    "title": "                ├── BacktestEngine::advance_time_impl()",
-   "description": "graph ✓ 行號一致\n文檔錨 crates/backtest/src/engine.rs:1417\n註：跨 tick 時鐘推進→timer 事件結算",
+   "description": "graph ✓ 行號一致\n文檔錨 crates/backtest/src/engine.rs:1673\n註：跨 tick 時鐘推進→timer 事件結算",
    "pattern": "^[ \\t]*fn\\ advance_time_impl\\([ \\t]*$",
    "x-codeReality": {
     "symbol": "rust-analyzer cargo nautilus-backtest 0.66.0 engine/impl#[BacktestEngine]advance_time_impl()."
@@ -104,20 +107,26 @@
    "line": 96,
    "title": "                │   ├── TimeEventAccumulator::advance_clock()",
    "description": "graph ✓ 行號一致\n文檔錨 crates/backtest/src/accumulator.rs:96\n註：clock 事件入 heap（tie-break: sequence）",
-   "pattern": "^[ \\t]*pub\\ fn\\ advance_clock\\(\\&mut\\ self,\\ clock:\\ \\&mut\\ TestClock,\\ to_time_ns:\\ UnixNanos,\\ set_time:\\ bool\\)\\ \\{[ \\t]*$"
+   "pattern": "^[ \\t]*pub\\ fn\\ advance_clock\\([ \\t]*$",
+   "x-codeReality": {
+    "symbol": "rust-analyzer cargo nautilus-backtest 0.66.0 accumulator/impl#[TimeEventAccumulator]advance_clock()."
+   }
   },
   {
-   "file": "crates/common/src/clock.rs",
-   "line": 898,
-   "title": "                │   │   └── TestClock::advance_time()",
-   "description": "graph ✓ 行號一致\n文檔錨 crates/common/src/clock.rs:898\n註：timer queue 觸發（時間非遞減 assert）",
-   "pattern": "^[ \\t]*pub\\ fn\\ advance_time\\(\\&mut\\ self,\\ to_time_ns:\\ UnixNanos,\\ set_time:\\ bool\\)\\ \\->\\ Vec<TimeEvent>\\ \\{[ \\t]*$"
+   "file": "crates/common/src/clock/virtual.rs",
+   "line": 80,
+   "title": "                │   │   └── VirtualClock::advance_time()",
+   "description": "graph ✓ 行號一致\n文檔錨 crates/common/src/clock/virtual.rs:80\n註：timer queue 觸發（時間非遞減 assert）",
+   "pattern": "^[ \\t]*pub\\ fn\\ advance_time\\(\\&mut\\ self,\\ to_time_ns:\\ UnixNanos,\\ set_time:\\ bool\\)\\ \\->\\ Vec<TimeEvent>\\ \\{[ \\t]*$",
+   "x-codeReality": {
+    "symbol": "rust-analyzer cargo nautilus-common 0.66.0 clock/virtual_clock/impl#[VirtualClock]advance_time()."
+   }
   },
   {
    "file": "crates/backtest/src/engine.rs",
    "line": 1805,
    "title": "                │   └── BacktestEngine::run_timer_handlers_at()",
-   "description": "graph ✓ 行號一致\n文檔錨 crates/backtest/src/engine.rs:1551\n註：同 ts handler 連發＋drain 命令佇列",
+   "description": "graph ✓ 行號一致\n文檔錨 crates/backtest/src/engine.rs:1805\n註：同 ts handler 連發＋drain 命令佇列",
    "pattern": "^[ \\t]*fn\\ run_timer_handlers_at\\([ \\t]*$",
    "x-codeReality": {
     "symbol": "rust-analyzer cargo nautilus-backtest 0.66.0 engine/impl#[BacktestEngine]run_timer_handlers_at()."
@@ -125,23 +134,29 @@
   },
   {
    "file": "crates/backtest/src/engine.rs",
-   "line": 1364,
+   "line": 1578,
    "title": "                ├── BacktestEngine::route_data_to_exchange()",
-   "description": "graph ✓ 行號一致\n文檔錨 crates/backtest/src/engine.rs:1364\n註：依 venue 分派；MarkPrice/IndexPrice/Custom 不進撮合",
-   "pattern": "^[ \\t]*fn\\ route_data_to_exchange\\(\\&mut\\ self,\\ data:\\ \\&Data\\)\\ \\{[ \\t]*$"
+   "description": "graph ✓ 行號一致\n文檔錨 crates/backtest/src/engine.rs:1578\n註：依 venue 分派；MarkPrice/IndexPrice/Custom 不進撮合",
+   "pattern": "^[ \\t]*fn\\ route_data_to_exchange\\([ \\t]*$",
+   "x-codeReality": {
+    "symbol": "rust-analyzer cargo nautilus-backtest 0.66.0 engine/impl#[BacktestEngine]route_data_to_exchange()."
+   }
   },
   {
    "file": "crates/backtest/src/exchange.rs",
-   "line": 868,
+   "line": 1017,
    "title": "                │   └── SimulatedExchange::process_quote_tick()",
-   "description": "graph ✓ 行號一致\n文檔錨 crates/backtest/src/exchange.rs:868\n註：惰性建 matching engine→餵撮合",
-   "pattern": "^[ \\t]*pub\\ fn\\ process_quote_tick\\(\\&mut\\ self,\\ quote:\\ \\&QuoteTick\\)\\ \\{[ \\t]*$"
+   "description": "graph ✓ 行號一致\n文檔錨 crates/backtest/src/exchange.rs:1017\n註：惰性建 matching engine→餵撮合（缺 instrument 即 bail）",
+   "pattern": "^[ \\t]*pub\\ fn\\ process_quote_tick\\(\\&mut\\ self,\\ quote:\\ \\&QuoteTick\\)\\ \\->\\ anyhow::Result<\\(\\)>\\ \\{[ \\t]*$",
+   "x-codeReality": {
+    "symbol": "rust-analyzer cargo nautilus-backtest 0.66.0 exchange/impl#[SimulatedExchange]process_quote_tick()."
+   }
   },
   {
    "file": "crates/execution/src/matching_engine/mod.rs",
    "line": 1810,
-   "title": "                │       └── MatchingEngine::process_quote_tick()",
-   "description": "graph ✓ 行號一致\n文檔錨 crates/execution/src/matching_engine/mod.rs:1516\n註：撮合真身（crates/execution 非 backtest crate）",
+   "title": "                │       └── OrderMatchingEngine::process_quote_tick()",
+   "description": "graph ✓ 行號一致\n文檔錨 crates/execution/src/matching_engine/mod.rs:1810\n註：撮合真身（crates/execution 非 backtest crate）",
    "pattern": "^[ \\t]*pub\\ fn\\ process_quote_tick\\(\\&mut\\ self,\\ quote:\\ \\&QuoteTick\\)\\ \\{[ \\t]*$",
    "x-codeReality": {
     "symbol": "rust-analyzer cargo nautilus-execution 0.66.0 matching_engine/impl#[OrderMatchingEngine]process_quote_tick()."
@@ -151,7 +166,7 @@
    "file": "crates/data/src/engine/mod.rs",
    "line": 1237,
    "title": "                ├── DataEngine::process_data()",
-   "description": "graph ✓ 行號一致\n文檔錨 crates/data/src/engine/mod.rs:1755\n註：cache 寫入＋msgbus publish→策略訂閱回調",
+   "description": "graph ✓ 行號一致\n文檔錨 crates/data/src/engine/mod.rs:1237\n註：cache 寫入＋msgbus publish→策略訂閱回調",
    "pattern": "^[ \\t]*pub\\ fn\\ process_data\\(\\&mut\\ self,\\ data:\\ Data\\)\\ \\{[ \\t]*$",
    "x-codeReality": {
     "symbol": "rust-analyzer cargo nautilus-data 0.66.0 engine/impl#[DataEngine]process_data()."
@@ -159,16 +174,19 @@
   },
   {
    "file": "crates/backtest/src/engine.rs",
-   "line": 1783,
+   "line": 2058,
    "title": "                ├── BacktestEngine::settle_venues()",
-   "description": "graph ✓ 行號一致\n文檔錨 crates/backtest/src/engine.rs:1783\n註：drain→exchange.process→iterate_matching（收斂迴圈）",
-   "pattern": "^[ \\t]*fn\\ settle_venues\\(\\&self,\\ ts_now:\\ UnixNanos\\)\\ \\{[ \\t]*$"
+   "description": "graph ✓ 行號一致\n文檔錨 crates/backtest/src/engine.rs:2058\n註：drain→exchange.process→iterate_matching（收斂迴圈）",
+   "pattern": "^[ \\t]*fn\\ settle_venues\\([ \\t]*$",
+   "x-codeReality": {
+    "symbol": "rust-analyzer cargo nautilus-backtest 0.66.0 engine/impl#[BacktestEngine]settle_venues()."
+   }
   },
   {
    "file": "crates/backtest/src/exchange.rs",
    "line": 1609,
    "title": "                │   ├── SimulatedExchange::process()",
-   "description": "graph ✓ 行號一致\n文檔錨 crates/backtest/src/exchange.rs:1453\n註：inflight（latency model）／message queue 命令結算",
+   "description": "graph ✓ 行號一致\n文檔錨 crates/backtest/src/exchange.rs:1609\n註：inflight（latency model）／message queue 命令結算",
    "pattern": "^[ \\t]*pub\\ fn\\ process\\(\\&mut\\ self,\\ ts_now:\\ UnixNanos\\)\\ \\{[ \\t]*$",
    "x-codeReality": {
     "symbol": "rust-analyzer cargo nautilus-backtest 0.66.0 exchange/impl#[SimulatedExchange]process()."
@@ -178,7 +196,7 @@
    "file": "crates/backtest/src/exchange.rs",
    "line": 810,
    "title": "                │   └── SimulatedExchange::iterate_matching_engines()",
-   "description": "graph ✓ 行號一致\n文檔錨 crates/backtest/src/exchange.rs:663\n註：逐 instrument 撮合迭代",
+   "description": "graph ✓ 行號一致\n文檔錨 crates/backtest/src/exchange.rs:810\n註：逐 instrument 撮合迭代",
    "pattern": "^[ \\t]*pub\\ fn\\ iterate_matching_engines\\(\\&mut\\ self,\\ ts_now:\\ UnixNanos\\)\\ \\{[ \\t]*$",
    "x-codeReality": {
     "symbol": "rust-analyzer cargo nautilus-backtest 0.66.0 exchange/impl#[SimulatedExchange]iterate_matching_engines()."
@@ -187,8 +205,8 @@
   {
    "file": "crates/execution/src/matching_engine/mod.rs",
    "line": 4196,
-   "title": "                │       └── MatchingEngine::iterate()",
-   "description": "graph ✓ 行號一致\n文檔錨 crates/execution/src/matching_engine/mod.rs:3641\n註：bid/ask 撮合＋fill 事件生成",
+   "title": "                │       └── OrderMatchingEngine::iterate()",
+   "description": "graph ✓ 行號一致\n文檔錨 crates/execution/src/matching_engine/mod.rs:4196\n註：bid/ask 撮合＋fill 事件生成",
    "pattern": "^[ \\t]*pub\\ fn\\ iterate\\(\\&mut\\ self,\\ timestamp_ns:\\ UnixNanos,\\ aggressor_side:\\ AggressorSide\\)\\ \\{[ \\t]*$",
    "x-codeReality": {
     "symbol": "rust-analyzer cargo nautilus-execution 0.66.0 matching_engine/impl#[OrderMatchingEngine]iterate()."
@@ -198,7 +216,7 @@
    "file": "crates/backtest/src/engine.rs",
    "line": 1841,
    "title": "                └── BacktestEngine::finalize_timestamp()",
-   "description": "graph ✓ 行號一致\n文檔錨 crates/backtest/src/engine.rs:1578\n註：同 ts 收斂：settle→timer→funding→modules→liquidation",
+   "description": "graph ✓ 行號一致\n文檔錨 crates/backtest/src/engine.rs:1841\n註：同 ts 收斂：settle→timer→funding→modules→liquidation",
    "pattern": "^[ \\t]*fn\\ finalize_timestamp\\([ \\t]*$",
    "x-codeReality": {
     "symbol": "rust-analyzer cargo nautilus-backtest 0.66.0 engine/impl#[BacktestEngine]finalize_timestamp()."

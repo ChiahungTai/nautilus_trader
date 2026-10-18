@@ -6,32 +6,41 @@
    "file": "crates/data/src/aggregation.rs",
    "line": 1609,
    "title": "start_timer_internal()",
-   "description": "graph ✓ 行號一致\n文檔錨 crates/data/src/aggregation.rs:1853\n註：aggregator 對 clock 排程 bar 收盤（allow_past=Some(true) :1899）",
+   "description": "graph ✓ 行號一致\n文檔錨 crates/data/src/aggregation.rs:1609\n註：aggregator 對 clock 排程 bar 收盤（allow_past=Some(true) :1667）",
    "pattern": "^[ \\t]*pub\\ fn\\ start_timer_internal\\([ \\t]*$",
    "x-codeReality": {
     "symbol": "rust-analyzer cargo nautilus-data 0.66.0 aggregation/impl#[TimeBarAggregator]start_timer_internal()."
    }
   },
   {
-   "file": "crates/common/src/clock.rs",
-   "line": 1138,
+   "file": "crates/common/src/clock/virtual.rs",
+   "line": 341,
    "title": "├── set_timer_ns()",
-   "description": "graph ✓ 行號一致\n文檔錨 crates/common/src/clock.rs:1138\n註：TestClock impl（backtest 路徑；live 動態分派 LiveClock 同名）",
-   "pattern": "^[ \\t]*fn\\ set_timer_ns\\([ \\t]*$"
+   "description": "graph ✓ 行號一致\n文檔錨 crates/common/src/clock/virtual.rs:341\n註：VirtualClock impl（backtest 路徑；live 動態分派 LiveClock 同名）",
+   "pattern": "^[ \\t]*fn\\ set_timer_ns\\([ \\t]*$",
+   "x-codeReality": {
+    "symbol": "rust-analyzer cargo nautilus-common 0.66.0 clock/virtual_clock/impl#[VirtualClock][Clock]set_timer_ns()."
+   }
   },
   {
-   "file": "crates/common/src/clock.rs",
-   "line": 976,
+   "file": "crates/common/src/clock/virtual.rs",
+   "line": 158,
    "title": "│   └── insert_timer()",
-   "description": "graph ✓ 行號一致\n文檔錨 crates/common/src/clock.rs:976\n註：入 timers map＋timer_queue（scheduled_event 幀）",
-   "pattern": "^[ \\t]*fn\\ insert_timer\\(\\&mut\\ self,\\ timer:\\ TestTimer\\)\\ \\{[ \\t]*$"
+   "description": "graph ✓ 行號一致\n文檔錨 crates/common/src/clock/virtual.rs:158\n註：入 timers map＋timer_queue（scheduled_event 幀）",
+   "pattern": "^[ \\t]*fn\\ insert_timer\\(\\&mut\\ self,\\ timer:\\ VirtualTimer\\)\\ \\{[ \\t]*$",
+   "x-codeReality": {
+    "symbol": "rust-analyzer cargo nautilus-common 0.66.0 clock/virtual_clock/impl#[VirtualClock]insert_timer()."
+   }
   },
   {
-   "file": "crates/common/src/clock.rs",
-   "line": 1100,
+   "file": "crates/common/src/clock/virtual.rs",
+   "line": 303,
    "title": "└── set_time_alert_ns()",
-   "description": "graph ✓ 行號一致\n文檔錨 crates/common/src/clock.rs:1100\n註：Month／Year 無固定 interval——逐次 alert（aggregation.rs:1924）",
-   "pattern": "^[ \\t]*fn\\ set_time_alert_ns\\([ \\t]*$"
+   "description": "graph ✓ 行號一致\n文檔錨 crates/common/src/clock/virtual.rs:303\n註：Month／Year 無固定 interval——逐次 alert（aggregation.rs:1776）",
+   "pattern": "^[ \\t]*fn\\ set_time_alert_ns\\([ \\t]*$",
+   "x-codeReality": {
+    "symbol": "rust-analyzer cargo nautilus-common 0.66.0 clock/virtual_clock/impl#[VirtualClock][Clock]set_time_alert_ns()."
+   }
   }
  ]
 }

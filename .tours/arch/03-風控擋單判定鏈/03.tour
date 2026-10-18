@@ -1,12 +1,12 @@
 {
- "title": "03 - 場景 3：TradingState 暫停/恢復語意（兩側閘門）",
- "description": "8 幀 → 8 步；0 幀跳過（無——例：無）。\ngraph 重錨分佈：same:8",
+ "title": "03 - 風控擋單判定鏈｜場景 3：TradingState 暫停/恢復語意（兩側閘門）",
+ "description": "8 幀 → 8 步；0 幀跳過（無——例：無）。\ngraph 重錨分佈：moved:8",
  "steps": [
   {
    "file": "crates/risk/src/engine/mod.rs",
    "line": 562,
    "title": "handle_command",
-   "description": "graph ✓ 行號一致\n文檔錨 crates/risk/src/engine/mod.rs:557\n註：submit 與 modify 兩路各自進入對應閘門",
+   "description": "graph +5 → :562\n文檔錨 crates/risk/src/engine/mod.rs:557\n註：submit 與 modify 兩路各自進入對應閘門",
    "pattern": "^[ \\t]*fn\\ handle_command\\(\\&mut\\ self,\\ command:\\ TradingCommand\\)\\ \\{[ \\t]*$",
    "x-codeReality": {
     "symbol": "rust-analyzer cargo nautilus-risk 0.66.0 engine/impl#[RiskEngine]handle_command()."
@@ -16,7 +16,7 @@
    "file": "crates/risk/src/engine/mod.rs",
    "line": 587,
    "title": "├── handle_submit_order",
-   "description": "graph ✓ 行號一致\n文檔錨 crates/risk/src/engine/mod.rs:580\n註：submit 側：全部檢查通過後進閘門 :651",
+   "description": "graph +7 → :587\n文檔錨 crates/risk/src/engine/mod.rs:580\n註：submit 側：全部檢查通過後進閘門 :651",
    "pattern": "^[ \\t]*fn\\ handle_submit_order\\(\\&mut\\ self,\\ command:\\ SubmitOrder\\)\\ \\{[ \\t]*$",
    "x-codeReality": {
     "symbol": "rust-analyzer cargo nautilus-risk 0.66.0 engine/impl#[RiskEngine]handle_submit_order()."
@@ -24,16 +24,19 @@
   },
   {
    "file": "crates/risk/src/engine/mod.rs",
-   "line": 2140,
+   "line": 1892,
    "title": "│   └── execution_gateway",
-   "description": "graph ✓ 行號一致\n文檔錨 crates/risk/src/engine/mod.rs:2140\n註：Halted deny :2142／Reducing 方向 :2164／Active 放行 :2219",
-   "pattern": "^[ \\t]*fn\\ execution_gateway\\(\\&mut\\ self,\\ instrument:\\ \\&InstrumentAny,\\ command:\\ TradingCommand\\)\\ \\{[ \\t]*$"
+   "description": "graph -248 → :1892\n文檔錨 crates/risk/src/engine/mod.rs:2140\n註：Halted deny :2142／Reducing 方向 :2164／Active 放行 :2219",
+   "pattern": "^[ \\t]*fn\\ execution_gateway\\(\\&mut\\ self,\\ command:\\ TradingCommand,\\ reservations:\\ Vec<Reservation>\\)\\ \\{[ \\t]*$",
+   "x-codeReality": {
+    "symbol": "rust-analyzer cargo nautilus-risk 0.66.0 engine/impl#[RiskEngine]execution_gateway()."
+   }
   },
   {
    "file": "crates/risk/src/engine/mod.rs",
    "line": 1827,
    "title": "│       ├── deny_order",
-   "description": "graph ✓ 行號一致\n文檔錨 crates/risk/src/engine/mod.rs:2075\n註：TradingHalted :2152／TradingStateReducing :2179",
+   "description": "graph -248 → :1827\n文檔錨 crates/risk/src/engine/mod.rs:2075\n註：TradingHalted :2152／TradingStateReducing :2179",
    "pattern": "^[ \\t]*fn\\ deny_order\\(\\&self,\\ order:\\ \\&OrderAny,\\ reason:\\ \\&str\\)\\ \\{[ \\t]*$",
    "x-codeReality": {
     "symbol": "rust-analyzer cargo nautilus-risk 0.66.0 engine/impl#[RiskEngine]deny_order()."
@@ -43,7 +46,7 @@
    "file": "crates/common/src/throttler.rs",
    "line": 453,
    "title": "│       └── send",
-   "description": "graph ✓ 行號一致\n文檔錨 crates/common/src/throttler.rs:501\n註：Reducing 減倉向與 Active 都照常過節流器",
+   "description": "graph -48 → :453\n文檔錨 crates/common/src/throttler.rs:501\n註：Reducing 減倉向與 Active 都照常過節流器",
    "pattern": "^[ \\t]*pub\\ fn\\ send\\(\\&mut\\ self,\\ msg:\\ T\\)[ \\t]*$",
    "x-codeReality": {
     "symbol": "rust-analyzer cargo nautilus-common 0.66.0 throttler/impl#[`Throttler<T, F>`]send()."
@@ -53,7 +56,7 @@
    "file": "crates/risk/src/engine/mod.rs",
    "line": 870,
    "title": "└── handle_modify_order",
-   "description": "graph ✓ 行號一致\n文檔錨 crates/risk/src/engine/mod.rs:741\n註：modify 側：閘門在驗證函式內",
+   "description": "graph +129 → :870\n文檔錨 crates/risk/src/engine/mod.rs:741\n註：modify 側：閘門在驗證函式內",
    "pattern": "^[ \\t]*fn\\ handle_modify_order\\(\\&mut\\ self,\\ command:\\ ModifyOrder\\)\\ \\{[ \\t]*$",
    "x-codeReality": {
     "symbol": "rust-analyzer cargo nautilus-risk 0.66.0 engine/impl#[RiskEngine]handle_modify_order()."
@@ -63,7 +66,7 @@
    "file": "crates/risk/src/engine/mod.rs",
    "line": 981,
    "title": "    └── validate_modify_order",
-   "description": "graph ✓ 行號一致\n文檔錨 crates/risk/src/engine/mod.rs:830\n註：Halted :905 全擋／Reducing :909 檔會增加曝險的量增",
+   "description": "graph +151 → :981\n文檔錨 crates/risk/src/engine/mod.rs:830\n註：Halted :905 全擋／Reducing :909 檔會增加曝險的量增",
    "pattern": "^[ \\t]*fn\\ validate_modify_order\\(\\&self,\\ command:\\ \\&ModifyOrder\\)\\ \\->\\ bool\\ \\{[ \\t]*$",
    "x-codeReality": {
     "symbol": "rust-analyzer cargo nautilus-risk 0.66.0 engine/impl#[RiskEngine]validate_modify_order()."
@@ -73,7 +76,7 @@
    "file": "crates/risk/src/engine/mod.rs",
    "line": 1872,
    "title": "        └── reject_modify_order",
-   "description": "graph ✓ 行號一致\n文檔錨 crates/risk/src/engine/mod.rs:2120\n註：兩態拒絕都走 OrderModifyRejected",
+   "description": "graph -248 → :1872\n文檔錨 crates/risk/src/engine/mod.rs:2120\n註：兩態拒絕都走 OrderModifyRejected",
    "pattern": "^[ \\t]*fn\\ reject_modify_order\\(\\&self,\\ order:\\ \\&OrderAny,\\ reason:\\ \\&str\\)\\ \\{[ \\t]*$",
    "x-codeReality": {
     "symbol": "rust-analyzer cargo nautilus-risk 0.66.0 engine/impl#[RiskEngine]reject_modify_order()."

@@ -1,26 +1,32 @@
 {
  "title": "03 - 場景 3：機械閘門欽點的測試入口（SIM_FILTERSET 針對性選擇）",
- "description": "4 幀 → 4 步；0 幀跳過（無——例：無）。\ngraph 重錨分佈：same:4",
+ "description": "4 幀 → 4 步；0 幀跳過（無——例：無）。\ngraph 重錨分佈：moved:1 not-in-graph:1 same:2",
  "steps": [
   {
-   "file": "crates/live/tests/node.rs",
-   "line": 2474,
+   "file": "crates/live/tests/integration/node.rs",
+   "line": 3961,
    "title": "test_startup_reconciliation_times_out_waiting_for_mass_status()",
-   "description": "graph ✓ 行號一致\n文檔錨 crates/live/tests/node.rs:2474\n註：filterset 點名的 live 回歸：reconciliation 逾時走虛擬時鐘才能秒級完成（真 timer 會拖 timeout_reconciliation=50ms 的實際等待）",
-   "pattern": "^[ \\t]*async\\ fn\\ test_startup_reconciliation_times_out_waiting_for_mass_status\\(\\)\\ \\{[ \\t]*$"
+   "description": "graph ✓ 行號一致\n文檔錨 crates/live/tests/integration/node.rs:3961\n註：filterset 點名的 live 回歸：reconciliation 逾時走虛擬時鐘才能秒級完成（真 timer 會拖 timeout_reconciliation=50ms 的實際等待）",
+   "pattern": "^[ \\t]*async\\ fn\\ test_startup_reconciliation_times_out_waiting_for_mass_status\\([ \\t]*$",
+   "x-codeReality": {
+    "symbol": "rust-analyzer cargo nautilus-live 0.66.0 node/serial_tests/test_startup_reconciliation_times_out_waiting_for_mass_status()."
+   }
   },
   {
-   "file": "crates/live/tests/node.rs",
-   "line": 661,
+   "file": "crates/live/tests/integration/node.rs",
+   "line": 785,
    "title": "├── live_node_with_startup_mass_status_client()",
-   "description": "graph ✓ 行號一致\n文檔錨 crates/live/tests/node.rs:661\n註：受測 node 組裝（StartupMassStatusBehavior::Pending 注入永不回應的 mass status client）",
-   "pattern": "^[ \\t]*fn\\ live_node_with_startup_mass_status_client\\([ \\t]*$"
+   "description": "graph ✓ 行號一致\n文檔錨 crates/live/tests/integration/node.rs:785\n註：受測 node 組裝（StartupMassStatusBehavior::Pending 注入永不回應的 mass status client）",
+   "pattern": "^[ \\t]*fn\\ live_node_with_startup_mass_status_client\\([ \\t]*$",
+   "x-codeReality": {
+    "symbol": "rust-analyzer cargo nautilus-live 0.66.0 node/serial_tests/live_node_with_startup_mass_status_client()."
+   }
   },
   {
    "file": "crates/live/src/node/mod.rs",
    "line": 1078,
    "title": "└── run()",
-   "description": "graph ✓ 行號一致\n文檔錨 crates/live/src/node/mod.rs:912\n註：LiveNode::run 主 loop——dst::time/signal 最大消費端（select! biased；signal 分支取自 dst::signal）",
+   "description": "graph +166 → :1078\n文檔錨 crates/live/src/node/mod.rs:912\n註：LiveNode::run 主 loop——dst::time/signal 最大消費端（select! biased；signal 分支取自 dst::signal）",
    "pattern": "^[ \\t]*pub\\ async\\ fn\\ run\\(\\&mut\\ self\\)\\ \\->\\ anyhow::Result<\\(\\)>\\ \\{[ \\t]*$",
    "x-codeReality": {
     "symbol": "rust-analyzer cargo nautilus-live 0.66.0 node/impl#[LiveNode]run()."
@@ -30,8 +36,7 @@
    "file": "crates/core/src/time.rs",
    "line": 882,
    "title": "test_wall_clock_advances_with_virtual_time()",
-   "description": "graph ✓ 行號一致\n文檔錨 crates/core/src/time.rs:882\n註：filterset 點名的 core seam 釘樁（test(~virtual_time) contains 匹配唯一命中）",
-   "pattern": "^[ \\t]*async\\ fn\\ test_wall_clock_advances_with_virtual_time\\(\\)\\ \\{[ \\t]*$"
+   "description": "graph 未索引；substring 判定 drift-far\n文檔錨 crates/core/src/time.rs:882\n註：filterset 點名的 core seam 釘樁（test(~virtual_time) contains 匹配唯一命中）"
   }
  ]
 }

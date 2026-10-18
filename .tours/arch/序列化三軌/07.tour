@@ -1,12 +1,12 @@
 {
  "title": "07 - 場景 7：Redis stream egress——encoding 寫進欄位（隨訊息旅行）",
- "description": "2 幀 → 2 步；0 幀跳過（無——例：無）。\ngraph 重錨分佈：same:2",
+ "description": "2 幀 → 2 步；0 幀跳過（無——例：無）。\ngraph 重錨分佈：moved:2",
  "steps": [
   {
    "file": "crates/infrastructure/src/redis/msgbus.rs",
    "line": 436,
    "title": "publish_messages",
-   "description": "graph ✓ 行號一致\n文檔錨 crates/infrastructure/src/redis/msgbus.rs:433\n註：Redis 後端發布任務（buffer/flush 編排）",
+   "description": "graph +3 → :436\n文檔錨 crates/infrastructure/src/redis/msgbus.rs:433\n註：Redis 後端發布任務（buffer/flush 編排）",
    "pattern": "^[ \\t]*pub\\ async\\ fn\\ publish_messages\\([ \\t]*$",
    "x-codeReality": {
     "symbol": "rust-analyzer cargo nautilus-infrastructure 0.66.0 redis/msgbus/publish_messages()."
@@ -16,7 +16,7 @@
    "file": "crates/infrastructure/src/redis/msgbus.rs",
    "line": 549,
    "title": "└── drain_buffer",
-   "description": "graph ✓ 行號一致\n文檔錨 crates/infrastructure/src/redis/msgbus.rs:546\n註：xadd 四欄位：topic/type/payload/encoding",
+   "description": "graph +3 → :549\n文檔錨 crates/infrastructure/src/redis/msgbus.rs:546\n註：xadd 四欄位：topic/type/payload/encoding",
    "pattern": "^[ \\t]*async\\ fn\\ drain_buffer\\([ \\t]*$",
    "x-codeReality": {
     "symbol": "rust-analyzer cargo nautilus-infrastructure 0.66.0 redis/msgbus/drain_buffer()."

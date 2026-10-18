@@ -1,46 +1,52 @@
 {
- "title": "07 - 場景 7：Arrow decode 修正——歷史 catalog 浮點誤差防腐",
+ "title": "07 - 場景 7：Arrow decode——Decimal128(38,16) 精確儲存與 build 精度邊界",
  "description": "5 幀 → 5 步；0 幀跳過（無——例：無）。\ngraph 重錨分佈：same:5",
  "steps": [
   {
    "file": "crates/serialization/src/arrow/mod.rs",
-   "line": 186,
-   "title": "decode_price()",
-   "description": "graph ✓ 行號一致\n文檔錨 crates/serialization/src/arrow/mod.rs:186\n註：Arrow bytes→Price（EncodingError Err 面）",
-   "pattern": "^[ \\t]*pub\\ fn\\ decode_price\\([ \\t]*$"
-  },
-  {
-   "file": "crates/serialization/src/arrow/mod.rs",
-   "line": 148,
-   "title": "├── get_corrected_raw_price()",
-   "description": "graph ✓ 行號一致\n文檔錨 crates/serialization/src/arrow/mod.rs:148\n註：sentinel（UNDEF/ERROR）原樣保留",
-   "pattern": "^[ \\t]*fn\\ get_corrected_raw_price\\(bytes:\\ \\&\\[u8\\],\\ precision:\\ u8\\)\\ \\->\\ PriceRaw\\ \\{[ \\t]*$"
-  },
-  {
-   "file": "crates/model/src/types/fixed.rs",
-   "line": 769,
-   "title": "│   └── correct_price_raw()",
-   "description": "graph ✓ 行號一致\n文檔錨 crates/model/src/types/fixed.rs:623\n註：PriceRaw 型別 wrapper（cfg 分派 i128/i64）",
-   "pattern": "^[ \\t]*pub\\ fn\\ correct_price_raw\\(raw:\\ PriceRaw,\\ precision:\\ u8\\)\\ \\->\\ PriceRaw\\ \\{[ \\t]*$",
+   "line": 800,
+   "title": "decode_required_decimal_price()",
+   "description": "graph ✓ 行號一致\n文檔錨 crates/serialization/src/arrow/mod.rs:800\n註：required 版入口：null 即 Err（EncodingError Err 面）",
+   "pattern": "^[ \\t]*pub\\ fn\\ decode_required_decimal_price\\([ \\t]*$",
    "x-codeReality": {
-    "symbol": "rust-analyzer cargo nautilus-model 0.66.0 types/fixed/correct_price_raw()."
+    "symbol": "rust-analyzer cargo nautilus-serialization 0.66.0 arrow/decode_required_decimal_price()."
    }
   },
   {
-   "file": "crates/model/src/types/fixed.rs",
-   "line": 734,
-   "title": "│       └── correct_raw_i64()",
-   "description": "graph ✓ 行號一致\n文檔錨 crates/model/src/types/fixed.rs:588\n註：修至最近合法倍數（half-away-from-zero）",
-   "pattern": "^[ \\t]*pub\\ fn\\ correct_raw_i64\\(raw:\\ i64,\\ precision:\\ u8\\)\\ \\->\\ i64\\ \\{[ \\t]*$",
+   "file": "crates/serialization/src/arrow/mod.rs",
+   "line": 779,
+   "title": "└── decode_decimal_price()",
+   "description": "graph ✓ 行號一致\n文檔錨 crates/serialization/src/arrow/mod.rs:779\n註：nullable 版：null→PRICE_UNDEF sentinel（precision 0）原樣回",
+   "pattern": "^[ \\t]*pub\\ fn\\ decode_decimal_price\\([ \\t]*$",
    "x-codeReality": {
-    "symbol": "rust-analyzer cargo nautilus-model 0.66.0 types/fixed/correct_raw_i64()."
+    "symbol": "rust-analyzer cargo nautilus-serialization 0.66.0 arrow/decode_decimal_price()."
+   }
+  },
+  {
+   "file": "crates/serialization/src/arrow/mod.rs",
+   "line": 730,
+   "title": "    ├── decimal_to_price_raw()",
+   "description": "graph ✓ 行號一致\n文檔錨 crates/serialization/src/arrow/mod.rs:730\n註：Decimal128 i128→PriceRaw 轉接（field/row 錯誤訊息包裝）",
+   "pattern": "^[ \\t]*fn\\ decimal_to_price_raw\\([ \\t]*$",
+   "x-codeReality": {
+    "symbol": "rust-analyzer cargo nautilus-serialization 0.66.0 arrow/decimal_to_price_raw()."
+   }
+  },
+  {
+   "file": "crates/serialization/src/arrow/mod.rs",
+   "line": 746,
+   "title": "    │   └── decimal_to_raw()",
+   "description": "graph ✓ 行號一致\n文檔錨 crates/serialization/src/arrow/mod.rs:746\n註：標準精度 build：scale-16 除以 10^7 縮回 raw——殘位即 ParseError（fail-closed，無修正）",
+   "pattern": "^[ \\t]*fn\\ decimal_to_raw<T:\\ TryFrom<i128>>\\([ \\t]*$",
+   "x-codeReality": {
+    "symbol": "rust-analyzer cargo nautilus-serialization 0.66.0 arrow/decimal_to_raw()."
    }
   },
   {
    "file": "crates/model/src/types/price.rs",
    "line": 273,
-   "title": "└── Price::from_raw_checked()",
-   "description": "graph ✓ 行號一致\n文檔錨 crates/model/src/types/price.rs:266\n註：修後 raw 的 bounds 檢查（Err 非 panic）",
+   "title": "    └── Price::from_raw_checked()",
+   "description": "graph ✓ 行號一致\n文檔錨 crates/model/src/types/price.rs:273\n註：raw bounds 檢查（Err 非 panic）",
    "pattern": "^[ \\t]*pub\\ fn\\ from_raw_checked\\(raw:\\ PriceRaw,\\ precision:\\ u8\\)\\ \\->\\ CorrectnessResult<Self>\\ \\{[ \\t]*$",
    "x-codeReality": {
     "symbol": "rust-analyzer cargo nautilus-model 0.66.0 types/price/impl#[Price]from_raw_checked()."

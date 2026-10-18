@@ -1,33 +1,36 @@
 {
  "title": "02 - 場景 2：builder 建構鏈（config→factory→clients 接線→OMS 型別）",
- "description": "12 幀 → 12 步；0 幀跳過（無——例：無）。\ngraph 重錨分佈：moved:6 same:6",
+ "description": "12 幀 → 12 步；0 幀跳過（無——例：無）。\ngraph 重錨分佈：moved:4 moved-file-ambiguous:1 not-in-graph:7",
  "steps": [
   {
    "file": "crates/live/src/node/builder.rs",
-   "line": 88,
+   "line": 556,
    "title": "LiveNodeBuilder::build",
-   "description": "graph -468 → :88\n文檔錨 crates/live/src/node/builder.rs:556\n註：建構總入口：驗證→kernel→clients 接線→組裝",
-   "pattern": "^[ \\t]*pub\\ struct\\ LiveNodeBuilder\\ \\{[ \\t]*$"
+   "description": "graph 未索引；substring 判定 drift-far\n文檔錨 crates/live/src/node/builder.rs:556\n註：建構總入口：驗證→kernel→clients 接線→組裝",
+   "pattern": "^[ \\t]*self\\.exec_client_factories\\.insert\\([ \\t]*$"
   },
   {
    "file": "crates/live/src/node/config.rs",
-   "line": 843,
+   "line": 865,
    "title": "├── validate_runtime_support",
-   "description": "graph ✓ 行號一致\n文檔錨 crates/live/src/node/config.rs:843\n註：Rust runtime 未支援欄位 fail-loud（多錯誗收集後一次回報）",
-   "pattern": "^[ \\t]*pub\\(crate\\)\\ fn\\ validate_runtime_support\\(\\&self\\)\\ \\->\\ ConfigResult<\\(\\)>\\ \\{[ \\t]*$"
+   "description": "graph +22 → :865\n文檔錨 crates/live/src/node/config.rs:843\n註：Rust runtime 未支援欄位 fail-loud（多錯誗收集後一次回報）",
+   "pattern": "^[ \\t]*pub\\(crate\\)\\ fn\\ validate_runtime_support\\(\\&self\\)\\ \\->\\ ConfigResult<\\(\\)>\\ \\{[ \\t]*$",
+   "x-codeReality": {
+    "symbol": "rust-analyzer cargo nautilus-live 0.66.0 node/config/impl#[LiveNodeConfig]validate_runtime_support()."
+   }
   },
   {
    "file": "crates/live/src/runner.rs",
-   "line": 179,
+   "line": 226,
    "title": "├── AsyncRunner::new",
-   "description": "graph -47 → :179\n文檔錨 crates/live/src/runner.rs:226\n註：建 7 條 unbounded channel（senders 尚未綁 TLS）",
-   "pattern": "^[ \\t]*pub\\ struct\\ AsyncRunner\\ \\{[ \\t]*$"
+   "description": "graph 未索引；substring 判定 drift\n文檔錨 crates/live/src/runner.rs:226\n註：建 7 條 unbounded channel（senders 尚未綁 TLS）",
+   "pattern": "^[ \\t]*ExecCommand\\(DispatchMessage<TradingCommandMessage>\\),[ \\t]*$"
   },
   {
    "file": "crates/live/src/runner.rs",
    "line": 318,
    "title": "│   └── bind_senders",
-   "description": "graph ✓ 行號一致\n文檔錨 crates/live/src/runner.rs:265\n註：綁 thread-local senders——後續 client 建構依賴此 TLS",
+   "description": "graph +53 → :318\n文檔錨 crates/live/src/runner.rs:265\n註：綁 thread-local senders——後續 client 建構依賴此 TLS",
    "pattern": "^[ \\t]*pub\\ fn\\ bind_senders\\(\\&self\\)\\ \\{[ \\t]*$",
    "x-codeReality": {
     "symbol": "rust-analyzer cargo nautilus-live 0.66.0 runner/impl#[AsyncRunner]bind_senders()."
@@ -37,7 +40,7 @@
    "file": "crates/system/src/kernel.rs",
    "line": 360,
    "title": "├── NautilusKernel::new_with_dependencies",
-   "description": "graph ✓ 行號一致\n文檔錨 crates/system/src/kernel.rs:239\n註：建 kernel：logging→clock→cache→msgbus→四引擎",
+   "description": "graph +121 → :360\n文檔錨 crates/system/src/kernel.rs:239\n註：建 kernel：logging→clock→cache→msgbus→四引擎",
    "pattern": "^[ \\t]*pub\\ fn\\ new_with_dependencies<T:\\ NautilusKernelConfig\\ \\+\\ 'static>\\([ \\t]*$",
    "x-codeReality": {
     "symbol": "rust-analyzer cargo nautilus-system 0.66.0 kernel/impl#[NautilusKernel]new_with_dependencies()."
@@ -47,49 +50,48 @@
    "file": "crates/live/src/node/builder.rs",
    "line": 733,
    "title": "├── install_external_msgbus_factory",
-   "description": "graph ✓ 行號一致\n文檔錨 crates/live/src/node/builder.rs:733\n註：msgbus backing factory→external egress/ingress",
-   "pattern": "^[ \\t]*fn\\ install_external_msgbus_factory\\(\\&mut\\ self,\\ kernel:\\ \\&NautilusKernel\\)\\ \\->\\ anyhow::Result<\\(\\)>\\ \\{[ \\t]*$"
+   "description": "graph 未索引；substring 判定 missing\n文檔錨 crates/live/src/node/builder.rs:733\n註：msgbus backing factory→external egress/ingress"
   },
   {
    "file": "crates/data/src/client.rs",
-   "line": 59,
+   "line": 134,
    "title": "├── DataClientAdapter::new",
-   "description": "graph -75 → :59\n文檔錨 crates/data/src/client.rs:134\n註：factory.create 產的 adapter client 包進統一 adapter（builder.rs:615 呼叫）",
-   "pattern": "^[ \\t]*pub\\ struct\\ DataClientAdapter\\ \\{[ \\t]*$"
+   "description": "graph 未索引；substring 判定 drift\n文檔錨 crates/data/src/client.rs:134\n註：factory.create 產的 adapter client 包進統一 adapter（builder.rs:615 呼叫）",
+   "pattern": "^[ \\t]*\\.field\\(\"subscriptions_instrument_venue\",\\ \\&self\\.subscriptions_instrument_venue\\)[ \\t]*$"
   },
   {
    "file": "crates/data/src/engine/mod.rs",
    "line": 445,
    "title": "├── DataEngine::register_client",
-   "description": "graph ✓ 行號一致\n文檔錨 crates/data/src/engine/mod.rs:445\n註：data client 註冊＋default/venue routing",
-   "pattern": "^[ \\t]*pub\\ fn\\ register_client\\(\\&mut\\ self,\\ client:\\ DataClientAdapter,\\ routing:\\ Option<Venue>\\)\\ \\{[ \\t]*$"
+   "description": "同名多檔無法自動判定：['crates/backtest/src/exchange.rs', 'crates/data/src/engine/registry.rs', 'crates/execution/src/engine/mod.rs', 'crates/live/src/socket.rs']\n文檔錨 crates/data/src/engine/mod.rs:445\n註：data client 註冊＋default/venue routing",
+   "pattern": "^[ \\t]*self\\.time_range_pipeline_requests\\.len\\(\\)[ \\t]*$"
   },
   {
    "file": "crates/live/src/execution/client.rs",
-   "line": 50,
+   "line": 71,
    "title": "├── LiveExecutionClient::new",
-   "description": "graph -21 → :50\n文檔錨 crates/live/src/execution/client.rs:71\n註：包 adapter exec client；oms_type 在此快取（:75）＝OMS 型別決定點",
-   "pattern": "^[ \\t]*pub\\(crate\\)\\ struct\\ LiveExecutionClient\\ \\{[ \\t]*$"
+   "description": "文檔錨 crates/live/src/execution/client.rs:71\n註：包 adapter exec client；oms_type 在此快取（:75）＝OMS 型別決定點",
+   "pattern": "^[ \\t]*impl\\ Debug\\ for\\ LiveExecutionClient\\ \\{[ \\t]*$"
   },
   {
    "file": "crates/execution/src/engine/mod.rs",
-   "line": 115,
+   "line": 367,
    "title": "├── ExecutionEngine::register_client",
-   "description": "graph -252 → :115\n文檔錨 crates/execution/src/engine/mod.rs:367\n註：exec client 註冊＋default/venue routing",
-   "pattern": "^[ \\t]*pub\\ struct\\ ExecutionEngine\\ \\{[ \\t]*$"
+   "description": "graph 未索引；substring 判定 drift-far\n文檔錨 crates/execution/src/engine/mod.rs:367\n註：exec client 註冊＋default/venue routing",
+   "pattern": "^[ \\t]*\\}[ \\t]*$"
   },
   {
    "file": "crates/live/src/execution/manager.rs",
-   "line": 416,
+   "line": 451,
    "title": "├── ExecutionManager::new",
-   "description": "graph -35 → :416\n文檔錨 crates/live/src/execution/manager.rs:451\n註：對帳 manager（builder 並注入每 client 的 position tolerance）",
-   "pattern": "^[ \\t]*pub\\ struct\\ ExecutionManager\\ \\{[ \\t]*$"
+   "description": "graph 未索引；substring 判定 drift-far\n文檔錨 crates/live/src/execution/manager.rs:451\n註：對帳 manager（builder 並注入每 client 的 position tolerance）",
+   "pattern": "^[ \\t]*\\};[ \\t]*$"
   },
   {
    "file": "crates/live/src/node/mod.rs",
    "line": 224,
    "title": "└── LiveNode::new_from_builder",
-   "description": "graph ✓ 行號一致\n文檔錨 crates/live/src/node/mod.rs:186\n註：組裝 LiveNode（kernel＋runner＋handle＋exec 面）",
+   "description": "graph +38 → :224\n文檔錨 crates/live/src/node/mod.rs:186\n註：組裝 LiveNode（kernel＋runner＋handle＋exec 面）",
    "pattern": "^[ \\t]*pub\\(crate\\)\\ fn\\ new_from_builder\\([ \\t]*$",
    "x-codeReality": {
     "symbol": "rust-analyzer cargo nautilus-live 0.66.0 node/impl#[LiveNode]new_from_builder()."

@@ -1,13 +1,12 @@
 {
  "title": "02 - 場景 2：雙開關靜默 fallback 的確切分岔點（wall-clock seam 三態分流＋偵測幀）",
- "description": "4 幀 → 4 步；0 幀跳過（無——例：無）。\ngraph 重錨分佈：same:4",
+ "description": "4 幀 → 4 步；0 幀跳過（無——例：無）。\ngraph 重錨分佈：not-in-graph:1 same:3",
  "steps": [
   {
    "file": "crates/common/src/live/dst.rs",
    "line": 317,
    "title": "test_dst_wall_clock_advances_with_virtual_time()",
-   "description": "graph ✓ 行號一致\n文檔錨 crates/common/src/live/dst.rs:317\n註：偵測幀：虛擬睡 60s 後 wall-clock 必須前進 60s——cfg 分岔壞掉時 elapsed≈0 必炸",
-   "pattern": "^[ \\t]*async\\ fn\\ test_dst_wall_clock_advances_with_virtual_time\\(\\)\\ \\{[ \\t]*$"
+   "description": "graph 未索引；substring 判定 drift-far\n文檔錨 crates/common/src/live/dst.rs:317\n註：偵測幀：虛擬睡 60s 後 wall-clock 必須前進 60s——cfg 分岔壞掉時 elapsed≈0 必炸"
   },
   {
    "file": "crates/core/src/time.rs",
@@ -34,7 +33,10 @@
    "line": 108,
    "title": "        └── wall_clock_now()",
    "description": "graph ✓ 行號一致\n文檔錨 crates/core/src/time.rs:108\n註：分岔核心：cfg(all) 內 TimeHandle::try_current 分流；其餘一切情況 SystemTime::now()",
-   "pattern": "^[ \\t]*fn\\ wall_clock_now\\(\\)\\ \\->\\ SystemTime\\ \\{[ \\t]*$"
+   "pattern": "^[ \\t]*pub\\ fn\\ wall_clock_now\\(\\)\\ \\->\\ SystemTime\\ \\{[ \\t]*$",
+   "x-codeReality": {
+    "symbol": "rust-analyzer cargo nautilus-core 0.66.0 time/wall_clock_now()."
+   }
   }
  ]
 }
