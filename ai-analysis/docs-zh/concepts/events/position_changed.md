@@ -1,6 +1,7 @@
 # PositionChanged（部位變更事件）
 
-> 原文：[docs/concepts/events/position_changed.md](../../../../docs/concepts/events/position_changed.md) · 最後對齊 `b3fab0b184`
+> 原文：[docs/concepts/events/position_changed.md](../../../../docs/concepts/events/position_changed.md) · 最後對齊 `55c0e82053`
+> EN blob: `0901a2c15106c08ce86d6de3baf10ef48e1f1746`
 > 譯名依據：[glossary](../../../glossary.md) · [目錄](../../../README.md)
 
 ## 導讀
@@ -45,4 +46,4 @@ def on_position_changed(self, event: PositionChanged) -> None:
 ## 譯註
 
 - `unrealized_pnl` 的語意陷阱（原文明示）：引擎在此事件上**一律設零**，不是即時估的未實現損益（PnL）——需要未實現數字時向 `Portfolio` 查詢（其內部以標記價格（mark price）計算）。
-- 「峰值數量（peak quantity）」為本頁起用的譯法，未登錄 glossary（建議見翻譯報告）。
+- 「峰值數量（peak quantity）」已登錄 glossary B 表。

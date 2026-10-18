@@ -1,6 +1,7 @@
 # PositionOpened（部位開倉事件）
 
-> 原文：[docs/concepts/events/position_opened.md](../../../../docs/concepts/events/position_opened.md) · 最後對齊 `b3fab0b184`
+> 原文：[docs/concepts/events/position_opened.md](../../../../docs/concepts/events/position_opened.md) · 最後對齊 `55c0e82053`
+> EN blob: `9cccdd36a682d59a426c9886c89c45cc30affef2`
 > 譯名依據：[glossary](../../../glossary.md) · [目錄](../../../README.md)
 
 ## 導讀
@@ -13,9 +14,7 @@ events/ 群的部位（position）開倉頁——因果鏈的起點：一筆成�
 
 ## 欄位
 
-完整欄位矩陣見[部位（position）事件欄位](../../../../docs/concepts/events/index.md#position-event-fields)。`PositionOpened` 包含開倉快照；後續事件才公開額外的聚合與生命週期欄位。開倉時，若開倉成交（fill）的手續費以該金融商品（instrument）的[成本貨幣（base / quote / cost currency）](../../../../docs/concepts/positions.md#currency-considerations)計價，已實現損益（PnL）會先扣除這筆手續費；否則為零。重新開啟的 `NETTING` 部位（position）展開新週期；先前週期的已實現損益（PnL）留在[已關閉部位（position）快照](../../../../docs/concepts/positions.md#position-snapshotting)中。
-
-其主要狀態欄位有：
+完整欄位矩陣見[部位（position）事件欄位](../../../../docs/concepts/events/index.md#position-event-fields)。`PositionOpened` 包含開倉快照。後續事件才公開額外的聚合與生命週期欄位。其主要狀態欄位有：
 
 | 欄位           | Python 型別       | 說明                                       |
 | -------------- | ----------------- | ------------------------------------------- |
@@ -28,6 +27,10 @@ events/ 群的部位（position）開倉頁——因果鏈的起點：一筆成�
 | `currency`     | `Currency`        | 部位（position）計價貨幣（base / quote / cost currency）。                  |
 | `avg_px_open`  | `float`           | 平均開倉價格。                              |
 | `realized_pnl` | `Money` 或 `None` | 當前週期以成本貨幣（base / quote / cost currency）計的已實現損益（PnL）。   |
+
+開倉時，若開倉成交（fill）的手續費以該金融商品（instrument）的[成本貨幣（base / quote / cost currency）](../../../../docs/concepts/positions.md#currency-considerations)計價，已實現損益（PnL）會先扣除這筆手續費；否則為零。
+
+重新開啟的 `NETTING` 部位（position）展開新週期；先前週期的已實現損益（PnL）留在[已關閉部位（position）快照](../../../../docs/concepts/positions.md#position-snapshotting)中。
 
 ## 範例
 
@@ -49,4 +52,4 @@ def on_position_opened(self, event: PositionOpened) -> None:
 ## 譯註
 
 - 開倉時的 `realized_pnl` 常被誤讀為零——原文明示：當開倉成交（fill）的手續費以成本貨幣（base / quote / cost currency）計價時，它**可以是負值**（先扣掉這筆手續費）。
-- 「成本貨幣（cost currency）」「計價貨幣（quote currency）」為本頁起用的譯法，未登錄 glossary（建議見翻譯報告）。
+- 「成本貨幣（cost currency）」「計價貨幣（quote currency）」已登錄 glossary B 表（base / quote / cost currency 詞對家族）。

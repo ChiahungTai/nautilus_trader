@@ -1,6 +1,6 @@
 # OptionSpread（選擇權價差）
 
-> 原文：[docs/concepts/instruments/option_spread.md](../../../../docs/concepts/instruments/option_spread.md) · 最後對齊 `b3fab0b184`
+> 原文：[docs/concepts/instruments/option_spread.md](../../../../docs/concepts/instruments/option_spread.md) · 最後對齊 `55c0e82053` · EN blob: `4e040aaaf461a9de16a0ceaed886914f4f4bc66c`
 > 譯名依據：[glossary](../../../glossary.md) · [目錄](../../../README.md)
 
 ## 導讀
@@ -34,8 +34,6 @@
 | `lot_size`        | `Quantity`         | `Quantity`         | 必填             | 取整的每手數量（lot size）或合約手數。      |
 | `margin_init`     | `Option<Decimal>`  | `Decimal \| None`  | `0`              | 初始保證金率。                              |
 | `margin_maint`    | `Option<Decimal>`  | `Decimal \| None`  | `0`              | 維持保證金率。                              |
-| `maker_fee`       | `Option<Decimal>`  | `Decimal \| None`  | `0`              | maker 費率。負值代表退佣（rebate）。        |
-| `taker_fee`       | `Option<Decimal>`  | `Decimal \| None`  | `0`              | taker 費率。負值代表退佣（rebate）。        |
 | `max_quantity`    | `Option<Quantity>` | `Quantity \| None` | `None`           | 委託（order）數量上限。                     |
 | `min_quantity`    | `Option<Quantity>` | `Quantity \| None` | `1`              | 委託（order）數量下限。                     |
 | `max_price`       | `Option<Price>`    | `Price \| None`    | `None`           | 有效報價或委託（order）價格上限。           |
@@ -45,13 +43,14 @@
 | `ts_event`        | `UnixNanos`        | `int`              | 必填             | 事件時間戳，單位奈秒。                      |
 | `ts_init`         | `UnixNanos`        | `int`              | 必填             | 初始化時間戳，單位奈秒。                    |
 
-*註：Python 建構子使用 `instrument_id`；Rust 將同一值儲存為 `id`。*
+**註**：Python 建構子使用 `instrument_id`。Rust 將同一值儲存為 `id`。
 
 ## 行為
 
 - `OptionSpread` 的金融商品（instrument）類別為 `OptionSpread`。
 - venue 將價差掛成單一可交易的金融商品（instrument）。
 - 以整數口數交易：數量精度 `0`、數量最小變動單位（size increment）`1`。
+- 價差價格可以為零或負，且 `RiskEngine` 對此金融商品（instrument）類別接受非正價格。
 - adapter 有提供時，將 venue 專屬的腿細節存於 `info`。
 
 ## 範例
@@ -122,7 +121,7 @@ sr3_spread = OptionSpread(
 
 ## Adapters
 
-建立或消費 `OptionSpread` 金融商品（instrument）的代表性 adapter 包括：
+**建立或消費 `OptionSpread` 金融商品（instrument）的 adapter 包括**：
 
 - [Databento](../../../../docs/integrations/databento.md) — 掛牌選擇權價差市場。
 - [Interactive Brokers](../../../../docs/integrations/interactive_brokers.md) — 交易所定義的選擇權策略。
@@ -136,4 +135,5 @@ sr3_spread = OptionSpread(
 
 - 範例是 CME 的 SR3（三個月 SOFR 期貨）選擇權價差：`UD:U$` 為 Databento 對標的期貨的分組代號（symbol）、`GN` 為該價差策略的型別代碼、`2534559` 為 venue 指定的策略識別碼——這類含空格與特殊字元的 venue 代號（symbol）由 `raw_symbol` 原樣保留。
 - 「垂直價差（vertical）」＝同到期日、不同履約價（strike）的兩腿；「日曆價差（calendar）」＝同履約價（strike）、不同到期日的兩腿——venue 掛牌版由 `strategy_type` 標示。
+- `maker_fee`／`taker_fee` 已自欄位表移除：費率屬手續費模型（fee model）與 venue 成交（fill），不再是金融商品（instrument）定義欄位（v2 變更，詳見 instruments 總覽頁「限制、保證金與費用」節）。
 - 本頁範例為 v2 頂層 `nautilus_trader.model` import，無 v1 殘留。

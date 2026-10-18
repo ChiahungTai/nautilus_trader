@@ -227,7 +227,7 @@ Nautilus 在每個邊界驗證合成金融商品（instrument）。公式編譯�
 ## 譯註
 
 - 原文對 API 參考站的站內絕對連結（`/docs/python-api-latest/model/instruments.html#...SyntheticInstrument`）在譯文中改寫為完整的 `https://nautilustrader.io/docs/...` URL，連結目標相同（站內相對前綴在譯文位置無法解析；同 execution.md／strategies.md 慣例）。
-- 「運算式」採 zh-TW 慣用譯法（同 developer_guide/rust.md 先例）；instruments/synthetic_instrument.md 曾用「數值表達式」一次，屬同義用法不一致，建議後續統一為「運算式」。
+- 「運算式」採 zh-TW 慣用譯法（同 developer_guide/rust.md 先例）；instruments/synthetic_instrument.md 曾用「數值表達式」一次，屬同義用法不一致——已統一為「數值運算式」（synthetic_instrument.md 已對齊）。
 - 「零配置（zero-allocation）」的「配置」是 zh-TW 記憶體配置語義（allocation），與 config 的「配置」（C 類）同形——glossary 已登錄詞條並附消歧註記。
 - 本頁引入的暫譯已全數登錄 glossary B 表：模除（modulo）、數值運算式引擎（expression engine）、冷路徑（cold path）、零配置（zero-allocation）——本頁譯法與之一致。
 

@@ -1,11 +1,11 @@
 # CurrencyPair（貨幣對）
 
-> 原文：[docs/concepts/instruments/currency_pair.md](../../../../docs/concepts/instruments/currency_pair.md) · 最後對齊 `b3fab0b184`
+> 原文：[docs/concepts/instruments/currency_pair.md](../../../../docs/concepts/instruments/currency_pair.md) · 最後對齊 `55c0e82053` · EN blob: `ceca8f8aab62b360f1f0b295a775a2d66eebead6`
 > 譯名依據：[glossary](../../../glossary.md) · [目錄](../../../README.md)
 
 ## 導讀
 
-`CurrencyPair` 是 instruments/ 群的現貨貨幣對頁——以 `BASE/QUOTE` 形式表示的現貨市場：基準貨幣（base currency）是被買賣的資產、計價貨幣（quote currency）為一單位基準貨幣（base currency）定價，法幣外匯對與加密貨幣現貨對共用同一型別。與 [Equity](../../../../docs/concepts/instruments/equity.md)（現貨股票）、[CryptoPerpetual](../../../../docs/concepts/instruments/crypto_perpetual.md)（帶結算貨幣的永續合約——本文警告的重點對比）互補。
+`CurrencyPair` 是 instruments/ 群的現貨貨幣對頁——以 `BASE/QUOTE` 形式表示的現貨市場：基準貨幣（base currency）是被買賣的資產、計價貨幣（quote currency）為一單位基準貨幣（base currency）定價，法幣外匯對與加密貨幣現貨對共用同一型別。與 [Equity](../../../../docs/concepts/instruments/equity.md)（現貨股票）、[CryptoPerpetual](../../../../docs/concepts/instruments/crypto_perpetual.md)（帶結算貨幣的永續合約——本文附註的重點對比）互補。
 
 ## 正文
 
@@ -37,23 +37,21 @@
 | `min_price`       | `Option<Price>`    | `Price \| None`    | `None`           | 有效報價或委託（order）價格下限。         |
 | `margin_init`     | `Option<Decimal>`  | `Decimal \| None`  | `0`              | 初始保證金率。                            |
 | `margin_maint`    | `Option<Decimal>`  | `Decimal \| None`  | `0`              | 維持保證金率。                            |
-| `maker_fee`       | `Option<Decimal>`  | `Decimal \| None`  | `0`              | maker 費率。負值代表退佣（rebate）。      |
-| `taker_fee`       | `Option<Decimal>`  | `Decimal \| None`  | `0`              | taker 費率。負值代表退佣（rebate）。      |
 | `tick_scheme`     | `Option<Ustr>`     | `str \| None`      | `None`           | 已註冊的變動 tick scheme 名稱。           |
 | `info`            | `Option<Params>`   | `dict \| None`     | `None`           | adapter 詮釋資料（metadata）。                        |
 
-*註：Python 建構子使用 `instrument_id`；Rust 將同一值儲存為 `id`。*
+**註**：Python 建構子使用 `instrument_id`。Rust 將同一值儲存為 `id`。
 
 ## 行為
 
 - `CurrencyPair` 的金融商品（instrument）類別為 `Spot`。
-- 任一貨幣屬加密型別時，資產類別為 `Cryptocurrency`；否則為 `FX`。
+- 任一貨幣屬加密型別時，資產類別為 `Cryptocurrency`。若兩種貨幣都不屬加密型別，則為 `FX`。
 - 沒有到期日、履約價（strike price）、選擇權種類或衍生性標的欄位。
 - 絕不採用反向計價。結算貨幣與成本貨幣（cost currency）都是計價貨幣（quote currency）。
 - 法幣外匯對與加密貨幣現貨對都使用此型別。
 
-:::warning
-不要只因為日曆期貨、交換合約或選擇權的代號（symbol）長得像貨幣對，就把它們建模為 `CurrencyPair`。請使用對應的衍生性商品型別，讓成本貨幣（cost currency）、結算貨幣、到期日與名目金額（notional）計算符合 venue 語意。
+:::note
+有日期期貨、交換合約與選擇權請使用對應的衍生性商品型別。如此可讓成本貨幣（cost currency）、結算貨幣、到期日與名目金額（notional）計算與 venue 保持一致——即使代號（symbol）看起來像貨幣對也一樣。
 :::
 
 ## 範例
@@ -62,7 +60,7 @@
 use nautilus_core::UnixNanos;
 use nautilus_model::{
     identifiers::{InstrumentId, Symbol},
-    instruments::{CurrencyPair, InstrumentAny},
+    instruments::CurrencyPair,
     types::{Currency, Money, Price, Quantity},
 };
 use rust_decimal_macros::dec;
@@ -82,14 +80,10 @@ let btcusdt = CurrencyPair::builder()
     .min_price(Price::from("0.01"))
     .margin_init(dec!(0.001))
     .margin_maint(dec!(0.001))
-    .maker_fee(dec!(0.001))
-    .taker_fee(dec!(0.001))
     .ts_event(UnixNanos::default())
     .ts_init(UnixNanos::default())
     .build()
     .unwrap();
-
-let instrument = InstrumentAny::CurrencyPair(btcusdt);
 ```
 
 ```python tab="Python"
@@ -123,14 +117,12 @@ btcusdt = CurrencyPair(
     min_price=Price.from_str("0.01"),
     margin_init=Decimal("0.001"),
     margin_maint=Decimal("0.001"),
-    maker_fee=Decimal("0.001"),
-    taker_fee=Decimal("0.001"),
 )
 ```
 
 ## Adapters
 
-建立或消費 `CurrencyPair` 金融商品（instrument）的代表性 adapter 包括：
+**建立或消費 `CurrencyPair` 金融商品（instrument）的 adapter 包括**：
 
 - [Binance](../../../../docs/integrations/binance.md) — 現貨市場。
 - [Kraken](../../../../docs/integrations/kraken.md) — 現貨市場。
@@ -147,6 +139,7 @@ btcusdt = CurrencyPair(
 
 ## 譯註
 
-- 本頁的 :::warning 是實務上最常見的建模錯誤：`BTCUSDT` 現貨與 `BTCUSDT-PERP` 永續的 venue 代號（symbol）只差一個後綴，但後者有結算貨幣與資金費率（funding rate）語意，必須建模為 `CryptoPerpetual`。
+- 本頁的 :::note（v1 為 :::warning）是實務上最常見的建模錯誤：`BTCUSDT` 現貨與 `BTCUSDT-PERP` 永續的 venue 代號（symbol）只差一個後綴，但後者有結算貨幣與資金費率（funding rate）語意，必須建模為 `CryptoPerpetual`。
 - 「BASE/QUOTE」慣例：基準貨幣（base currency）是被計價的資產、計價貨幣（quote currency）是計價尺度——`BTCUSDT` 即「一 BTC 值多少 USDT」。
+- `maker_fee`／`taker_fee` 已自欄位表與範例移除：費率屬手續費模型（fee model）與 venue 成交（fill），不再是金融商品（instrument）定義欄位（v2 變更，詳見 instruments 總覽頁「限制、保證金與費用」節）；Rust 範例的 `InstrumentAny` 包裹行亦隨之簡化。
 - 本頁範例為 v2 頂層 `nautilus_trader.model` import，無 v1 殘留。

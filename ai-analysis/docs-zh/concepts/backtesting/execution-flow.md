@@ -201,7 +201,7 @@ config = SandboxExecutionClientConfig(
   與類似事件只記錄日誌，並繞過 `on_order_filled` 等處理器（handler）。對成交（fill）有反應的邏輯，
   必須在 `on_stop` 返回之前執行。
 - 模擬模組不會在關閉時重新執行。`SimulationModule::process` 每個時間戳一次；重新喚起會重複施加
-  副作用（如 FX 展期利息）。
+  副作用（如 FX 展期（rollover）利息）。
 - `LatencyModel` 會對尾隨命令（即在最後一個資料 tick 上或 `on_stop` 中發出的命令）加上其配置的
   延遲。關閉路徑會將引擎時鐘推進到最新的在途（inflight）抵達時間戳，讓這些命令仍能在各引擎停止
   前結算。

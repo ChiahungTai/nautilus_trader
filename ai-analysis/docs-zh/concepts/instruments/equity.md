@@ -1,6 +1,6 @@
 # Equity（股票）
 
-> 原文：[docs/concepts/instruments/equity.md](../../../../docs/concepts/instruments/equity.md) · 最後對齊 `b3fab0b184`
+> 原文：[docs/concepts/instruments/equity.md](../../../../docs/concepts/instruments/equity.md) · 最後對齊 `55c0e82053` · EN blob: `a51a990326adf584afacd596c399c34ec435e654`
 > 譯名依據：[glossary](../../../glossary.md) · [目錄](../../../README.md)
 
 ## 導讀
@@ -32,12 +32,10 @@
 | `min_price`       | `Option<Price>`    | `Price \| None`    | `None`           | 有效報價或委託（order）價格下限。         |
 | `margin_init`     | `Option<Decimal>`  | `Decimal \| None`  | `0`              | 初始保證金率。                            |
 | `margin_maint`    | `Option<Decimal>`  | `Decimal \| None`  | `0`              | 維持保證金率。                            |
-| `maker_fee`       | `Option<Decimal>`  | `Decimal \| None`  | `0`              | maker 費率。負值代表退佣（rebate）。      |
-| `taker_fee`       | `Option<Decimal>`  | `Decimal \| None`  | `0`              | taker 費率。負值代表退佣（rebate）。      |
 | `tick_scheme`     | `Option<Ustr>`     | `str \| None`      | `None`           | 已註冊的變動 tick scheme 名稱。           |
 | `info`            | `Option<Params>`   | `dict \| None`     | `None`           | adapter 詮釋資料（metadata）。                        |
 
-*註：Python 建構子使用 `instrument_id`；Rust 將同一值儲存為 `id`。*
+**註**：Python 建構子使用 `instrument_id`。Rust 將同一值儲存為 `id`。
 
 ## 行為
 
@@ -46,6 +44,10 @@
 - 乘數與數量最小變動單位（size increment）為一。
 - 沒有基準貨幣（base currency）、到期日、履約價（strike）、選擇權種類或反向計價旗標。
 - 僅在 venue 公布價格限制時使用價格限制。
+
+:::warning
+`Equity` 將數量精度固定為零。`RiskEngine` 會拒絕任何數量精度超過金融商品（instrument）數量精度的委託（order），因此碎股數量會被拒絕。
+:::
 
 ## 範例
 
@@ -95,7 +97,7 @@ aapl = Equity(
 
 ## Adapters
 
-建立或消費 `Equity` 金融商品（instrument）的代表性 adapter 包括：
+**建立或消費 `Equity` 金融商品（instrument）的 adapter 包括**：
 
 - [Databento](../../../../docs/integrations/databento.md) — 美國上市股票與 ETF。
 - [Interactive Brokers](../../../../docs/integrations/interactive_brokers.md) — 上市股票合約。
@@ -109,4 +111,5 @@ aapl = Equity(
 
 - 數量精度恆為零是 `Equity` 的硬性建模：台股「一張 = 1,000 股」、美股「一 round lot = 100 股」這類整股單位由 `lot_size` 承載，不是小數數量；範例中 `lot_size=Quantity.from_int(100)` 即 AAPL 的整股單位。
 - `isin` 僅在 adapter 能取得時填入（如 Databento 的 US 股票參考資料）；查無時為 `None`，不影響下單。
+- `maker_fee`／`taker_fee` 已自欄位表移除：費率屬手續費模型（fee model）與 venue 成交（fill），不再是金融商品（instrument）定義欄位（v2 變更，詳見 instruments 總覽頁「限制、保證金與費用」節）。
 - 本頁範例為 v2 頂層 `nautilus_trader.model` import，無 v1 殘留。

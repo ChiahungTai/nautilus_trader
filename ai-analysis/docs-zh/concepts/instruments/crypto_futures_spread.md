@@ -1,6 +1,7 @@
 # CryptoFuturesSpread（加密期貨價差）
 
-> 原文：[docs/concepts/instruments/crypto_futures_spread.md](../../../../docs/concepts/instruments/crypto_futures_spread.md) · 最後對齊 `b3fab0b184`
+> 原文：[docs/concepts/instruments/crypto_futures_spread.md](../../../../docs/concepts/instruments/crypto_futures_spread.md) · 最後對齊 `55c0e82053`
+> EN blob: e8efc2da4c1727708fd3df6001d253937a0803c7
 > 譯名依據：[glossary](../../../glossary.md) · [目錄](../../../README.md)
 
 ## 導讀
@@ -40,20 +41,19 @@
 | `min_price`         | `Option<Price>`    | `Price \| None`    | `None`           | 有效報價或委託（order）價格下限。           |
 | `margin_init`       | `Option<Decimal>`  | `Decimal \| None`  | `0`              | 初始保證金率。                              |
 | `margin_maint`      | `Option<Decimal>`  | `Decimal \| None`  | `0`              | 維持保證金率。                              |
-| `maker_fee`         | `Option<Decimal>`  | `Decimal \| None`  | `0`              | maker 費率。負值代表退佣（rebate）。        |
-| `taker_fee`         | `Option<Decimal>`  | `Decimal \| None`  | `0`              | taker 費率。負值代表退佣（rebate）。        |
 | `tick_scheme`       | `Option<Ustr>`     | `str \| None`      | `None`           | 已註冊的變動 tick scheme 名稱。             |
 | `info`              | `Option<Params>`   | `dict \| None`     | `None`           | adapter 詮釋資料（metadata）。                          |
 | `ts_event`          | `UnixNanos`        | `int`              | 必填             | 事件時間戳，單位奈秒。                      |
 | `ts_init`           | `UnixNanos`        | `int`              | 必填             | 初始化時間戳，單位奈秒。                    |
 
-*註：Python 建構子使用 `instrument_id`；Rust 將同一值儲存為 `id`。*
+**註**：Python 建構子使用 `instrument_id`。Rust 將同一值儲存為 `id`。
 
 ## 行為
 
 - `CryptoFuturesSpread` 的資產類別為 `Cryptocurrency`、金融商品（instrument）類別為 `FuturesSpread`。
 - venue 將價差掛成單一可交易的金融商品（instrument）。
 - 依幣別組合，策略可為線性、反向或 quanto。
+- 價差價格可為零或負，且 `RiskEngine` 對此金融商品（instrument）類別接受非正價格——反向價差除外。
 - adapter 有提供時，將 venue 專屬的腿細節存於 `info`。
 
 ## 範例
@@ -66,7 +66,6 @@ use nautilus_model::{
     instruments::CryptoFuturesSpread,
     types::{Currency, Price, Quantity},
 };
-use rust_decimal_macros::dec;
 use ustr::Ustr;
 
 let activation: Timestamp = "2026-05-12T00:00:00Z".parse().unwrap();
@@ -89,8 +88,6 @@ let btc_spread = CryptoFuturesSpread::builder()
     .multiplier(Quantity::from("10"))
     .lot_size(Quantity::from("1"))
     .min_quantity(Quantity::from("1"))
-    .maker_fee(dec!(0.0003))
-    .taker_fee(dec!(0.0003))
     .ts_event(UnixNanos::default())
     .ts_init(UnixNanos::default())
     .build()
@@ -98,8 +95,6 @@ let btc_spread = CryptoFuturesSpread::builder()
 ```
 
 ```python tab="Python"
-from decimal import Decimal
-
 import pandas as pd
 
 from nautilus_trader.model import CryptoFuturesSpread
@@ -129,8 +124,6 @@ btc_spread = CryptoFuturesSpread(
     multiplier=Quantity.from_int(10),
     lot_size=Quantity.from_int(1),
     min_quantity=Quantity.from_int(1),
-    maker_fee=Decimal("0.0003"),
-    taker_fee=Decimal("0.0003"),
     ts_event=0,
     ts_init=0,
 )
@@ -138,7 +131,7 @@ btc_spread = CryptoFuturesSpread(
 
 ## Adapters
 
-建立或消費 `CryptoFuturesSpread` 金融商品（instrument）的代表性 adapter 包括：
+**建立或消費 `CryptoFuturesSpread` 金融商品（instrument）的 adapter 包括**：
 
 - [Deribit](../../../../docs/integrations/deribit.md) — 加密期貨組合（combo）。
 - [OKX](../../../../docs/integrations/okx.md) — 加密期貨價差市場。
@@ -152,4 +145,5 @@ btc_spread = CryptoFuturesSpread(
 
 - Deribit 的 `FS` 策略型別即 futures spread（期貨價差）：範例 `BTC-FS-19MAY26_PERP` 是「2026-05-19 到期的 BTC 期貨 − 永續合約」的日曆價差，掛成單一可交易代號（symbol）；Deribit 將這類多腿產品統稱 combo。
 - 範例幣別組合（USD 報價、BTC 結算）看似反向，但 `is_inverse=False`——Deribit 的 USD 本位契約以 BTC 結算，屬 venue 特有慣例，凸顯「幣別組合決定線性／反向／quanto」需依 venue 定義為準。
+- `maker_fee`／`taker_fee` 已自欄位表與範例移除：費率屬手續費模型（fee model）與 venue 成交（fill），不再是金融商品（instrument）定義欄位（v2 變更，詳見 instruments 總覽頁「限制、保證金與費用」節）。
 - 本頁範例為 v2 頂層 `nautilus_trader.model` import，無 v1 殘留。

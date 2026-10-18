@@ -1,6 +1,7 @@
 # CryptoFuture（加密貨幣期貨）
 
-> 原文：[docs/concepts/instruments/crypto_future.md](../../../../docs/concepts/instruments/crypto_future.md) · 最後對齊 `b3fab0b184`
+> 原文：[docs/concepts/instruments/crypto_future.md](../../../../docs/concepts/instruments/crypto_future.md) · 最後對齊 `55c0e82053`
+> EN blob: 0e666f74b794ab5adfca87c8cfa9db3740b9437d
 > 譯名依據：[glossary](../../../glossary.md) · [目錄](../../../README.md)
 
 ## 導讀
@@ -39,22 +40,24 @@
 | `min_price`         | `Option<Price>`    | `Price \| None`    | `None`           | 有效報價或委託（order）價格下限。           |
 | `margin_init`       | `Option<Decimal>`  | `Decimal \| None`  | `0`              | 初始保證金率。                              |
 | `margin_maint`      | `Option<Decimal>`  | `Decimal \| None`  | `0`              | 維持保證金率。                              |
-| `maker_fee`         | `Option<Decimal>`  | `Decimal \| None`  | `0`              | maker 費率。負值代表退佣（rebate）。        |
-| `taker_fee`         | `Option<Decimal>`  | `Decimal \| None`  | `0`              | taker 費率。負值代表退佣（rebate）。        |
 | `tick_scheme`       | `Option<Ustr>`     | `str \| None`      | `None`           | 已註冊的變動 tick scheme 名稱。             |
 | `info`              | `Option<Params>`   | `dict \| None`     | `None`           | adapter 詮釋資料（metadata）。                          |
 | `ts_event`          | `UnixNanos`        | `int`              | 必填             | 事件時間戳，單位奈秒。                      |
 | `ts_init`           | `UnixNanos`        | `int`              | 必填             | 初始化時間戳，單位奈秒。                    |
 
-*註：Python 建構子使用 `instrument_id`；Rust 將同一值儲存為 `id`。*
+**註**：Python 建構子使用 `instrument_id`。Rust 將同一值儲存為 `id`。
 
 ## 行為
 
 - `CryptoFuture` 的資產類別為 `Cryptocurrency`、金融商品（instrument）類別為 `Future`。
-- 線性合約通常設定 `is_inverse=False`，以計價貨幣（quote currency）結算。
-- 反向合約設定 `is_inverse=True`，通常以標的貨幣結算。
-- quanto 合約以異於標的與計價貨幣（quote currency）的第三貨幣結算。
+- 價格可為零或負，反向期貨除外。
 - 無到期日的加密衍生性商品請使用 `CryptoPerpetual`。
+
+**結算風格**：幣別組合決定結算風格。
+
+- **線性**：通常設定 `is_inverse=False`，以計價貨幣（quote currency）結算。
+- **反向**：設定 `is_inverse=True`，通常以標的貨幣結算。
+- **quanto**：以異於標的與計價貨幣（quote currency）的第三貨幣結算。
 
 ## 範例
 
@@ -133,7 +136,7 @@ btcusdt_future = CryptoFuture(
 
 ## Adapters
 
-建立或消費 `CryptoFuture` 金融商品（instrument）的代表性 adapter 包括：
+**建立或消費 `CryptoFuture` 金融商品（instrument）的 adapter 包括**：
 
 - [Bybit](../../../../docs/integrations/bybit.md) — 加密期貨市場。
 - [Deribit](../../../../docs/integrations/deribit.md) — 有日期的加密期貨。
@@ -149,4 +152,5 @@ btcusdt_future = CryptoFuture(
 
 - 幣別組合口訣：計價貨幣（quote currency）＝結算貨幣（如 USDT/USDT）為線性（zh 慣稱「U 本位」）；標的貨幣結算（如 BTC）為反向（inverse，zh 慣稱「幣本位」）；第三貨幣結算為 quanto。`is_inverse` 只標反向；quanto 合約 `is_inverse=False` 但結算貨幣異於計價貨幣（quote currency）。
 - 範例 `BTCUSDT-240329.BINANCE` 的日期後綴（YYMMDD）是 Binance 交割期貨命名慣例；到期即結算下市，與永續合約（`-PERP` 後綴）相對。
+- `maker_fee`／`taker_fee` 已自欄位表移除：費率屬手續費模型（fee model）與 venue 成交（fill），不再是金融商品（instrument）定義欄位（v2 變更，詳見 instruments 總覽頁「限制、保證金與費用」節）。
 - 本頁範例為 v2 頂層 `nautilus_trader.model` import，無 v1 殘留。

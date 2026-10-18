@@ -1,6 +1,6 @@
 # PerpetualContract（永續合約）
 
-> 原文：[docs/concepts/instruments/perpetual_contract.md](../../../../docs/concepts/instruments/perpetual_contract.md) · 最後對齊 `b3fab0b184`
+> 原文：[docs/concepts/instruments/perpetual_contract.md](../../../../docs/concepts/instruments/perpetual_contract.md) · 最後對齊 `55c0e82053` · EN blob: `cfd7596c86fe90850cc4c6a867f9332323ad2318`
 > 譯名依據：[glossary](../../../glossary.md) · [目錄](../../../README.md)
 
 ## 導讀
@@ -39,14 +39,12 @@
 | `min_price`         | `Option<Price>`    | `Price \| None`    | `None`           | 有效報價或委託（order）價格下限。           |
 | `margin_init`       | `Option<Decimal>`  | `Decimal \| None`  | `0`              | 初始保證金率。                              |
 | `margin_maint`      | `Option<Decimal>`  | `Decimal \| None`  | `0`              | 維持保證金率。                              |
-| `maker_fee`         | `Option<Decimal>`  | `Decimal \| None`  | `0`              | maker 費率。負值代表退佣（rebate）。        |
-| `taker_fee`         | `Option<Decimal>`  | `Decimal \| None`  | `0`              | taker 費率。負值代表退佣（rebate）。        |
 | `tick_scheme`       | `Option<Ustr>`     | `str \| None`      | `None`           | 已註冊的變動 tick scheme 名稱。             |
 | `info`              | `Option<Params>`   | `dict \| None`     | `None`           | adapter 詮釋資料（metadata）。                          |
 | `ts_event`          | `UnixNanos`        | `int`              | 必填             | 事件時間戳，單位奈秒。                      |
 | `ts_init`           | `UnixNanos`        | `int`              | 必填             | 初始化時間戳，單位奈秒。                    |
 
-*註：Python 建構子使用 `instrument_id`；Rust 將同一值儲存為 `id`。*
+**註**：Python 建構子使用 `instrument_id`。Rust 將同一值儲存為 `id`。
 
 ## 行為
 
@@ -84,8 +82,6 @@ let eurusd_perp = PerpetualContract::builder()
     .size_increment(Quantity::from("1"))
     .margin_init(dec!(0.03))
     .margin_maint(dec!(0.03))
-    .maker_fee(dec!(0.00002))
-    .taker_fee(dec!(0.00002))
     .ts_event(UnixNanos::default())
     .ts_init(UnixNanos::default())
     .build()
@@ -120,14 +116,12 @@ eurusd_perp = PerpetualContract(
     base_currency=Currency.from_str("EUR"),
     margin_init=Decimal("0.03"),
     margin_maint=Decimal("0.03"),
-    maker_fee=Decimal("0.00002"),
-    taker_fee=Decimal("0.00002"),
 )
 ```
 
 ## Adapters
 
-建立或消費 `PerpetualContract` 金融商品（instrument）的代表性 adapter 包括：
+**建立或消費 `PerpetualContract` 金融商品（instrument）的 adapter 包括**：
 
 - [Architect AX](../../../../docs/integrations/architect_ax.md) — venue 定義的永續合約。
 - [Binance](../../../../docs/integrations/binance.md) — USD-M 傳統金融永續合約。
@@ -141,4 +135,5 @@ eurusd_perp = PerpetualContract(
 
 - 與 `CryptoPerpetual` 的分工：標的是「加密貨幣（`Currency` 基準資產）」用 `CryptoPerpetual`；標的是任意參考市場（`Ustr` 字串，如 `EURUSD` 外匯對、金屬或 venue 自訂標的）用 `PerpetualContract`——範例的 `EURUSD-PERP.AX` 即外匯永續，非加密。
 - 範例 venue `AX` 為 Architect（ZeroHash 的 Architect AX 平台）；Binance 條目的「USD-M TradFi 永續」指幣安掛出的傳統金融標的永續（外匯對等），以 USDT 保證金。
+- `maker_fee`／`taker_fee` 已自欄位表與範例移除：費率屬手續費模型（fee model）與 venue 成交（fill），不再是金融商品（instrument）定義欄位（v2 變更，詳見 instruments 總覽頁「限制、保證金與費用」節）。
 - 本頁範例為 v2 頂層 `nautilus_trader.model` import，無 v1 殘留。

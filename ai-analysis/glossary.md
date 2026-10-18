@@ -50,6 +50,7 @@
 | CodSpeed | 效能基準 OSS 平台專名（benchmarking 語境；Criterion／iai／Cachegrind 同族先例保留英文） |
 | swap（CFD swap 語境） | 隔夜融資費率模組家族名保留英文（CFD swap module；「掉期」「換匯」易歧義不採——simulation-modules 與 behavioral_models 先例）；crypto_perpetual「永續交換合約（perpetual swap）」為同族複合先例 |
 | eager task factory | asyncio API 概念保留英文（`asyncio.eager_task_factory` 家族；python_adapters 頁） |
+| manifest / cdylib / alpha | Rust 產物與版本生態詞（Cargo manifest、cdylib crate type、早期 alpha 版語境——plugins 與 security 及 architecture 等頁保留英文） |
 
 ## B. 中譯＋每次括注
 
@@ -381,6 +382,11 @@
 | imperative mood | 祈使語氣（imperative mood）（docstring 與 commit 主旨的語氣規範語境；「祈使句」為自然化同族形） |
 | indicative mood | 陳述語氣（indicative mood）（Rust 文件註解語氣規範語境，與祈使語氣（imperative mood）對舉） |
 | fee model | 手續費模型（fee model）（v2 費率歸屬語境——回測與沙箱由模型計算；live 來自 venue 成交（fill）） |
+| protection price | 保護價（protection price）（order_updated `protection_price` 欄位語境；派生形「計算保護價」沿「計算保證金（calculated margin）」構詞自然化並逐次括注） |
+| re-close | 重新結案（re-close）（order_canceled 語境；與 order_updated「以 `FILLED` 結案」的結案句式同族；Rust 對應 `CancelAction::RecloseAfterFill`） |
+| FX rollover / triple-roll | FX 展期（rollover）／三倍展期（triple-roll）——roll 詞族分流：期貨 roll 譯「轉倉」（C 表多詞列）；FX 語境譯「展期」；記帳日期（booking date）隨本詞對（C 表） |
+| coordinated shutdown | 協調式關閉（coordinated shutdown）（live 事件迴圈掌管語境＋python 頁 run API 表格） |
+| control surface | 控制介面（control surface）（python 頁主詞；rust 頁跨執行緒形 cross-thread control surface 同詞對括注）——「介面」單獨形為 SKIP_ZH 詞，本詞對為複合形仍機械把關 |
 
 
 ## C. 自然化中譯（不強制括注）
@@ -502,16 +508,13 @@
 | leaf data directory | 葉層資料夾——data/index 舊譯沿用；同頁「葉層目錄」為同族縮形；避免與 B 詞「資料目錄（data catalog）」詞形碰撞（catalog 頁 term_gate 先例） |
 | coverage extension | 涵蓋範圍擴展——catalog 重疊檔名恢復語境的描述性譯法 |
 | simulation module | 模擬模組——execution-flow 先例；simulation-modules 頁題定案；behavioral_models 連結文字同形 |
-| FX rollover / triple-roll | FX 展期（rollover）／三倍展期（triple-roll）——roll 詞族分流：期貨 roll 譯「轉倉」（C 表多詞列）；FX 語境譯「展期」；execution-flow「FX 展期利息」與 simulation-modules 導讀各一處裸用——待補注後升 B |
 | language bridge / bridge（名詞） | 語言橋接／Python 橋接器——simulation module 語境描述性譯法（simulation-modules 與 behavioral_models 兩頁成稿用形） |
 | booking date | 記帳日期——FX 展期（rollover）入帳警告語境直譯（simulation-modules 頁） |
 | pluggable | 可插拔——架構高頻詞自然化（behavioral_models 首現括注；simulation-modules 導讀同形） |
 | pricing context | 定價情境——手續費模型（fee model）可選輸入語境（behavioral_models 頁） |
 | market-hours（行為形容詞） | 市場時段——合成流動性模型行為語境（behavioral_models 頁）；`MarketHoursFillModel` 等 code 名依機械規則保留 |
 | fast path | 快速路徑——派發邊界語境（behavioral_models 頁）；與 B 詞「快速核心（fast kernel）」及 A 詞 happy path 皆不同詞 |
-| coordinated shutdown | 協調式關閉——live 頁先例＋python 頁表格沿用；live 一處與 python 兩處裸用——待補注後升 B |
 | queued output | 佇列輸出——queue 家族名詞面自然化（「佇列壓力（queue pressure）」為 B 詞）；python 頁用形 |
-| control surface | 控制介面（control surface）——python 頁首現括注；developer_guide/rust.md「跨執行緒控制介面」（EN 原文即 cross-thread control surface）一處裸用——待補注後升 B；「介面」為 SKIP_ZH 同形詞 |
 | compatibility alias / enum member | 相容性別名／列舉成員——通用技術名自然化（Side 列舉 warning 語境；python 頁） |
 | read-only cache view | 唯讀快取視圖——adapters 導讀先例；adapters／python／python_adapters 三頁一致自然化 |
 | queued callback dispatch requirements | 佇列回呼（callback）派發要求——design_principles 節題與導讀用形（回呼成分逐次括注）；短形「佇列派發要求（queued dispatch requirements）」與「派發要求（dispatch requirements）」為 architecture 頁既括注用形；callback_dispatch 頁定稿後詞族確認（architecture receipt 回補條件已滿足） |
@@ -530,5 +533,14 @@
 | cancellation-resistant | 頑抗取消——task 清理監督語境（python_adapters 頁） |
 | typed output | 型別化輸出——python_adapters 頁主詞（一切狀態變更經型別化輸出交回核心）；與 live 頁「型別化遞送」同族；名詞面自然化 |
 | admission accounting | 準入計量——`dispatch.rs` 準入計量語境（runtime_conformance 頁）；與 B 詞「受理順序（admission order）」及 dispatch 語境 admission（受理）同詞根不同義——admission 詞族分流防混 |
+| settlement style | 結算風格（幣別組合決定結算方式的 crypto 衍生品語境；crypto_future 與 crypto_perpetual 兩頁 bold 塊裸用——待補注後升 B） |
+| fractional share | 碎股（zh-TW 證券慣用語，與整股單位（board size／board lot）家族對舉；equity 頁精度警告裸用——待補注後升 B） |
+| diagnostic suffix | 診斷後綴（標準化原因碼後的選用後綴；order_denied 與 execution 索引及 adapters 正文多處裸用——待補注後升 B） |
+| pre-trade pipeline | 交易前管線（order_denied 相關指南用語；與「交易前風控」及「執行管線」兩族並列——receipt 建議自然化收錄） |
+| execution policy | 執行政策（policies 頁題＋多頁連結文字；corpus 主流已括注「執行政策（execution policy）」，reconciliation 與 order_canceled 及 adapters 連結文字尚裸用——待補注後升 B） |
+| transcode | 轉碼（Arrow 檔案編碼轉換語境；order_book_depth 正文已括注、同頁譯註一處裸用——待補注後升 B） |
+| inline capacity | inline 容量（SmallVec 語境——inline 沿 A 詞生態詞保留、容量自然化複合；order_book_depth 頁用形） |
+| entry symbol | 進入點符號（plugins 頁正文逐處括注；同頁譯註 EN（ZH） 反序形待對齊後升 B） |
+| tab / onboarding | 頁籤／入門（docs 頁從寬處理先例；render 不入表——corpus 分裂：docs 頁保留 EN、visualization 頁自然化「渲染」，渲染器（renderer）已有 C 表詞對） |
 
 **拼法註記**：原文 `in-flight`／`acknowledgement`（英式）與本表 `inflight`／`acknowledgment` 為同一詞，譯文括注跟隨原文拼法。

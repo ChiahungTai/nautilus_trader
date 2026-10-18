@@ -48,8 +48,8 @@ Rust adapter 的網路運行在 Tokio 上。Python 非同步函式庫運行在 a
 
 | 方法          | 執行情境                 | 訊號擁有者              | 完成                                 |
 | ------------- | ------------------------ | ----------------------- | ------------------------------------ |
-| `run()`       | 呼叫執行緒（阻斷式）     | `LiveNode`              | 協調式關閉完成後返回。                |
-| `run_async()` | Python 宿主（host）迴圈  | 宿主（host）應用程式    | 走完同一條協調式關閉路徑後 resolve。 |
+| `run()`       | 呼叫執行緒（阻斷式）     | `LiveNode`              | 協調式關閉（coordinated shutdown）完成後返回。                |
+| `run_async()` | Python 宿主（host）迴圈  | 宿主（host）應用程式    | 走完同一條協調式關閉（coordinated shutdown）路徑後 resolve。 |
 
 `run_async()` 讓 asyncio 或 ASGI 應用程式在自己既有的迴圈上託管節點。它驅動與 `run()` 相同的 Rust 生命週期，並把 `SIGINT` 與 `SIGTERM` 的處理留給宿主（host）。
 
@@ -112,5 +112,5 @@ Rust 的所有權（ownership）在節點邊界上保持可見：
 ## 譯註
 
 1. 頁域區分：本頁是 concepts 層的 Python 生態概念頁（runtime 歸屬、使用者元件、公開合約、支援邊界）；[developer_guide/python.md](../../../docs/developer_guide/python.md) 是貢獻者向的 Python 開發慣例（PEP-8、docstring、測試命名、live 回呼（callback）路由）。兩頁在「回呼（callback）同步執行」與該指南的 runtime 不變量（invariant）「Tokio worker 執行緒不執行 Python 程式碼」是同一邊界的兩面。
-2. 詞語處理現況：coordinated shutdown 譯「協調式關閉」（沿 live.md 先例）；control surface 譯「控制介面（control surface）」首現括注，surface 族 B 詞其後逐次括注；hosted run（單數）沿 B 詞「託管執行（hosted runs）」家族；hot reload 譯「熱重載」（沿 live.md 先例）；read-only cache view 譯「唯讀快取視圖」（沿 adapters.md 導讀先例）；queued output 譯「佇列輸出」（queue 家族，corpus 新詞）；base class 為 C 詞「基底類別」不括注；coroutine、task、executor、stub、factory、client、wheel、hook、no-op 依 glossary A 類或機械規則保留英文。
+2. 詞語處理現況：coordinated shutdown 譯「協調式關閉（coordinated shutdown）」（沿 live.md 先例）；control surface 譯「控制介面（control surface）」首現括注，surface 族 B 詞其後逐次括注——兩詞已登錄 glossary B 表（逐次括注）；hosted run（單數）沿 B 詞「託管執行（hosted runs）」家族；hot reload 譯「熱重載」（沿 live.md 先例）；read-only cache view 譯「唯讀快取視圖」（沿 adapters.md 導讀先例）；queued output 譯「佇列輸出」（queue 家族，corpus 新詞）；base class 為 C 詞「基底類別」不括注；coroutine、task、executor、stub、factory、client、wheel、hook、no-op 依 glossary A 類或機械規則保留英文。
 3. 本頁無 v1 殘留（rg `nautilus_trader\.(model|common)\.` 無命中）；文中 `nautilus_trader._libnautilus` 為 v2 正式的頂層擴充模組路徑，非深 import。

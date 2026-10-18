@@ -1,6 +1,6 @@
 # OrderModifyRejected（委託修改駁回事件）
 
-> 原文：[docs/concepts/events/order_modify_rejected.md](../../../../docs/concepts/events/order_modify_rejected.md) · 最後對齊 `b3fab0b184`
+> 原文：[docs/concepts/events/order_modify_rejected.md](../../../../docs/concepts/events/order_modify_rejected.md) · 最後對齊 `55c0e82053` · EN blob: `658321c376fb8596cb41100c2c98b0658741e9c3`
 > 譯名依據：[glossary](../../../glossary.md) · [目錄](../../../README.md)
 
 ## 導讀
@@ -12,6 +12,8 @@ events 群的修改駁回事件頁——`ModifyOrder` 命令被否決的節點�
 `OrderModifyRejected` 記錄一個 `ModifyOrder` 命令被駁回（rejected）。`ExecutionEngine` 會將它套用到委託（order）上、更新 `Cache`，並在 `MessageBus` 上發布。交易 venue（交易場所）、模擬撮合引擎（matching engine）或本地風控都可以駁回（rejected）該請求。
 
 典型轉移：`PENDING_UPDATE` -> 先前狀態（例如 `ACCEPTED`）。處理器（handler）：`on_order_modify_rejected`。
+
+在 `SUBMITTED`、`ACCEPTED`、`TRIGGERED` 與 `PARTIALLY_FILLED` 狀態下，駁回（rejected）會保留委託（order）的狀態與條款，包括已由 `OrderUpdated` 套用過的任何修改；在 `PENDING_CANCEL` 狀態下，則保留待決的取消。
 
 ## 欄位
 

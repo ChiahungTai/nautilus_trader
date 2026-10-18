@@ -1,6 +1,7 @@
 # CryptoOption（加密選擇權）
 
-> 原文：[docs/concepts/instruments/crypto_option.md](../../../../docs/concepts/instruments/crypto_option.md) · 最後對齊 `b3fab0b184`
+> 原文：[docs/concepts/instruments/crypto_option.md](../../../../docs/concepts/instruments/crypto_option.md) · 最後對齊 `55c0e82053`
+> EN blob: aff25872c1a42d18a071dca318766afe72da5c43
 > 譯名依據：[glossary](../../../glossary.md) · [目錄](../../../README.md)
 
 ## 導讀
@@ -34,21 +35,19 @@
 | `multiplier`        | `Quantity`         | `Quantity`         | `1`              | 合約乘數。                                  |
 | `lot_size`          | `Quantity`         | `Quantity`         | `1`              | 取整的每手數量（lot size）或整股單位（board size）。 |
 | `max_quantity`      | `Option<Quantity>` | `Quantity \| None` | `None`           | 委託（order）數量上限。                     |
-| `min_quantity`      | `Option<Quantity>` | `Quantity \| None` | `1`              | 委託（order）數量下限。                     |
+| `min_quantity`      | `Option<Quantity>` | `Quantity \| None` | `None`           | 委託（order）數量下限。                     |
 | `max_notional`      | `Option<Money>`    | `Money \| None`    | `None`           | 委託（order）名目金額（notional value）上限。 |
 | `min_notional`      | `Option<Money>`    | `Money \| None`    | `None`           | 委託（order）名目金額（notional value）下限。 |
 | `max_price`         | `Option<Price>`    | `Price \| None`    | `None`           | 有效報價或委託（order）價格上限。           |
 | `min_price`         | `Option<Price>`    | `Price \| None`    | `None`           | 有效報價或委託（order）價格下限。           |
 | `margin_init`       | `Option<Decimal>`  | `Decimal \| None`  | `0`              | 初始保證金率。                              |
 | `margin_maint`      | `Option<Decimal>`  | `Decimal \| None`  | `0`              | 維持保證金率。                              |
-| `maker_fee`         | `Option<Decimal>`  | `Decimal \| None`  | `0`              | maker 費率。負值代表退佣（rebate）。        |
-| `taker_fee`         | `Option<Decimal>`  | `Decimal \| None`  | `0`              | taker 費率。負值代表退佣（rebate）。        |
 | `tick_scheme`       | `Option<Ustr>`     | `str \| None`      | `None`           | 已註冊的變動 tick scheme 名稱。             |
 | `info`              | `Option<Params>`   | `dict \| None`     | `None`           | adapter 詮釋資料（metadata）。                          |
 | `ts_event`          | `UnixNanos`        | `int`              | 必填             | 事件時間戳，單位奈秒。                      |
 | `ts_init`           | `UnixNanos`        | `int`              | 必填             | 初始化時間戳，單位奈秒。                    |
 
-*註：Python 建構子使用 `instrument_id`；Rust 將同一值儲存為 `id`。*
+**註**：Python 建構子使用 `instrument_id`。Rust 將同一值儲存為 `id`。
 
 ## 行為
 
@@ -95,8 +94,6 @@ let btc_option = CryptoOption::builder()
     .min_notional(Money::from("10.00 USD"))
     .margin_init(dec!(0))
     .margin_maint(dec!(0))
-    .maker_fee(dec!(0.0003))
-    .taker_fee(dec!(0.0003))
     .ts_event(UnixNanos::default())
     .ts_init(UnixNanos::default())
     .build()
@@ -140,8 +137,6 @@ btc_option = CryptoOption(
     min_notional=Money(10.00, USD),
     margin_init=Decimal(0),
     margin_maint=Decimal(0),
-    maker_fee=Decimal("0.0003"),
-    taker_fee=Decimal("0.0003"),
     ts_event=0,
     ts_init=0,
 )
@@ -149,7 +144,7 @@ btc_option = CryptoOption(
 
 ## Adapters
 
-建立或消費 `CryptoOption` 金融商品（instrument）的代表性 adapter 包括：
+**建立或消費 `CryptoOption` 金融商品（instrument）的 adapter 包括**：
 
 - [Bybit](../../../../docs/integrations/bybit.md) — 加密選擇權。
 - [Deribit](../../../../docs/integrations/deribit.md) — 加密選擇權。
@@ -166,4 +161,5 @@ btc_option = CryptoOption(
 - Deribit 代號（symbol）解讀：`BTC-13JAN23-16000-P`＝標的－到期日－履約價（strike）－種類（`P` 賣權（put）／`C` 買權（call））。
 - Deribit 的 BTC 選擇權以 USD 報價、BTC 結算（現金結算，且每張合約為 1 BTC 的衍生性暴露，非反向計量），故 `is_inverse=False` 而 `settlement_currency=BTC`——與期貨的線性／反向判斷一樣，以 venue 定義為準。
 - 數量可為小數（`size_precision=1`、`min_quantity=0.1`），與整數口數的 `OptionContract` 不同。
+- `maker_fee`／`taker_fee` 已自欄位表與範例移除：費率屬手續費模型（fee model）與 venue 成交（fill），不再是金融商品（instrument）定義欄位（v2 變更，詳見 instruments 總覽頁「限制、保證金與費用」節）。
 - 本頁範例為 v2 頂層 `nautilus_trader.model` import，無 v1 殘留。

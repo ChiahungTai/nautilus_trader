@@ -1,6 +1,6 @@
 # 執行即時交易（live trading）（Rust）（Run Live Trading (Rust)）
 
-> 原文：[docs/how_to/run_rust_live_trading.md](../../../docs/how_to/run_rust_live_trading.md) · 最後對齊 `acda73b3e2`
+> 原文：[docs/how_to/run_rust_live_trading.md](../../../docs/how_to/run_rust_live_trading.md) · 最後對齊 `55c0e82053` · EN blob: `de7100e7f012e00f3fee1afe49ddd356955636a4`
 > 譯名依據：[glossary](../../glossary.md) · [目錄](../../README.md)
 
 ## 導讀
@@ -13,7 +13,7 @@
 OKX 為例，帶你走完一整套即時交易（live trading）設定。
 
 關於節點生命週期，請參閱 [Live trading](../../../docs/concepts/live.md)；關於命令
-結果，請參閱 [Execution](../../../docs/concepts/execution/index.md#command-outcomes)；關於
+結果，請參閱[執行政策（execution policies）](../../../docs/concepts/execution/policies.md#command-outcomes)；關於
 狀態恢復，請參閱
 [Execution reconciliation](../../../docs/concepts/execution/reconciliation.md)；關於專案設定與
 功能旗標（feature flag），請參閱
@@ -25,11 +25,11 @@ OKX 為例，帶你走完一整套即時交易（live trading）設定。
 
 ```toml
 [dependencies]
-nautilus-common = "0.61"
-nautilus-live = "0.61"
-nautilus-model = "0.61"
-nautilus-okx = "0.61"
-nautilus-trading = { version = "0.61", features = ["examples"] }
+nautilus-common = "0.65"
+nautilus-live = "0.65"
+nautilus-model = "0.65"
+nautilus-okx = "0.65"
+nautilus-trading = { version = "0.65", features = ["examples"] }
 
 anyhow = "1"
 dotenvy = "0.15"
@@ -49,7 +49,7 @@ use nautilus_live::node::LiveNode;
 use nautilus_model::identifiers::{AccountId, TraderId};
 use nautilus_okx::{
     common::enums::OKXInstrumentType,
-    config::{OKXDataClientConfig, OKXExecClientConfig},
+    config::{OKXDataClientConfig, OKXExecutionClientConfig},
     factories::{OKXDataClientFactory, OKXExecutionClientFactory},
 };
 
@@ -60,8 +60,7 @@ let data_config = OKXDataClientConfig::builder()
     .instrument_types(vec![OKXInstrumentType::Swap])
     .build();
 
-let exec_config = OKXExecClientConfig::builder()
-    .trader_id(trader_id)
+let exec_config = OKXExecutionClientConfig::builder()
     .account_id(account_id)
     .instrument_types(vec![OKXInstrumentType::Swap])
     .build();
@@ -172,7 +171,6 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
 | Architect AX        | `crates/adapters/architect_ax/examples/`        |
 | Betfair             | `crates/adapters/betfair/examples/`             |
 | Binance             | `crates/adapters/binance/examples/`             |
-| BitMEX              | `crates/adapters/bitmex/examples/`              |
 | Blockchain          | `crates/adapters/blockchain/examples/`          |
 | Bybit               | `crates/adapters/bybit/examples/`               |
 | Coinbase            | `crates/adapters/coinbase/examples/`            |

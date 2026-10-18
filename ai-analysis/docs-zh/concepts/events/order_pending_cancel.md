@@ -1,6 +1,6 @@
 # OrderPendingCancel（委託待取消事件）
 
-> 原文：[docs/concepts/events/order_pending_cancel.md](../../../../docs/concepts/events/order_pending_cancel.md) · 最後對齊 `b3fab0b184`
+> 原文：[docs/concepts/events/order_pending_cancel.md](../../../../docs/concepts/events/order_pending_cancel.md) · 最後對齊 `55c0e82053` · EN blob: `18b2b651531bf1b1ea8e95a1d40dc13de09e9b50`
 > 譯名依據：[glossary](../../../glossary.md) · [目錄](../../../README.md)
 
 ## 導讀
@@ -9,7 +9,7 @@ events 群的待取消事件頁——委託（order）生命週期的在途（in
 
 ## 正文
 
-`OrderPendingCancel` 代表一個 `CancelOrder` 命令已被送往交易 venue。`ExecutionEngine` 會將它套用到委託（order）上、更新 `Cache`，並在 `MessageBus` 上發布。它在系統派送取消請求、等待 venue 確認（acknowledgement）時觸發。
+`OrderPendingCancel` 記錄系統已將一個 `CancelOrder` 請求送往交易 venue，且正在等待確認（acknowledgement）。`ExecutionEngine` 會將它套用到委託（order）上、更新 `Cache`，並在 `MessageBus` 上發布。
 
 典型轉移：`ACCEPTED` -> `PENDING_CANCEL`。處理器（handler）：`on_order_pending_cancel`。
 

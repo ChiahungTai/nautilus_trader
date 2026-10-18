@@ -1,6 +1,6 @@
 # OrderPendingUpdate（委託待修改事件）
 
-> 原文：[docs/concepts/events/order_pending_update.md](../../../../docs/concepts/events/order_pending_update.md) · 最後對齊 `b3fab0b184`
+> 原文：[docs/concepts/events/order_pending_update.md](../../../../docs/concepts/events/order_pending_update.md) · 最後對齊 `55c0e82053` · EN blob: `83a3bc9081e620361d15d69df6b30cc32b749df7`
 > 譯名依據：[glossary](../../../glossary.md) · [目錄](../../../README.md)
 
 ## 導讀
@@ -9,7 +9,7 @@ events 群的待修改事件頁——委託（order）生命週期的在途（in
 
 ## 正文
 
-`OrderPendingUpdate` 代表一個 `ModifyOrder` 命令已被送往交易 venue。`ExecutionEngine` 會將它套用到委託（order）上、更新 `Cache`，並在 `MessageBus` 上發布。它在系統派送修改請求、等待 venue 確認（acknowledgement）時觸發。
+`OrderPendingUpdate` 記錄系統已將一個 `ModifyOrder` 請求送往交易 venue，且正在等待確認（acknowledgement）。`ExecutionEngine` 會將它套用到委託（order）上、更新 `Cache`，並在 `MessageBus` 上發布。
 
 典型轉移：`ACCEPTED` -> `PENDING_UPDATE`。處理器（handler）：`on_order_pending_update`。
 

@@ -1,6 +1,6 @@
 # 限價委託（Limit）
 
-> 原文：[docs/concepts/orders/limit.md](../../../../docs/concepts/orders/limit.md) · 最後對齊 `a878206761`
+> 原文：[docs/concepts/orders/limit.md](../../../../docs/concepts/orders/limit.md) · 最後對齊 `55c0e82053` · EN blob: `c703f5712bb6e330806b4c10da360b0398cc0fb8`
 > 譯名依據：[glossary](../../../glossary.md) · [目錄](../../../README.md)
 
 ## 導讀
@@ -17,11 +17,11 @@ orders/ 群的價格控制型委託（order）頁——限價委託（limit orde
 
 使用限價委託（limit order）控制執行價格，並在適當時機提供流動性。常見用途包括造市（market making）、在選定價位分批建立或了結部位（position），以及搭配 post-only 爭取 maker 費率。該委託（order）不會以劣於限價的價格成交（fill），但可能一直未成交（fill），或只部分成交（fill）。
 
-> The order cannot fill worse than its limit price, but it may remain unfilled or fill only partially.
+> The order cannot fill worse than its limit price, but it may stay unfilled or fill only partially.
 
 ## 範例
 
-以下範例在 Binance Futures 加密交易所，以造市（market making）角色賣出（SELL）20 口 ETHUSDT-PERP 永續合約，限價 5,000 USDT：
+**範例**：在 Binance Futures 加密交易所建立一張限價委託（limit order），SELL（賣出）20 口 ETHUSDT-PERP 永續合約。設定 5000 USDT 的限價，以扮演造市（market making）角色。
 
 ```rust tab="Rust"
 use nautilus_model::{

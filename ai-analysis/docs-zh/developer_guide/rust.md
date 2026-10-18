@@ -378,7 +378,7 @@ get_runtime().spawn(async move {
 
 ### Runtime 不變量（invariant）
 
-actor 登錄表（registry）、component 登錄表（registry）與訊息匯流排（message bus）使用 `thread_local!` 儲存。在一個執行緒上註冊的物件，從另一個執行緒看不到。`LiveNodeHandle` 是預期的跨執行緒控制介面。
+actor 登錄表（registry）、component 登錄表（registry）與訊息匯流排（message bus）使用 `thread_local!` 儲存。在一個執行緒上註冊的物件，從另一個執行緒看不到。`LiveNodeHandle` 是預期的跨執行緒控制介面（cross-thread control surface）。
 
 `ActorRef` 保持在單一同步範圍內。不要把它存進 struct、跨越 `.await` 持有，或送到另一個執行緒。在長生命週期的回呼（callback）中擷取 actor ID，並在回呼（callback）每次執行時重新查找該 actor。
 

@@ -1,6 +1,6 @@
 # 追蹤停損市價委託（Trailing-Stop-Market）
 
-> 原文：[docs/concepts/orders/trailing_stop_market.md](../../../../docs/concepts/orders/trailing_stop_market.md) · 最後對齊 `a878206761`
+> 原文：[docs/concepts/orders/trailing_stop_market.md](../../../../docs/concepts/orders/trailing_stop_market.md) · 最後對齊 `55c0e82053` · EN blob: `47a42360117f958d5a6a0b6f1374a71a44de878a`
 > 譯名依據：[glossary](../../../glossary.md) · [目錄](../../../README.md)
 
 ## 導讀
@@ -21,7 +21,7 @@ orders/ 群的追蹤停損頁——追蹤停損市價委託（trailing-stop-mark
 
 ## 範例
 
-以下範例在 Binance Futures 建立一張追蹤停損市價委託（trailing-stop-market order），SELL（賣出）10 口 COIN-M 保證金的 ETHUSD-PERP 永續合約。它在 5,000 USD 的價格啟動，之後以距當前最後成交（fill）價 1%（以基點（basis point）計）的追蹤偏移（trailing offset）追蹤市場：
+**範例**：在 Binance Futures 建立一張追蹤停損市價委託（trailing-stop-market order），SELL（賣出）10 口 COIN-M 保證金的 ETHUSD-PERP 永續合約。它在 5,000 USD 的價格啟動，之後以距當前最後成交（fill）價 1%（以基點（basis point）計）的追蹤偏移（trailing offset）追蹤市場。
 
 ```rust tab="Rust"
 use nautilus_model::{
@@ -82,7 +82,9 @@ order: TrailingStopMarketOrder = self.order_factory.trailing_stop_market(
 )
 ```
 
-若 `activation_price` 與 `trigger_price` 兩者皆省略，委託（order）會以當前市場價格立即啟動，且其觸發價會在第一次更新時由 `trailing_offset` 物化（materialize）出來。
+:::info
+若 `activation_price` 與 `trigger_price` 兩者皆省略，委託（order）會以當前市場價格立即啟動。第一次更新時，其觸發價會由 `trailing_offset` 物化（materialize）出來。
+:::
 
 詳見 [`TrailingStopMarketOrder` API 參考](https://nautilustrader.io/docs/python-api-latest/model/orders.html#nautilus_trader.model.TrailingStopMarketOrder)。
 
@@ -96,4 +98,4 @@ order: TrailingStopMarketOrder = self.order_factory.trailing_stop_market(
 
 - 原文對 API 參考站的站內絕對連結（`/docs/python-api-latest/...`）在譯文中改寫為完整的 `https://nautilustrader.io/docs/...` URL，連結目標相同（站內相對前綴在譯文位置無法解析；同 corpus 慣例）。
 - 檔首 `FIX OrdType` 規格行屬 FIX 協定標記，原樣保留不譯（FIX 無追蹤停損專屬 OrdType，慣例以 Stop 加 trailing peg 實現）。
-- 「追蹤停損市價委託（trailing-stop-market order）」「追蹤偏移（trailing offset）」「啟動價格（activation price，原文本頁以 activation price 稱之）」「基點（basis point）」「釋出（release）」為 glossary 未登錄的新譯名——均建議入表；「追蹤偏移（trailing offset）」在 corpus execution.md（`MISSING_TRAILING_OFFSET` 等列）已有裸用先例。Rust 範例註解 `trigger_price (materializes from the offset on the first trail)` 對應正文「第一次更新時由 `trailing_offset` 物化（materialize）」。Python 範例採 v2 頂層 `nautilus_trader.model` import，無 v1 殘留。
+- 「追蹤停損市價委託（trailing-stop-market order）」「追蹤偏移（trailing offset）」「啟動價格（activation price）」「基點（basis point）」「釋出（release）」均已成登錄於 glossary B 表的譯名；「追蹤偏移（trailing offset）」在 corpus execution.md（`MISSING_TRAILING_OFFSET` 等列）已有裸用先例。Rust 範例註解 `trigger_price (materializes from the offset on the first trail)` 對應文末 `:::info` 區塊中「第一次更新時，其觸發價會由 `trailing_offset` 物化（materialize）」一語。Python 範例採 v2 頂層 `nautilus_trader.model` import，無 v1 殘留。

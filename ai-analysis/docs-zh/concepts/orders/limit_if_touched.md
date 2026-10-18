@@ -1,6 +1,6 @@
 # 觸價（touch price）限價委託（Limit-If-Touched）
 
-> 原文：[docs/concepts/orders/limit_if_touched.md](../../../../docs/concepts/orders/limit_if_touched.md) · 最後對齊 `a878206761`
+> 原文：[docs/concepts/orders/limit_if_touched.md](../../../../docs/concepts/orders/limit_if_touched.md) · 最後對齊 `55c0e82053` · EN blob: `84840f6aab36ce301461d9e664011853f4ff92ac`
 > 譯名依據：[glossary](../../../glossary.md) · [目錄](../../../README.md)
 
 ## 導讀
@@ -21,9 +21,10 @@ orders/ 群的條件單（conditional order）頁——觸價（touch price）�
 
 ## 範例
 
-以下範例建立一張觸價（touch price）限價委託（limit-if-touched order）：在 Binance Futures 上，當市場到達 30,150 USDT 時，以 30,100 USDT 的限價 BUY（買入）5 口 BTCUSDT-PERP 永續合約。該委託（order）於建立一小時後到期：
+**範例**：在 Binance Futures 建立一張觸價（touch price）限價委託（limit-if-touched order），BUY（買入）5 口 BTCUSDT-PERP 永續合約。設定限價 30,100 USDT、觸發價 30,150 USDT。該委託（order）於建立一小時後到期。
 
 ```rust tab="Rust"
+use nautilus_core::DurationNanos;
 use nautilus_model::{
     enums::{OrderSide, TimeInForce, TriggerType},
     identifiers::InstrumentId,
@@ -31,7 +32,7 @@ use nautilus_model::{
 };
 use ustr::Ustr;
 
-let expire_time = self.clock().timestamp_ns() + 3_600_000_000_000_u64;
+let expire_time = self.clock().timestamp_ns() + DurationNanos::from_mins(60);
 let order = self.order().limit_if_touched(
     InstrumentId::from("BTCUSDT-PERP.BINANCE"),
     OrderSide::Buy,

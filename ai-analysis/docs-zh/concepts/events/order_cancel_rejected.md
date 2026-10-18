@@ -1,6 +1,7 @@
 # OrderCancelRejected（委託取消駁回事件）
 
-> 原文：[docs/concepts/events/order_cancel_rejected.md](../../../../docs/concepts/events/order_cancel_rejected.md) · 最後對齊 `b3fab0b184`
+> 原文：[docs/concepts/events/order_cancel_rejected.md](../../../../docs/concepts/events/order_cancel_rejected.md) · 最後對齊 `55c0e82053`
+> EN blob: `6bf7ac51eb74da34a5a0d0868668fe5b08e89b5b`
 > 譯名依據：[glossary](../../../glossary.md) · [目錄](../../../README.md)
 
 ## 導讀
@@ -9,7 +10,7 @@ events/ 群的取消駁回（rejected）事件頁——venue（交易場所）�
 
 ## 正文
 
-`OrderCancelRejected` 代表一個 `CancelOrder` 命令被交易場所駁回（rejected）。`ExecutionEngine` 將它套用到委託（order）上、更新 `Cache`，並在 `MessageBus` 上發布。它在 venue 駁回（reject）取消請求時觸發。
+`OrderCancelRejected` 記錄交易 venue 對一個 `CancelOrder` 請求的駁回（rejection）。`ExecutionEngine` 將它套用到委託（order）上、更新 `Cache`，並在 `MessageBus` 上發布。
 
 典型轉移：`PENDING_CANCEL` -> 先前狀態（例如 `ACCEPTED`）。處理器（handler）：`on_order_cancel_rejected`。
 
@@ -43,3 +44,4 @@ def on_order_cancel_rejected(self, event: OrderCancelRejected) -> None:
 ## 譯註
 
 - 「駁回（rejected）」依 glossary 專指 venue 端否決（`OrderRejected`／`OrderCancelRejected` 語境），與風控本地否決的「拒絕（denied）」（`OrderDenied`）為 NT 的刻意區分，譯文嚴格對應。
+- EN 本輪把對 `CancelOrder` 的指稱從「命令（command）」改為「請求（request）」——指取消請求這個動作本身；`CancelOrder` 作為命令型別的名稱不變，譯文跟隨。

@@ -1,6 +1,6 @@
 # 市價委託（Market）
 
-> 原文：[docs/concepts/orders/market.md](../../../../docs/concepts/orders/market.md) · 最後對齊 `a878206761`
+> 原文：[docs/concepts/orders/market.md](../../../../docs/concepts/orders/market.md) · 最後對齊 `55c0e82053` · EN blob: `8be8a33f2cdc0193dd246084728a39ca8983373a`
 > 譯名依據：[glossary](../../../glossary.md) · [目錄](../../../README.md)
 
 ## 導讀
@@ -15,13 +15,15 @@ orders/ 群最基礎的委託（order）型別頁——市價委託（market ord
 
 ## 使用情境
 
-當「迅速執行」比「精確價格」更重要時使用市價委託（market order），例如緊急的風險削減，或進入流動性佳、變動快速的市場。市價委託（market order）沒有價格保護：可能產生價差成本與滑價，而且當沒有可交易的市場時，venue 仍可能駁回該委託（order）或讓它維持未成交（fill）。
+當「迅速執行」比「精確價格」更重要時使用市價委託（market order）。例子包括緊急的風險削減，或進入流動性佳、變動快速的市場。
 
-> A *Market* order has no price protection: it can incur spread costs and slippage, and the venue can still reject it or leave it unfilled when no market is available.
+市價委託（market order）**沒有價格保護**。它可能產生價差成本與滑價。當沒有可交易的市場時，venue 仍可能駁回該委託（order）或讓它維持未成交（fill）。
+
+> A *Market* order has **no price protection**. It can incur spread costs and slippage. The venue can still reject it or leave it unfilled when no market is available.
 
 ## 範例
 
-以下範例在 Interactive Brokers 的 [IdealPro](https://ibkr.info/node/1708) Forex ECN 上，建立以 USD 買進（BUY）100,000 AUD 的市價委託（market order）：
+**範例**：在 Interactive Brokers 的 [IdealPro](https://ibkr.info/node/1708) Forex ECN 上，建立以 USD 買進（BUY）100,000 AUD 的市價委託（market order）。
 
 ```rust tab="Rust"
 use nautilus_model::{

@@ -1,6 +1,6 @@
 # 追蹤停損限價委託（Trailing-Stop-Limit）
 
-> 原文：[docs/concepts/orders/trailing_stop_limit.md](../../../../docs/concepts/orders/trailing_stop_limit.md) · 最後對齊 `a878206761`
+> 原文：[docs/concepts/orders/trailing_stop_limit.md](../../../../docs/concepts/orders/trailing_stop_limit.md) · 最後對齊 `55c0e82053` · EN blob: `d314cab2cfe695d8659c5026709c9858f6a4c3e6`
 > 譯名依據：[glossary](../../../glossary.md) · [目錄](../../../README.md)
 
 ## 導讀
@@ -21,7 +21,7 @@ orders/ 群的追蹤停損頁——追蹤停損限價委託（trailing-stop-limi
 
 ## 範例
 
-以下範例在 Currenex FX ECN 建立一張追蹤停損限價委託（trailing-stop-limit order）：以 USD 買入（BUY）1,250,000 AUD、限價 0.71000 USD，於 0.72000 USD 啟動，之後以距當前 ask 報價 0.00100 USD 的停損偏移追蹤，有效直至另行通知：
+**範例**：在 Currenex FX ECN 建立一張追蹤停損限價委託（trailing-stop-limit order），以 USD 買入（BUY）1,250,000 AUD。它以 0.71000 USD 的限價起掛，於 0.72000 USD 啟動，之後以距當前 ask 報價 0.00100 USD 的停損偏移追蹤。該委託（order）在另行通知前持續有效。
 
 ```rust tab="Rust"
 use nautilus_model::{
@@ -87,6 +87,10 @@ order: TrailingStopLimitOrder = self.order_factory.trailing_stop_limit(
 )
 ```
 
+:::info
+若 `activation_price` 與 `trigger_price` 兩者皆省略，委託（order）會以當前市場價格立即啟動。第一次更新時，其觸發價會由 `trailing_offset` 物化（materialize）出來。
+:::
+
 詳見 [`TrailingStopLimitOrder` API 參考](https://nautilustrader.io/docs/python-api-latest/model/orders.html#nautilus_trader.model.TrailingStopLimitOrder)。
 
 ## 相關指南
@@ -99,4 +103,4 @@ order: TrailingStopLimitOrder = self.order_factory.trailing_stop_limit(
 
 - 原文對 API 參考站的站內絕對連結（`/docs/python-api-latest/...`）在譯文中改寫為完整的 `https://nautilustrader.io/docs/...` URL，連結目標相同（站內相對前綴在譯文位置無法解析；同 corpus 慣例）。
 - 檔首 `FIX OrdType` 規格行屬 FIX 協定標記，原樣保留不譯（FIX 無追蹤停損專屬 OrdType，慣例以 Stop Limit 加 trailing peg 實現）。
-- 「追蹤停損限價委託（trailing-stop-limit order）」「停損限價委託（stop-limit order）」「追蹤偏移（trailing offset）」「釋出（release）」為 glossary 未登錄的新譯名——均建議入表。範例中 `limit_offset`（限價偏移）決定觸發時限價相對觸發價的距離，與 `trailing_offset`（觸發價的追蹤偏移（trailing offset））是兩個不同的偏移參數。Python 範例採 v2 頂層 `nautilus_trader.model` import，無 v1 殘留。
+- 「追蹤停損限價委託（trailing-stop-limit order）」「停損限價委託（stop-limit order）」「追蹤偏移（trailing offset）」「釋出（release）」均已成登錄於 glossary B 表的譯名。範例中 `limit_offset`（限價偏移）決定觸發時限價相對觸發價的距離，與 `trailing_offset`（觸發價的追蹤偏移（trailing offset））是兩個不同的偏移參數。Python 範例採 v2 頂層 `nautilus_trader.model` import，無 v1 殘留。

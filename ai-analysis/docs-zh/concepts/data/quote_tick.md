@@ -1,17 +1,17 @@
 # QuoteTick（quote tick）
 
-> 原文：[docs/concepts/data/quote_tick.md](../../../../docs/concepts/data/quote_tick.md) · 最後對齊 `2b5a5534e4`
+> 原文：[docs/concepts/data/quote_tick.md](../../../../docs/concepts/data/quote_tick.md) · 最後對齊 `55c0e82053` · EN blob: `65d47ce2a965afebaa8d870cb5b27279410cc553`
 > 譯名依據：[glossary](../../../glossary.md) · [目錄](../../../README.md)
 
 ## 導讀
 
-data/ 群的逐筆資料頁之一——`QuoteTick` 承載單一金融商品（instrument）最佳報價層（top of book）的買賣價量。由 venue 端 adapter 發布、資料引擎（data engine）分派給訂閱者；回測中 L1 撮合以 quote 為基準，它也是 quote 對 bar 聚合的輸入。與 [TradeTick](../../../../docs/concepts/data/trade_tick.md)（撮合事件逐筆）、[OrderBookDepth10](../../../../docs/concepts/data/order_book_depth.md)（固定十檔快照）互補。
+data/ 群的逐筆資料頁之一——`QuoteTick` 承載單一金融商品（instrument）最佳報價層（top of book）的買賣價量。由 venue 端 adapter 發布、資料引擎（data engine）分派給訂閱者；回測中 L1 撮合以 quote 為基準，它也是 quote 對 bar 聚合的輸入。與 [TradeTick](../../../../docs/concepts/data/trade_tick.md)（撮合事件逐筆）、[OrderBookDepth](../../../../docs/concepts/data/order_book_depth.md)（快照型）互補。
 
 ## 正文
 
-`QuoteTick` 代表單一金融商品（instrument）的最佳報價層（top of book）買價與賣價。它在特定事件時間上攜帶可用的最佳買賣價格與數量。
+`QuoteTick` 代表單一金融商品（instrument）最佳報價層（top of book）的買價與賣價：特定事件時間上可用的最佳價格與數量。
 
-> It carries the best available bid and ask prices and sizes at a specific event time.
+> `QuoteTick` represents the top-of-book bid and ask for one instrument: the best available prices and sizes at a specific event time.
 
 ## 欄位
 
@@ -29,7 +29,8 @@ data/ 群的逐筆資料頁之一——`QuoteTick` 承載單一金融商品（in
 
 - 買價與賣價必須使用相同精度。
 - 買量與賣量必須使用相同精度。
-- `extract_price(PriceType.BID | ASK | MID)` 回傳所請求的價格基準。
+- `extract_price(...)` 回傳 `BID`、`ASK` 或 `MID` 價格，`extract_size(...)` 回傳對應的數量；其他價格型別視為錯誤。
+- `MID` 結果多攜帶一位精度，上限為 `FIXED_PRECISION`。
 - quote bar 可使用 `BID`、`ASK` 或 `MID` 價格型別。
 
 ## 範例
@@ -72,7 +73,7 @@ quote = QuoteTick(
 
 ## 相關指南
 
-- [OrderBookDepth10](../../../../docs/concepts/data/order_book_depth.md) 涵蓋含頂部檔位的固定深度快照（depth snapshot）。
+- [OrderBookDepth](../../../../docs/concepts/data/order_book_depth.md) 涵蓋含頂部檔位的可變深度快照（depth snapshot）。
 - [bar 與聚合](../../../../docs/concepts/data/index.md#bars-and-aggregation) 涵蓋 quote 對 bar 的聚合。
 - [Python API 參考](https://nautilustrader.io/docs/python-api-latest/model/data.html) 列出 Python 成員。
 

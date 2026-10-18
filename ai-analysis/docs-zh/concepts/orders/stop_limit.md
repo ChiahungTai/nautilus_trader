@@ -1,6 +1,6 @@
 # 停損限價委託（Stop-Limit）
 
-> 原文：[docs/concepts/orders/stop_limit.md](../../../../docs/concepts/orders/stop_limit.md) · 最後對齊 `a878206761`
+> 原文：[docs/concepts/orders/stop_limit.md](../../../../docs/concepts/orders/stop_limit.md) · 最後對齊 `55c0e82053` · EN blob: `f6910408d796cb59e888f15b9bef0475d1289ce6`
 > 譯名依據：[glossary](../../../glossary.md) · [目錄](../../../README.md)
 
 ## 導讀
@@ -21,16 +21,17 @@ orders/ 群條件觸發型的第二頁——停損限價委託（stop-limit orde
 
 ## 範例
 
-以下範例在 Currenex FX ECN 上建立停損限價委託（stop-limit order）：市場觸及 1.30010 USD 時，以 1.3000 USD 限價買進（BUY）50,000 GBP；委託（order）在建立一小時後到期：
+**範例**：在 Currenex FX ECN 建立一張停損限價委託（stop-limit order），BUY（買入）50,000 GBP。設定限價 1.3000 USD、觸發價 1.30010 USD。該委託（order）於建立一小時後到期。
 
 ```rust tab="Rust"
+use nautilus_core::DurationNanos;
 use nautilus_model::{
     enums::{OrderSide, TimeInForce, TriggerType},
     identifiers::InstrumentId,
     types::{Price, Quantity},
 };
 
-let expire_time = self.clock().timestamp_ns() + 3_600_000_000_000_u64;
+let expire_time = self.clock().timestamp_ns() + DurationNanos::from_mins(60);
 let order = self.order().stop_limit(
     InstrumentId::from("GBP/USD.CURRENEX"),
     OrderSide::Buy,
@@ -89,6 +90,6 @@ order: StopLimitOrder = self.order_factory.stop_limit(
 
 - 「停損限價委託（stop-limit order）」為本頁起用的複合譯名——glossary 目前僅登錄通稱「停損單（stop order）」（stop order 家族）與「限價委託（limit order）」，此複合詞已列入 glossary 建議。
 - 原文範例敘述寫限價 "1.3000 USD"，而程式碼以 `Price::from("1.30000")` 表示——同一價格，字串位數僅是寫法差異；實際精度以金融商品（instrument）的 price increment 為準。
-- 觸發型別 `TriggerType::BidAsk`（Python `BID_ASK`）表示以 bid／ask 觸及判定；範例同時示範 GTD 到期（`expire_time` 為建立時間加一小時，奈秒）。
+- 觸發型別 `TriggerType::BidAsk`（Python `BID_ASK`）表示以 bid／ask 觸及判定；範例同時示範 GTD 到期（`expire_time` 為建立時間加一小時；Rust 端以 `DurationNanos::from_mins(60)` 表示，Python 端仍以奈秒整數 `3_600_000_000_000` 表示）。
 - 原文對 API 參考站的站內絕對連結（`/docs/python-api-latest/...`）在譯文中改寫為完整的 `https://nautilustrader.io/docs/...` URL，連結目標相同（同 bar.md 慣例）。
 - 本頁 Python 範例用 v2 頂層 `nautilus_trader.model` import，無 v1 殘留。

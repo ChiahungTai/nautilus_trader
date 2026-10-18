@@ -1,6 +1,7 @@
 # Commodity（現貨商品）
 
-> 原文：[docs/concepts/instruments/commodity.md](../../../../docs/concepts/instruments/commodity.md) · 最後對齊 `b3fab0b184`
+> 原文：[docs/concepts/instruments/commodity.md](../../../../docs/concepts/instruments/commodity.md) · 最後對齊 `55c0e82053`
+> EN blob: 6648fcc7b66e65b5ba44e25e2f33815ed887d830
 > 譯名依據：[glossary](../../../glossary.md) · [目錄](../../../README.md)
 
 ## 導讀
@@ -36,17 +37,15 @@
 | `min_price`       | `Option<Price>`    | `Price \| None`    | `None`           | 有效報價或委託（order）價格下限。         |
 | `margin_init`     | `Option<Decimal>`  | `Decimal \| None`  | `0`              | 初始保證金率。                            |
 | `margin_maint`    | `Option<Decimal>`  | `Decimal \| None`  | `0`              | 維持保證金率。                            |
-| `maker_fee`       | `Option<Decimal>`  | `Decimal \| None`  | `0`              | maker 費率。負值代表退佣（rebate）。      |
-| `taker_fee`       | `Option<Decimal>`  | `Decimal \| None`  | `0`              | taker 費率。負值代表退佣（rebate）。      |
 | `tick_scheme`     | `Option<Ustr>`     | `str \| None`      | `None`           | 已註冊的變動 tick scheme 名稱。           |
 | `info`            | `Option<Params>`   | `dict \| None`     | `None`           | adapter 詮釋資料（metadata）。                        |
 
-*註：Python 建構子使用 `instrument_id`；Rust 將同一值儲存為 `id`。*
+**註**：Python 建構子使用 `instrument_id`。Rust 將同一值儲存為 `id`。
 
 ## 行為
 
 - `Commodity` 的金融商品（instrument）類別為 `Spot`。
-- 允許負價格：電力或石油等現貨市場可能低於零交易，`RiskEngine` 在委託（order）提交與修改兩側都接受負價格。
+- 允許負價格：電力或石油等現貨市場可能低於零交易。`RiskEngine` 在委託（order）提交與修改兩側都接受負價格。
 - 絕不採用反向計價，成本貨幣（cost currency）為計價貨幣（quote currency）。
 - 沒有啟用時間戳、到期日、履約價（strike）、選擇權種類或結算貨幣欄位。
 - 有日期的交易所商品期貨請使用 `FuturesContract`。
@@ -104,9 +103,7 @@ gold = Commodity(
 
 ## Adapters
 
-建立或消費 `Commodity` 金融商品（instrument）的代表性 adapter 包括：
-
-- [Interactive Brokers](../../../../docs/integrations/interactive_brokers.md) — 現貨商品與金屬合約。
+[Interactive Brokers](../../../../docs/integrations/interactive_brokers.md) adapter 會為現貨商品與金屬合約建立或消費 `Commodity` 金融商品（instrument）。
 
 ## 相關指南
 
@@ -117,4 +114,5 @@ gold = Commodity(
 
 - 「允許負價格」是 `Commodity` 相對於多數型別的顯著差異（`Equity`、`CurrencyPair` 等要求正值價格）——對應 2020 年 WTI 原油期貨結算價轉負那類情境；見 [execution.md](../../../../docs/concepts/execution/index.md) 的委託（order）價格驗證規則。
 - 範例的 `GOLD.COMEX` 為文件示意（COMEX 實際掛牌的是期貨；IB 的現貨貴金屬走 `IDEALPRO` 代號（symbol）如 `XAUUSD`），建模時以 venue 實際公布的定義為準。
+- `maker_fee`／`taker_fee` 已自欄位表移除：費率屬手續費模型（fee model）與 venue 成交（fill），不再是金融商品（instrument）定義欄位（v2 變更，詳見 instruments 總覽頁「限制、保證金與費用」節）。
 - 本頁範例為 v2 頂層 `nautilus_trader.model` import，無 v1 殘留。

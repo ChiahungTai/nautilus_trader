@@ -1,6 +1,6 @@
 # OptionContract（選擇權合約）
 
-> 原文：[docs/concepts/instruments/option_contract.md](../../../../docs/concepts/instruments/option_contract.md) · 最後對齊 `b3fab0b184`
+> 原文：[docs/concepts/instruments/option_contract.md](../../../../docs/concepts/instruments/option_contract.md) · 最後對齊 `55c0e82053` · EN blob: `00b4f8bf4f6f6aac4e86b16054ba423547e628a4`
 > 譯名依據：[glossary](../../../glossary.md) · [目錄](../../../README.md)
 
 ## 導讀
@@ -35,8 +35,6 @@
 | `lot_size`        | `Quantity`         | `Quantity`         | 必填             | 取整的每手數量（lot size）或合約手數。      |
 | `margin_init`     | `Option<Decimal>`  | `Decimal \| None`  | `0`              | 初始保證金率。                              |
 | `margin_maint`    | `Option<Decimal>`  | `Decimal \| None`  | `0`              | 維持保證金率。                              |
-| `maker_fee`       | `Option<Decimal>`  | `Decimal \| None`  | `0`              | maker 費率。負值代表退佣（rebate）。        |
-| `taker_fee`       | `Option<Decimal>`  | `Decimal \| None`  | `0`              | taker 費率。負值代表退佣（rebate）。        |
 | `max_quantity`    | `Option<Quantity>` | `Quantity \| None` | `None`           | 委託（order）數量上限。                     |
 | `min_quantity`    | `Option<Quantity>` | `Quantity \| None` | `1`              | 委託（order）數量下限。                     |
 | `max_price`       | `Option<Price>`    | `Price \| None`    | `None`           | 有效報價或委託（order）價格上限。           |
@@ -46,7 +44,7 @@
 | `ts_event`        | `UnixNanos`        | `int`              | 必填             | 事件時間戳，單位奈秒。                      |
 | `ts_init`         | `UnixNanos`        | `int`              | 必填             | 初始化時間戳，單位奈秒。                    |
 
-*註：Python 建構子使用 `instrument_id`；Rust 將同一值儲存為 `id`。*
+**註**：Python 建構子使用 `instrument_id`。Rust 將同一值儲存為 `id`。
 
 ## 行為
 
@@ -126,7 +124,7 @@ aapl_call = OptionContract(
 
 ## Adapters
 
-建立或消費 `OptionContract` 金融商品（instrument）的代表性 adapter 包括：
+**建立或消費 `OptionContract` 金融商品（instrument）的 adapter 包括**：
 
 - [Databento](../../../../docs/integrations/databento.md) — 掛牌選擇權資料。
 - [Interactive Brokers](../../../../docs/integrations/interactive_brokers.md) — 掛牌選擇權合約。
@@ -140,4 +138,5 @@ aapl_call = OptionContract(
 
 - 範例代號（symbol）是 OPRA OSI（Option Symbology Initiative）格式：`AAPL` 標的＋`211217` 到期日＋`C`（call；put 為 `P`）＋`00150000` 履約價（strike）×1000——`option_kind`／`strike_price` 欄位與之對應。
 - 美式股票選擇權一張（1 口）控制 100 股，即 `multiplier=100`；權利金報價以「每股」為單位，名目金額（notional）＝權利金 × 數量 × 乘數。
+- `maker_fee`／`taker_fee` 已自欄位表移除：費率屬手續費模型（fee model）與 venue 成交（fill），不再是金融商品（instrument）定義欄位（v2 變更，詳見 instruments 總覽頁「限制、保證金與費用」節）。
 - 本頁範例為 v2 頂層 `nautilus_trader.model` import，無 v1 殘留。

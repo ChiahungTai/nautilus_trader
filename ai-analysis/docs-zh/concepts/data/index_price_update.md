@@ -1,6 +1,6 @@
 # IndexPriceUpdate（指數價格更新）
 
-> 原文：[docs/concepts/data/index_price_update.md](../../../../docs/concepts/data/index_price_update.md) · 最後對齊 `2b5a5534e4`
+> 原文：[docs/concepts/data/index_price_update.md](../../../../docs/concepts/data/index_price_update.md) · 最後對齊 `55c0e82053` · EN blob: `33de094e5f7d11720d4fa388247071be2a32158c`
 > 譯名依據：[glossary](../../../glossary.md) · [目錄](../../../README.md)
 
 ## 導讀
@@ -24,6 +24,7 @@ data/ 群的衍生性商品資料（derivatives data）頁之一——`IndexPric
 
 ## 行為
 
+- 指數價格（index price）收到時會按金融商品（instrument）快取。
 - 指數價格（index price）是參考資料，不代表發生過任何交易。
 - 永續合約與期貨 venue 可能同時發布標記價格（mark price）與指數價格（index price）。
 - 資料目錄（data catalog）以金融商品（instrument）ID 與價格精度詮釋資料（metadata）儲存指數價格（index price）。

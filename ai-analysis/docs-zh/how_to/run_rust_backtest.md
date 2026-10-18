@@ -1,6 +1,6 @@
 # 執行回測（Rust）（Run a Backtest (Rust)）
 
-> 原文：[docs/how_to/run_rust_backtest.md](../../../docs/how_to/run_rust_backtest.md) · 最後對齊 `acda73b3e2`
+> 原文：[docs/how_to/run_rust_backtest.md](../../../docs/how_to/run_rust_backtest.md) · 最後對齊 `55c0e82053` · EN blob: `17050fa636571f1460e36460d088627dbdd37408`
 > 譯名依據：[glossary](../../glossary.md) · [目錄](../../README.md)
 
 ## 導讀
@@ -24,11 +24,11 @@ Nautilus 提供兩套 Rust 回測（backtesting）API：`BacktestEngine`（低�
 
 ```toml
 [dependencies]
-nautilus-backtest = { version = "0.61", features = ["streaming"] }
-nautilus-execution = "0.61"
-nautilus-model = { version = "0.61", features = ["stubs"] }
-nautilus-persistence = "0.61"
-nautilus-trading = { version = "0.61", features = ["examples"] }
+nautilus-backtest = { version = "0.65", features = ["streaming"] }
+nautilus-execution = "0.65"
+nautilus-model = { version = "0.65", features = ["test-support"] }
+nautilus-persistence = "0.65"
+nautilus-trading = { version = "0.65", features = ["examples"] }
 
 ahash = "0.8"
 anyhow = "1"
@@ -63,6 +63,7 @@ let mut engine = BacktestEngine::new(BacktestEngineConfig::default())?;
 
 ```rust
 use nautilus_backtest::config::SimulatedVenueConfig;
+use nautilus_execution::models::fee::{FeeModelAny, MakerTakerFeeModel};
 use nautilus_model::{
     enums::{AccountType, BookType, OmsType},
     identifiers::Venue,
@@ -76,6 +77,7 @@ engine.add_venue(
         .account_type(AccountType::Margin)
         .book_type(BookType::L1_MBP)
         .starting_balances(vec![Money::from("1_000_000 USD")])
+        .fee_model(FeeModelAny::MakerTaker(MakerTakerFeeModel::zero()).into())
         .build()?,
 )?;
 ```
@@ -138,7 +140,7 @@ cargo run -p nautilus-backtest --features examples --example engine-ema-cross
 use nautilus_model::instruments::{
     Instrument, InstrumentAny, stubs::audusd_sim,
 };
-use nautilus_persistence::backend::catalog::ParquetDataCatalog;
+use nautilus_persistence::backend::parquet::catalog::ParquetDataCatalog;
 use tempfile::TempDir;
 
 let instrument = InstrumentAny::CurrencyPair(audusd_sim());
@@ -221,7 +223,7 @@ cargo run -p nautilus-backtest --features examples,streaming --example node-ema-
 
 ## 譯註
 
-- `nautilus-model` 的 `stubs` feature 提供測試樁（如 `audusd_sim()`）；範例中的
+- `nautilus-model` 的 `test-support` feature 提供測試樁（`stubs` 模組，如 `audusd_sim()`）；範例中的
   `generate_quotes()` 是「你自己」的資料載入函式，正式資料請改走資料目錄（data
   catalog）或自建載入邏輯。
 - 高階 API 的 `chunk_size` 決定每次從 catalog 串流載入的資料量，直接影響回測的

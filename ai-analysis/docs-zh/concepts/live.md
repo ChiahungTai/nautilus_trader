@@ -53,7 +53,7 @@ live 節點可以為同一個 venue 註冊多個各自具名的執行客戶端�
 
 ## Live 節點生命週期
 
-Rust `LiveNode::run()` 會在啟動 trader 元件之前，先備妥快取與 venue 狀態，接著掌管事件迴圈與協調式關閉。
+Rust `LiveNode::run()` 會在啟動 trader 元件之前，先備妥快取與 venue 狀態，接著掌管事件迴圈與協調式關閉（coordinated shutdown）。
 
 ```mermaid
 flowchart TD

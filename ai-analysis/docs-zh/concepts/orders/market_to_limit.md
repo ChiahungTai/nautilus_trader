@@ -1,6 +1,6 @@
 # 市價轉限價委託（Market-To-Limit）
 
-> 原文：[docs/concepts/orders/market_to_limit.md](../../../../docs/concepts/orders/market_to_limit.md) · 最後對齊 `a878206761`
+> 原文：[docs/concepts/orders/market_to_limit.md](../../../../docs/concepts/orders/market_to_limit.md) · 最後對齊 `55c0e82053` · EN blob: `72c5d343706ead6fa97890970151930d16712cfa`
 > 譯名依據：[glossary](../../../glossary.md) · [目錄](../../../README.md)
 
 ## 導讀
@@ -17,11 +17,11 @@ orders/ 群的混合型委託（order）頁——市價轉限價委託（market-
 
 使用市價轉限價委託（market-to-limit order）以最佳可得價格取用流動性，而不一路掃過更深的檔位。這適合薄弱的 order book，或限制進一步市場衝擊很重要的大額委託（order）。若市場價格離開首次成交（fill）價，剩餘數量可能維持未成交（fill）。
 
-> Use a *Market‑To‑Limit* order to take liquidity at the best available price without sweeping deeper levels.
+> Use a *Market-To-Limit* order to take liquidity at the best available price without sweeping deeper levels.
 
 ## 範例
 
-以下範例在 Interactive Brokers 的 [IdealPro](https://ibkr.info/node/1708) Forex ECN 上，建立以 JPY 買進（BUY）200,000 USD 的市價轉限價委託（market-to-limit order）：
+**範例**：在 Interactive Brokers 的 [IdealPro](https://ibkr.info/node/1708) Forex ECN 上，建立以 JPY 買進（BUY）200,000 USD 的市價轉限價委託（market-to-limit order）。
 
 ```rust tab="Rust"
 use nautilus_model::{

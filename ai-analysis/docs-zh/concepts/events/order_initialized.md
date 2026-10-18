@@ -1,6 +1,7 @@
 # OrderInitialized（委託初始化事件）
 
-> 原文：[docs/concepts/events/order_initialized.md](../../../../docs/concepts/events/order_initialized.md) · 最後對齊 `b3fab0b184`
+> 原文：[docs/concepts/events/order_initialized.md](../../../../docs/concepts/events/order_initialized.md) · 最後對齊 `55c0e82053`
+> EN blob: `a41ea593ae397c863bf8f9e5e8a8b154a6579b72`
 > 譯名依據：[glossary](../../../glossary.md) · [目錄](../../../README.md)
 
 ## 導讀

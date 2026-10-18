@@ -1,6 +1,7 @@
 # OrderAccepted（委託已接受事件）
 
-> 原文：[docs/concepts/events/order_accepted.md](../../../../docs/concepts/events/order_accepted.md) · 最後對齊 `b3fab0b184`
+> 原文：[docs/concepts/events/order_accepted.md](../../../../docs/concepts/events/order_accepted.md) · 最後對齊 `55c0e82053`
+> EN blob: `90cdb8276d784bae03e23990f7535fdc80945fc4`
 > 譯名依據：[glossary](../../../glossary.md) · [目錄](../../../README.md)
 
 ## 導讀
@@ -9,7 +10,7 @@ events 群的接受事件頁——委託（order）生命週期中，venue（交
 
 ## 正文
 
-`OrderAccepted` 代表委託（order）已被交易 venue 接受。`ExecutionEngine` 會將它套用到委託（order）上、更新 `Cache`，並在 `MessageBus` 上發布。它在 venue 將委託（order）確認（acknowledge）為已收到且有效時觸發（通常對應 FIX 的 `NEW` OrdStatus）。
+`OrderAccepted` 記錄交易 venue 對委託（order）「已收到且有效」的確認（acknowledgement），通常對應 FIX 的 `NEW` OrdStatus。`ExecutionEngine` 會將它套用到委託（order）上、更新 `Cache`，並在 `MessageBus` 上發布。
 
 典型轉移：`SUBMITTED` -> `ACCEPTED`。處理器（handler）：`on_order_accepted`。
 

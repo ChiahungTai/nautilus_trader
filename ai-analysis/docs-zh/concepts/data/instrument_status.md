@@ -1,6 +1,6 @@
 # InstrumentStatus（金融商品狀態）
 
-> 原文：[docs/concepts/data/instrument_status.md](../../../../docs/concepts/data/instrument_status.md) · 最後對齊 `2b5a5534e4`
+> 原文：[docs/concepts/data/instrument_status.md](../../../../docs/concepts/data/instrument_status.md) · 最後對齊 `55c0e82053` · EN blob: `5078558d62fa432c7d7c01e9fdd3f6384c0822de`
 > 譯名依據：[glossary](../../../glossary.md) · [目錄](../../../README.md)
 
 ## 導讀
@@ -11,7 +11,7 @@ data/ 群的商品狀態頁——`InstrumentStatus` 承載金融商品（instrum
 
 `InstrumentStatus` 表示金融商品（instrument）交易狀態的變更。它捕捉 venue（交易場所）狀態事件，例如盤前（pre-open）、交易中（trading）、暫停交易（halt）、暫停（pause）、收盤（close）與放空限制（short-selling restriction）變更。
 
-> Optional booleans allow adapters to preserve venue‑provided state without guessing.
+> Optional booleans allow adapters to preserve venue-provided state without guessing.
 
 ## 欄位
 
@@ -60,7 +60,7 @@ let status = InstrumentStatus::new(
 ```python tab="Python"
 from nautilus_trader.model import InstrumentId
 from nautilus_trader.model import InstrumentStatus
-from nautilus_trader.model.enums import MarketStatusAction
+from nautilus_trader.model import MarketStatusAction
 
 status = InstrumentStatus(
     instrument_id=InstrumentId.from_str("AAPL.XNAS"),
@@ -85,6 +85,6 @@ status = InstrumentStatus(
 
 - 原文對 API 參考站的站內絕對連結（`/docs/python-api-latest/...`）在譯文中改寫為完整的 `https://nautilustrader.io/docs/...` URL，連結目標相同（站內相對前綴在譯文位置無法解析；同 execution.md／strategies.md 慣例）。
 
-- 本頁 Python 範例用 v2 頂層 `nautilus_trader.model` / `nautilus_trader.model.enums` import，無 v1 殘留。
+- 本頁 Python 範例用 v2 頂層 `nautilus_trader.model` import，無 v1 殘留（`MarketStatusAction` 原經 `model.enums` 深層路徑 import，EN @ `55c0e82053` 已改為頂層）。
 - 三個可選布林（`is_trading`/`is_quoting`/`is_short_sell_restricted`）的 `None` 語意是「venue 未提供」而非 `False`——設計上強制 adapter 區分「未知」與「否定」，避免把闕漏資料猜成狀態結論（fail-fast 精神）。
 - `reason` 與 `trading_event` 保留 venue 原始字串；跨 venue 比對請以正規化的 `action`（`MarketStatusAction`）為準。

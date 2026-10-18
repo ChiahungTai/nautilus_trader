@@ -1,6 +1,6 @@
 # FFI 記憶體合約（FFI Memory Contract）
 
-> 原文：[docs/developer_guide/ffi.md](../../../docs/developer_guide/ffi.md) · 最後對齊 `709d414aa8`
+> 原文：[docs/developer_guide/ffi.md](../../../docs/developer_guide/ffi.md) · 最後對齊 `55c0e82053` · EN blob: `589c8f1e1fd4f1df63f4c872ed414ee9398c23ec`
 > 譯名依據：[glossary](../../glossary.md) · [目錄](../../README.md)
 
 ## 導讀
@@ -23,12 +23,12 @@ Rust panic 絕不能 unwind 跨越 `extern "C"` 函式。可能 panic 的匯出�
 
 ## `CVec` 所有權（`CVec` ownership）
 
-`CVec` 是 Rust vector 配置 metadata 的 C 相容表示。從 `Vec<T>` 建立的 `CVec`，把該配置的唯一所有權（ownership）移交給外部呼叫端。它刻意在 Rust 中既非 `Copy` 也非 `Clone`，但 C 仍可複製其欄位，因此呼叫端必須自行強制同一條恰好一次（exactly-once）擁有規則。
+`CVec` 以 C 相容的形式表示 Rust vector 配置 metadata。從 `Vec<T>` 建立的 `CVec`，把該配置的唯一所有權（ownership）移交給外部呼叫端。它在 Rust 中刻意既非 `Copy` 也非 `Clone`。但 C 仍可複製其欄位。因此，呼叫端必須強制同一條恰好一次（exactly-once）擁有規則。
 
-| 步驟 | 擁有者 | 動作                                                             |
-| ---- | ------ | ---------------------------------------------------------------- |
-| 1    | Rust   | 把 `Vec<T>` 轉成 `CVec`，將配置移交給呼叫端。                    |
-| 2    | 外部   | 讀取元素而不變動 `ptr`、`len` 或 `cap`。                         |
+| 步驟 | 擁有者 | 動作                                                                       |
+| ---- | ------ | -------------------------------------------------------------------------- |
+| 1    | Rust   | 把 `Vec<T>` 轉成 `CVec`，將配置移交給呼叫端。                              |
+| 2    | 外部   | 讀取元素而不變動 `ptr`、`len` 或 `cap`。                                   |
 | 3    | 外部   | 恰好一次（exactly-once）呼叫對應的型別專屬 `vec_drop_*` 函式，釋放該配置。 |
 
 忘記 drop 會洩漏配置；對同一配置 drop 超過一次，可能損壞配置器（allocator）並使行程崩潰。
@@ -54,7 +54,13 @@ Rust panic 絕不能 unwind 跨越 `extern "C"` 函式。可能 panic 的匯出�
 
 ## 不透明指標（Opaque pointers）
 
-佈局並非 `repr(C)` 的 model 物件，以不透明指標（opaque pointer）的形式跨越 ABI。產生的標頭對該型別做前向宣告，因此外部呼叫端只能透過匯出函式操作它。建構子回傳來自 `Box::into_raw` 的持有型 `*mut T`，純存取器取 `&T` 或 `&mut T` 參考，且每個建構子都必須有對應的 drop 函式：
+佈局並非 `repr(C)` 的 model 物件，以不透明指標（opaque pointer）的形式跨越 ABI。產生的標頭對該型別做前向宣告，因此外部呼叫端只能透過匯出函式操作它：
+
+- 建構子回傳來自 `Box::into_raw` 的持有型 `*mut T`。
+- 純存取器取 `&T` 或 `&mut T` 參考。
+- 每個建構子都必須有對應的 drop 函式。
+
+例如：
 
 ```rust
 #[unsafe(no_mangle)]
@@ -98,4 +104,4 @@ pub unsafe extern "C" fn orderbook_drop(book: *mut OrderBook) {
 1. unwind／unwinding 為 Rust panic 生態詞，依 glossary A 類精神保留英文（同 panic／abort）。
 2. 「foreign」在本文指 Rust 之外的語言／呼叫端（C 端），譯作「外部」；「Foreign」首字母大寫的 `Foreign` 欄（表格中的擁有者）同此。
 3. 本頁為 v2 原生頁面，無 v1 殘留。
-4. 未登錄 glossary 的詞依以下方式處理（建議已列於翻譯報告，待裁決）：double free（雙重釋放（double free））、memory leak（記憶體洩漏（memory leak））、sentinel（哨兵值（sentinel））、opaque pointer（不透明指標（opaque pointer））、exactly-once（恰好一次（exactly-once））、dereference（提領（dereference））採中譯加括注；`vec_drop_*`、`ptr`／`len`／`cap` 等欄位名依機械規則保留原文。
+4. glossary 詞況（2026-10-18 核實）：double free（雙重釋放（double free））、memory leak（記憶體洩漏（memory leak））、sentinel（哨兵值（sentinel））、opaque pointer（不透明指標（opaque pointer））、exactly-once（恰好一次（exactly-once））、dereference（提領（dereference））均已登錄 glossary B 表（每次括注）；`vec_drop_*`、`ptr`／`len`／`cap` 等欄位名依機械規則保留原文；客端（guest）已登錄 glossary B 表——host／guest 詞對「宿主（host）／客端（guest）」（插件語境，每次括注）。

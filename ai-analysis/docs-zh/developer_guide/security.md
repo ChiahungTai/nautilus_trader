@@ -1,6 +1,6 @@
 # 安全架構（Security Architecture）
 
-> 原文：[docs/developer_guide/security.md](../../../docs/developer_guide/security.md) · 最後對齊 `4a842ceb46`
+> 原文：[docs/developer_guide/security.md](../../../docs/developer_guide/security.md) · 最後對齊 `55c0e82053` · EN blob: `400d28f6794be87040690c60677964a80452ccac`
 > 譯名依據：[glossary](../../glossary.md) · [目錄](../../README.md)
 
 ## 導讀
@@ -92,15 +92,19 @@ flowchart TD
     source --> docker
 ```
 
-Docker workflow 與套件發布 workflow 是分開的，但遵循相同的身分模型：映像檔簽名與 SBOM 證明（attestation）將映像檔摘要（digest）綁定到預期的 GitHub Actions workflow 身分。
+Docker workflow 與套件發布 workflow 是分開的，但使用相同的身分模型。映像檔簽名與 SBOM 證明（attestation）將映像檔摘要（digest）綁定到預期的 GitHub Actions workflow 身分。
 
 ## 產物（Artifact）紀錄
 
-- Python wheel 發布到 GitHub Releases、PyPI 與 Nautech Systems 套件索引（`packages.nautechsystems.io`）。`SHA256SUMS`、每個資產的 `.sha256` 檔與 `dist-manifest.json` 記錄完整性；GitHub artifact 證明（attestation）、PyPI 發布證明（attestation）、`.sigstore` bundle 與 `.intoto.jsonl` 信封（envelope）記錄溯源（provenance）。
-- Python sdist 發布到 GitHub Releases 與 PyPI。它們使用與 wheel 相同的完整性與溯源（provenance）紀錄，但不發布到僅收 wheel 的套件索引。
-- Rust crate 發布到 crates.io。crates.io 校驗和與 `crates-manifest.json` 記錄完整性；除非存在明確的手動例外，crates.io 的 `trustpub_data` 記錄溯源（provenance）。
-- Docker 映像檔發布到 GitHub Container Registry。映像檔摘要（digest）即完整性紀錄；Sigstore cosign 簽名與 SPDX SBOM 證明（attestation）記錄溯源（provenance）。
-- GitHub release 紀錄透過 GitHub Releases 發布。已發布的 release 資產與不可變 tag 記錄完整性；GitHub release 證明（attestation）記錄溯源（provenance）。
+| 產物（artifact）      | 發布到                                              | 完整性紀錄                     | 溯源（provenance）紀錄                                 |
+| --------------------- | --------------------------------------------------- | ------------------------------ | ------------------------------------------------------ |
+| Python wheel          | GitHub Releases、PyPI 與 Nautech Systems 索引（`packages.nautechsystems.io`） | `SHA256SUMS`、每個資產的 `.sha256` 檔、`dist-manifest.json` | GitHub artifact 證明（attestation）、PyPI 發布證明（attestation）、`.sigstore` bundle、`.intoto.jsonl` 信封（envelope） |
+| Python sdist          | GitHub Releases 與 PyPI                              | 與 wheel 相同                  | 與 wheel 相同                                          |
+| Rust crate            | crates.io                                           | crates.io 校驗和、`crates-manifest.json` | crates.io `trustpub_data`，除非存在明確的手動例外      |
+| Docker 映像檔         | GitHub Container Registry                           | 映像檔摘要（digest）           | Sigstore cosign 簽名、SPDX SBOM 證明（attestation）    |
+| GitHub release 紀錄   | GitHub Releases                                     | 已發布的 release 資產、不可變 tag | GitHub release 證明（attestation）                     |
+
+Nautech Systems 套件索引只發布 wheel。sdist 不會發布到那裡。
 
 ## 使用者驗證對照表
 
@@ -234,11 +238,11 @@ Python 發布產物（artifact）透過 GitHub artifact 證明（attestation）�
 
 > This page does not assert a named SLSA level for all artifact classes.
 
-本頁不對所有產物（artifact）類別宣稱特定的 SLSA 等級。未來任何 SLSA 等級的主張，都必須引用本架構、指名涵蓋的產物（artifact）類別，並包含 CI 驗證——確認已發布的溯源（provenance）能以所宣稱的述詞型別解析。
+本頁不對所有產物（artifact）類別宣稱特定的 SLSA 等級。未來的 SLSA 等級主張，必須引用本架構並指名涵蓋的產物（artifact）類別，且必須包含 CI 驗證——確認已發布的溯源（provenance）能以所宣稱的述詞型別解析。
 
 ## 譯註
 
 1. 「態勢」：Manual recovery／Incident response／SLSA 三節標題的 "posture" 取資安領域 security posture（安全態勢）慣例譯「態勢」（C 類建議，不括注），指該主題下的一致立場與既有規則，非單一事件。
 2. 機制與產物（artifact）名稱（Trusted Publishing、OIDC、attestation、provenance、SBOM、cosign、Fulcio／Rekor／TUF、`trustpub_data` 等）多為 crates.io／PyPI／Sigstore 生態的專有名詞，除 glossary／建議詞外保留原文；token 依 adapters.md 譯文先例保留英文。
 3. 本頁無 v1 深 import 殘留。
-4. 未登錄 glossary 的詞本次處理（建議已列於翻譯報告，待裁決）：artifact 譯「產物（artifact）」、attestation 譯「證明（attestation）」、digest 譯「摘要（digest）」、trust root 譯「信任根（trust root）」、drift 譯「漂移（drift）」、transparency log 譯「透明日誌（transparency log）」、reproducible builds 譯「可重現建置（reproducible builds）」採 B 類括注；threat model 譯「威脅模型」（C 類建議）；供應鏈、冪等（idempotent）、校驗和（checksum）自然化沿用既有慣例。
+4. glossary 詞況（2026-10-18 核實）：artifact（產物（artifact））、attestation（證明（attestation））、digest（摘要（digest））、trust root（信任根（trust root））、drift（漂移（drift））、transparency log（透明日誌（transparency log））、reproducible builds（可重現建置（reproducible builds））均已登錄 glossary B 表（每次括注）；threat model 譯「威脅模型」已登錄 C 表（自然化）；供應鏈、冪等（idempotent）、校驗和（checksum）自然化沿用既有慣例。原註「未登錄待裁決」狀態已過時，故改記現況。

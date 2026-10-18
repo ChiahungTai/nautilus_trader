@@ -1,6 +1,6 @@
 # 停損市價委託（Stop-Market）
 
-> 原文：[docs/concepts/orders/stop_market.md](../../../../docs/concepts/orders/stop_market.md) · 最後對齊 `a878206761`
+> 原文：[docs/concepts/orders/stop_market.md](../../../../docs/concepts/orders/stop_market.md) · 最後對齊 `55c0e82053` · EN blob: `7335414a0023f1721e0068c86faa1b138fe78522`
 > 譯名依據：[glossary](../../../glossary.md) · [目錄](../../../README.md)
 
 ## 導讀
@@ -15,13 +15,15 @@ orders/ 群的條件觸發型委託（order）頁——停損市價委託（stop
 
 ## 使用情境
 
-使用停損市價委託（stop-market order）在價位被突破後優先執行，例如保護性停損（stop-loss）或突破進場。觸發價不是保證的成交（fill）價格：快速或跳空的市場可能產生可觀的滑價，而且釋出（release）的委託（order）仍可能被駁回，或在沒有可交易市場時維持未成交（fill）。停損限價委託（stop-limit order）則改為提供價格保護，但可能不成交（fill）。
+使用停損市價委託（stop-market order）在價位被突破後優先執行。例子包括保護性停損（stop-loss）或突破進場。
 
-> The trigger price is not a guaranteed fill price: a fast or gapping market can produce substantial slippage, and the released order can still be rejected or remain unfilled when no market is available.
+觸發價**不是保證的成交（fill）價格**。快速或跳空的市場可能產生可觀的滑價。釋出（release）的委託（order）仍可能被駁回，或在沒有可交易市場時維持未成交（fill）。停損限價委託（stop-limit order）則改為提供價格保護，但可能不成交（fill）。
+
+> The trigger price is **not a guaranteed fill price**. A fast or gapping market can produce substantial slippage. The released order can still be rejected or stay unfilled when no market is available.
 
 ## 範例
 
-以下範例在 Binance 現貨／保證金（Spot/Margin）交易所建立停損市價委託（stop-market order）：以 100,000 USDT 為觸發價賣出（SELL）1 BTC，在另行通知前持續有效：
+**範例**：在 Binance 現貨／保證金（Spot/Margin）交易所建立一張停損市價委託（stop-market order），SELL（賣出）1 BTC。設定觸發價 100,000 USDT，並讓委託（order）在另行通知前持續有效。
 
 ```rust tab="Rust"
 use nautilus_model::{

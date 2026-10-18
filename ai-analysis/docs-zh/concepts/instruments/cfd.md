@@ -1,6 +1,7 @@
 # Cfd（差價合約）
 
-> 原文：[docs/concepts/instruments/cfd.md](../../../../docs/concepts/instruments/cfd.md) · 最後對齊 `b3fab0b184`
+> 原文：[docs/concepts/instruments/cfd.md](../../../../docs/concepts/instruments/cfd.md) · 最後對齊 `55c0e82053`
+> EN blob: b1ecb0ed5691671fc2f7bce730835900f3822d54
 > 譯名依據：[glossary](../../../glossary.md) · [目錄](../../../README.md)
 
 ## 導讀
@@ -35,21 +36,19 @@
 | `min_price`       | `Option<Price>`    | `Price \| None`    | `None`           | 有效報價或委託（order）價格下限。         |
 | `margin_init`     | `Option<Decimal>`  | `Decimal \| None`  | `0`              | 初始保證金率。                            |
 | `margin_maint`    | `Option<Decimal>`  | `Decimal \| None`  | `0`              | 維持保證金率。                            |
-| `maker_fee`       | `Option<Decimal>`  | `Decimal \| None`  | `0`              | maker 費率。負值代表退佣（rebate）。      |
-| `taker_fee`       | `Option<Decimal>`  | `Decimal \| None`  | `0`              | taker 費率。負值代表退佣（rebate）。      |
 | `tick_scheme`     | `Option<Ustr>`     | `str \| None`      | `None`           | 已註冊的變動 tick scheme 名稱。           |
 | `info`            | `Option<Params>`   | `dict \| None`     | `None`           | adapter 詮釋資料（metadata）。                        |
 | `ts_event`        | `UnixNanos`        | `int`              | 必填             | 事件時間戳，單位奈秒。                    |
 | `ts_init`         | `UnixNanos`        | `int`              | 必填             | 初始化時間戳，單位奈秒。                  |
 
-*註：Python 建構子使用 `instrument_id`；Rust 將同一值儲存為 `id`。*
+**註**：Python 建構子使用 `instrument_id`。Rust 將同一值儲存為 `id`。
 
 ## 行為
 
 - `Cfd` 的金融商品（instrument）類別為 `Cfd`。
 - 絕不採用反向計價，乘數為一。
 - 沒有啟用時間戳、到期時間戳、履約價（strike）或選擇權種類。
-- venue 同時提供現貨金融商品（instrument）與 CFD 時，請使用來源市場的型別。
+- venue 就同一標的同時提供現貨與 CFD 金融商品（instrument）時，僅對 CFD 使用 `Cfd`；標的市場請使用對應的現貨型別。
 
 ## 範例
 
@@ -76,8 +75,6 @@ let audusd = Cfd::builder()
     .lot_size(Quantity::from("1000"))
     .margin_init(dec!(0.03))
     .margin_maint(dec!(0.03))
-    .maker_fee(dec!(0.00002))
-    .taker_fee(dec!(0.00002))
     .ts_event(UnixNanos::default())
     .ts_init(UnixNanos::default())
     .build()
@@ -110,16 +107,12 @@ audusd = Cfd(
     lot_size=Quantity.from_int(1000),
     margin_init=Decimal("0.03"),
     margin_maint=Decimal("0.03"),
-    maker_fee=Decimal("0.00002"),
-    taker_fee=Decimal("0.00002"),
 )
 ```
 
 ## Adapters
 
-建立或消費 `Cfd` 金融商品（instrument）的代表性 adapter 包括：
-
-- [Interactive Brokers](../../../../docs/integrations/interactive_brokers.md) — CFD 合約。
+[Interactive Brokers](../../../../docs/integrations/interactive_brokers.md) adapter 會為 CFD 合約建立或消費 `Cfd` 金融商品（instrument）。
 
 ## 相關指南
 
@@ -131,4 +124,5 @@ audusd = Cfd(
 - 差價合約（CFD, contract for difference）：買賣雙方交換標的開倉價與平倉價差額的衍生性商品，不持有標的——這也是原文明示「不涉及移轉標的本身」的意涵。
 - 行為節最後一條是型別選擇指引：venue 兩邊都掛（如 IB 的外匯現貨 `EUR/USD.IDEALPRO` 與 CFD `EURUSD.OANDA` 類代號（symbol））時，資料與下單應落在現貨型別（`CurrencyPair`／`Commodity`），`Cfd` 留給純 CFD 掛牌。
 - 範例中 `AUDUSD.OANDA` 為文件示意（OANDA 並非 NT 內建 adapter；型別語意相同，實際建模以 venue 為準）。
+- `maker_fee`／`taker_fee` 已自欄位表與範例移除：費率屬手續費模型（fee model）與 venue 成交（fill），不再是金融商品（instrument）定義欄位（v2 變更，詳見 instruments 總覽頁「限制、保證金與費用」節）。
 - 本頁範例為 v2 頂層 `nautilus_trader.model` import，無 v1 殘留。

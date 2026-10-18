@@ -5,7 +5,7 @@
 
 ## 導讀
 
-模擬模組（simulation module）是回測交易所上可插拔的週期性金額調整機制（FX 展期（rollover）利息與 CFD swap 費率都由它入帳）：模組以 enum（`SimulationModuleAny`）與共用 handle（`SimulationModuleHandle`）兩種形式表示，配置邊界決定儲存形式；handle 複製即共用狀態，需要隔離狀態的 venue 或執行必須使用不同實例。生命週期每個時間戳一次：`pre_process` → 命令結算後對唯讀交易所快照的 `process`（第一個失敗即停、該時間戳起零調整）→ 批次以 `Money` 調整入帳 → 對每個完成結果恰好一次（exactly-once）的 `acknowledge`（空批次亦然）；生命週期失敗會使交易所停在錯誤狀態，診斷失敗則否。內建模組為 FX 展期與 CFD swap；永續合約的資金費用（funding）不在此機制內。與 [fill-models](../../../../docs/concepts/backtesting/fill-models.md)（成交（fill）模型（fill model）假設）、[bar-execution](../../../../docs/concepts/backtesting/bar-execution.md)（bar 內路徑與命令釋出（release）時序）互補。
+模擬模組（simulation module）是回測交易所上可插拔的週期性金額調整機制（FX 展期（rollover）利息與 CFD swap 費率都由它入帳）：模組以 enum（`SimulationModuleAny`）與共用 handle（`SimulationModuleHandle`）兩種形式表示，配置邊界決定儲存形式；handle 複製即共用狀態，需要隔離狀態的 venue 或執行必須使用不同實例。生命週期每個時間戳一次：`pre_process` → 命令結算後對唯讀交易所快照的 `process`（第一個失敗即停、該時間戳起零調整）→ 批次以 `Money` 調整入帳 → 對每個完成結果恰好一次（exactly-once）的 `acknowledge`（空批次亦然）；生命週期失敗會使交易所停在錯誤狀態，診斷失敗則否。內建模組為 FX 展期（rollover）與 CFD swap；永續合約的資金費用（funding）不在此機制內。與 [fill-models](../../../../docs/concepts/backtesting/fill-models.md)（成交（fill）模型（fill model）假設）、[bar-execution](../../../../docs/concepts/backtesting/bar-execution.md)（bar 內路徑與命令釋出（release）時序）互補。
 
 ## 正文
 

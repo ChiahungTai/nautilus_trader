@@ -1,6 +1,6 @@
 # OrderTriggered（委託觸發事件）
 
-> 原文：[docs/concepts/events/order_triggered.md](../../../../docs/concepts/events/order_triggered.md) · 最後對齊 `b3fab0b184`
+> 原文：[docs/concepts/events/order_triggered.md](../../../../docs/concepts/events/order_triggered.md) · 最後對齊 `55c0e82053` · EN blob: `3f82a8affe111fa6037f8f1b93e39172ee527018`
 > 譯名依據：[glossary](../../../glossary.md) · [目錄](../../../README.md)
 
 ## 導讀

@@ -1,6 +1,7 @@
 # BettingInstrument（博彩金融商品）
 
-> 原文：[docs/concepts/instruments/betting_instrument.md](../../../../docs/concepts/instruments/betting_instrument.md) · 最後對齊 `b3fab0b184`
+> 原文：[docs/concepts/instruments/betting_instrument.md](../../../../docs/concepts/instruments/betting_instrument.md) · 最後對齊 `55c0e82053`
+> EN blob: 06a67b1fb458d00903afdf1714d30d136dec5f36
 > 譯名依據：[glossary](../../../glossary.md) · [目錄](../../../README.md)
 
 ## 導讀
@@ -48,14 +49,12 @@
 | `min_price`         | `Option<Price>`    | `Price \| None`    | `None`           | 有效報價或委託（order）價格下限。           |
 | `margin_init`       | `Option<Decimal>`  | `Decimal \| None`  | `1`              | 初始保證金率。                              |
 | `margin_maint`      | `Option<Decimal>`  | `Decimal \| None`  | `1`              | 維持保證金率。                              |
-| `maker_fee`         | `Option<Decimal>`  | `Decimal \| None`  | `0`              | maker 費率。負值代表退佣（rebate）。        |
-| `taker_fee`         | `Option<Decimal>`  | `Decimal \| None`  | `0`              | taker 費率。負值代表退佣（rebate）。        |
 | `tick_scheme`       | `Option<Ustr>`     | `str \| None`      | `None`           | 已註冊的變動 tick scheme 名稱。             |
 | `info`              | `Option<Params>`   | `dict \| None`     | `None`           | adapter 詮釋資料（metadata）。                          |
 | `ts_event`          | `UnixNanos`        | `int`              | 必填             | 事件時間戳，單位奈秒。                      |
 | `ts_init`           | `UnixNanos`        | `int`              | 必填             | 初始化時間戳，單位奈秒。                    |
 
-*註：Python 建構子使用 `instrument_id`；Rust 將同一值儲存為 `id`。*
+**註**：Python 建構子使用 `instrument_id`。Rust 將同一值儲存為 `id`。
 
 ## 行為
 
@@ -112,8 +111,6 @@ let selection = BettingInstrument::builder()
     .min_price(Price::from("1.00"))
     .margin_init(dec!(1))
     .margin_maint(dec!(1))
-    .maker_fee(dec!(0))
-    .taker_fee(dec!(0))
     .ts_event(UnixNanos::default())
     .ts_init(UnixNanos::default())
     .build()
@@ -166,9 +163,7 @@ selection = BettingInstrument(
 
 ## Adapters
 
-建立或消費 `BettingInstrument` 金融商品（instrument）的代表性 adapter 包括：
-
-- [Betfair](../../../../docs/integrations/betfair.md) — 體育博彩市場。
+[Betfair](../../../../docs/integrations/betfair.md) adapter 會為體育博彩市場建立或消費 `BettingInstrument` 金融商品（instrument）。
 
 ## 相關指南
 
@@ -179,4 +174,5 @@ selection = BettingInstrument(
 
 - Betfair 的層級術語對照：event type（運動種類）→ competition（賽事，如 NFL）→ event（具體賽事）→ market（投注市場，如「AFC 冠軍」）→ selection／runner（市場內的單一投注選項（selection），如 Kansas City Chiefs）——每個 selection 各自是一個 `BettingInstrument`，其 `InstrumentId` 即範例中的 `1-123456789-50214.BETFAIR`（市場 ID + selection ID）。
 - 「價格」在此語境是賠率（odds）：`min_price=1.00`／`max_price=100.00` 對應 Betfair 賠率區間，且有效賠率級距由 tick scheme（而非固定 `price_increment`）定義——Betfair 的賠率檔位隨賠率區間變動。
+- `maker_fee`／`taker_fee` 已自欄位表與範例移除：費率屬手續費模型（fee model）與 venue 成交（fill），不再是金融商品（instrument）定義欄位（v2 變更，詳見 instruments 總覽頁「限制、保證金與費用」節）。
 - 本頁範例為 v2 頂層 `nautilus_trader.model` import，無 v1 殘留。

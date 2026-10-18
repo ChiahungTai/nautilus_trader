@@ -1,6 +1,7 @@
 # PositionClosed（部位平倉事件）
 
-> 原文：[docs/concepts/events/position_closed.md](../../../../docs/concepts/events/position_closed.md) · 最後對齊 `b3fab0b184`
+> 原文：[docs/concepts/events/position_closed.md](../../../../docs/concepts/events/position_closed.md) · 最後對齊 `55c0e82053`
+> EN blob: `f37531caf203e7a261c328a486c0dba0396afdd6`
 > 譯名依據：[glossary](../../../glossary.md) · [目錄](../../../README.md)
 
 ## 導讀

@@ -1,6 +1,6 @@
 # OptionGreeks（選擇權 greeks）
 
-> 原文：[docs/concepts/data/option_greeks.md](../../../../docs/concepts/data/option_greeks.md) · 最後對齊 `2b5a5534e4`
+> 原文：[docs/concepts/data/option_greeks.md](../../../../docs/concepts/data/option_greeks.md) · 最後對齊 `55c0e82053` · EN blob: `bb539752941aabfb05943dda9c0b72a70870e706`
 > 譯名依據：[glossary](../../../glossary.md) · [目錄](../../../README.md)
 
 ## 導讀
@@ -11,7 +11,7 @@ data/ 群的選擇權風險參數頁——`OptionGreeks` 承載 venue 提供的�
 
 `OptionGreeks` 表示單一選擇權金融商品（instrument）由 venue（交易場所）提供的選擇權敏感度與隱含波動率（implied volatility）。作為原生 `Data` enum variant，它可透過資料目錄（data catalog）錄製、重放與查詢。
 
-> Option chain subscriptions use `underlying_price` and deltas to resolve ATM and delta‑based strike windows.
+> Option chain subscriptions use `underlying_price` and deltas to resolve ATM and delta-based strike windows.
 
 ## 欄位
 

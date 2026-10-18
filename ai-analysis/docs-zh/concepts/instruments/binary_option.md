@@ -1,6 +1,7 @@
 # BinaryOption（二元選擇權）
 
-> 原文：[docs/concepts/instruments/binary_option.md](../../../../docs/concepts/instruments/binary_option.md) · 最後對齊 `b3fab0b184`
+> 原文：[docs/concepts/instruments/binary_option.md](../../../../docs/concepts/instruments/binary_option.md) · 最後對齊 `55c0e82053`
+> EN blob: aedb10714d04c48b40cfb11cc03a278417d9f315
 > 譯名依據：[glossary](../../../glossary.md) · [目錄](../../../README.md)
 
 ## 導讀
@@ -27,6 +28,7 @@
 | `size_precision`  | `u8`               | `int`              | 必填             | 委託（order）數量允許的小數位數。           |
 | `price_increment` | `Price`            | `Price`            | 必填             | 最小有效價格變動單位。                      |
 | `size_increment`  | `Quantity`         | `Quantity`         | 必填             | 最小有效數量變動單位。                      |
+| `event_id`        | `Option<Ustr>`     | `str \| None`      | `None`           | venue 範圍的上層事件識別碼。                |
 | `outcome`         | `Option<Ustr>`     | `str \| None`      | `None`           | venue 提供時的結果標籤。                    |
 | `description`     | `Option<Ustr>`     | `str \| None`      | `None`           | 人類可讀的市場描述。                        |
 | `max_quantity`    | `Option<Quantity>` | `Quantity \| None` | `None`           | 委託（order）數量上限。                     |
@@ -37,14 +39,12 @@
 | `min_price`       | `Option<Price>`    | `Price \| None`    | `None`           | 有效報價或委託（order）價格下限。           |
 | `margin_init`     | `Option<Decimal>`  | `Decimal \| None`  | `0`              | 初始保證金率。                              |
 | `margin_maint`    | `Option<Decimal>`  | `Decimal \| None`  | `0`              | 維持保證金率。                              |
-| `maker_fee`       | `Option<Decimal>`  | `Decimal \| None`  | `0`              | maker 費率。負值代表退佣（rebate）。        |
-| `taker_fee`       | `Option<Decimal>`  | `Decimal \| None`  | `0`              | taker 費率。負值代表退佣（rebate）。        |
 | `tick_scheme`     | `Option<Ustr>`     | `str \| None`      | `None`           | 已註冊的變動 tick scheme 名稱。             |
 | `info`            | `Option<Params>`   | `dict \| None`     | `None`           | adapter 詮釋資料（metadata）。                          |
 | `ts_event`        | `UnixNanos`        | `int`              | 必填             | 事件時間戳，單位奈秒。                      |
 | `ts_init`         | `UnixNanos`        | `int`              | 必填             | 初始化時間戳，單位奈秒。                    |
 
-*註：Python 建構子使用 `instrument_id`；Rust 將同一值儲存為 `id`。*
+**註**：Python 建構子使用 `instrument_id`。Rust 將同一值儲存為 `id`。
 
 ## 行為
 
@@ -52,6 +52,8 @@
 - 絕不採用反向計價，乘數與每手數量（lot size）為一。
 - 許多 venue 以 0 到 1 之間的價格報二元結果，但允許的價格區間與最小變動價位由 venue 定義。
 - `outcome` 與 `description` 為合約提供人類可讀的上下文。
+- `event_id` 標識該金融商品（instrument）所屬市場的事件，範圍以其 venue 為限。
+- 共用同一 `event_id` 的金融商品（instrument）屬於同一事件；這不蘊含共享擔保品、互斥的結果或相同的結算規則。
 
 ## 範例
 
@@ -64,7 +66,6 @@ use nautilus_model::{
     instruments::BinaryOption,
     types::{Currency, Price, Quantity},
 };
-use rust_decimal_macros::dec;
 use ustr::Ustr;
 
 let raw_symbol = Symbol::from(
@@ -86,8 +87,6 @@ let yes_outcome = BinaryOption::builder()
     .outcome(Ustr::from("Yes"))
     .description(Ustr::from("Will the outcome of this market be 'Yes'?"))
     .min_quantity(Quantity::from("5"))
-    .maker_fee(dec!(0))
-    .taker_fee(dec!(0))
     .ts_event(UnixNanos::default())
     .ts_init(UnixNanos::default())
     .build()
@@ -95,8 +94,6 @@ let yes_outcome = BinaryOption::builder()
 ```
 
 ```python tab="Python"
-from decimal import Decimal
-
 import pandas as pd
 
 from nautilus_trader.model import AssetClass
@@ -126,8 +123,6 @@ yes_outcome = BinaryOption(
     price_increment=price_increment,
     size_increment=size_increment,
     min_quantity=Quantity.from_int(5),
-    maker_fee=Decimal(0),
-    taker_fee=Decimal(0),
     outcome="Yes",
     description="Will the outcome of this market be 'Yes'?",
     ts_event=0,
@@ -137,7 +132,7 @@ yes_outcome = BinaryOption(
 
 ## Adapters
 
-建立或消費 `BinaryOption` 金融商品（instrument）的代表性 adapter 包括：
+**建立或消費 `BinaryOption` 金融商品（instrument）的 adapter 包括**：
 
 - [Hyperliquid](../../../../docs/integrations/hyperliquid.md) — 二元與預測型市場。
 - [OKX](../../../../docs/integrations/okx.md) — venue 定義的二元結果產品。
@@ -153,4 +148,5 @@ yes_outcome = BinaryOption(
 - 範例的 Polymarket `raw_symbol` 是「市場合約位址（0x…）-token ID」組成的長雜湊——Polymarket 以鏈上 token 識別每個結果，Nautilus 原樣保留為 venue 代號（symbol），`.POLYMARKET` 之前的整串都是原生代號（symbol）。
 - 二元結果的價格即「事件機率」：0.001 步進（`price_precision=3`）對應 0.1% 機率檔位，結算時勝方為 1、敗方為 0（USDC 計價）。
 - Python 範例以 `price_increment.precision` 回填 `price_precision`，是「increment 精度必須等於宣告精度」約束（見[索引頁精度節](../../../../docs/concepts/instruments/index.md#precision)）的慣用寫法。
+- `maker_fee`／`taker_fee` 已自欄位表與範例移除：費率屬手續費模型（fee model）與 venue 成交（fill），不再是金融商品（instrument）定義欄位（v2 變更，詳見 instruments 總覽頁「限制、保證金與費用」節）。
 - 本頁範例為 v2 頂層 `nautilus_trader.model` import，無 v1 殘留。

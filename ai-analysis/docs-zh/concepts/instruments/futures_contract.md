@@ -1,6 +1,6 @@
 # FuturesContract（期貨合約）
 
-> 原文：[docs/concepts/instruments/futures_contract.md](../../../../docs/concepts/instruments/futures_contract.md) · 最後對齊 `b3fab0b184`
+> 原文：[docs/concepts/instruments/futures_contract.md](../../../../docs/concepts/instruments/futures_contract.md) · 最後對齊 `55c0e82053` · EN blob: `8c710a67e85a6f2a31db642c7f8ddf5943e29b27`
 > 譯名依據：[glossary](../../../glossary.md) · [目錄](../../../README.md)
 
 ## 導讀
@@ -33,8 +33,6 @@
 | `lot_size`        | `Quantity`         | `Quantity`         | 必填             | 取整的每手數量（lot size）或合約手數。      |
 | `margin_init`     | `Option<Decimal>`  | `Decimal \| None`  | `0`              | 初始保證金率。                              |
 | `margin_maint`    | `Option<Decimal>`  | `Decimal \| None`  | `0`              | 維持保證金率。                              |
-| `maker_fee`       | `Option<Decimal>`  | `Decimal \| None`  | `0`              | maker 費率。負值代表退佣（rebate）。        |
-| `taker_fee`       | `Option<Decimal>`  | `Decimal \| None`  | `0`              | taker 費率。負值代表退佣（rebate）。        |
 | `max_quantity`    | `Option<Quantity>` | `Quantity \| None` | `None`           | 委託（order）數量上限。                     |
 | `min_quantity`    | `Option<Quantity>` | `Quantity \| None` | `1`              | 委託（order）數量下限。                     |
 | `max_price`       | `Option<Price>`    | `Price \| None`    | `None`           | 有效報價或委託（order）價格上限。           |
@@ -44,12 +42,13 @@
 | `ts_event`        | `UnixNanos`        | `int`              | 必填             | 事件時間戳，單位奈秒。                      |
 | `ts_init`         | `UnixNanos`        | `int`              | 必填             | 初始化時間戳，單位奈秒。                    |
 
-*註：Python 建構子使用 `instrument_id`；Rust 將同一值儲存為 `id`。*
+**註**：Python 建構子使用 `instrument_id`。Rust 將同一值儲存為 `id`。
 
 ## 行為
 
 - `FuturesContract` 的金融商品（instrument）類別為 `Future`。
 - 絕不採用反向計價。成本、結算與計價貨幣（quote currency）都用 `currency`。
+- 價格可以為零或負。
 - 以整數口數交易：數量精度 `0`、數量最小變動單位（size increment）`1`。
 - 標的與結算貨幣可能不同的有日期加密期貨，請使用 `CryptoFuture`。
 
@@ -119,7 +118,7 @@ esz21 = FuturesContract(
 
 ## Adapters
 
-建立或消費 `FuturesContract` 金融商品（instrument）的代表性 adapter 包括：
+**建立或消費 `FuturesContract` 金融商品（instrument）的 adapter 包括**：
 
 - [Databento](../../../../docs/integrations/databento.md) — 期貨參考資料與市場資料。
 - [Interactive Brokers](../../../../docs/integrations/interactive_brokers.md) — 掛牌期貨合約。
@@ -134,4 +133,5 @@ esz21 = FuturesContract(
 - 名目金額（notional）＝價格 × 數量 × `multiplier`（合約乘數）：ES 期貨真實乘數為 50（指數 1 點 = 50 USD）；範例刻意填 `1` 以簡化，實際建模應填 venue 公布值。
 - `size_precision` 固定 `0`／`size_increment` 固定 `1` 是本型別的硬性約束（整數口數），與加密貨幣期貨可有小數數量不同。
 - `GLBX` 是 Databento 對 CME Globex 的 venue 代稱、`XCME` 是 ISO 10383 交易所 MIC——`InstrumentId` 用前者、`exchange` 欄位用後者，兩者並存不衝突。
+- `maker_fee`／`taker_fee` 已自欄位表移除：費率屬手續費模型（fee model）與 venue 成交（fill），不再是金融商品（instrument）定義欄位（v2 變更，詳見 instruments 總覽頁「限制、保證金與費用」節）。
 - 本頁範例為 v2 頂層 `nautilus_trader.model` import，無 v1 殘留。

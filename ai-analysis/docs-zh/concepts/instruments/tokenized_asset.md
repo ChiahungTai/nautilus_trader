@@ -1,6 +1,6 @@
 # TokenizedAsset（代幣化資產）
 
-> 原文：[docs/concepts/instruments/tokenized_asset.md](../../../../docs/concepts/instruments/tokenized_asset.md) · 最後對齊 `b3fab0b184`
+> 原文：[docs/concepts/instruments/tokenized_asset.md](../../../../docs/concepts/instruments/tokenized_asset.md) · 最後對齊 `55c0e82053` · EN blob: `2bea4a22a951d494061b8ec3a159762c23767cf2`
 > 譯名依據：[glossary](../../../glossary.md) · [目錄](../../../README.md)
 
 ## 導讀
@@ -9,7 +9,7 @@
 
 ## 正文
 
-`TokenizedAsset` 代表在加密 venue（交易場所）上追蹤另一項資產的類現貨代幣。當交易場所掛出的是代幣、而經濟參考是外部資產時——例如代幣化股票、代幣化基金或類似金融商品（instrument）——請使用此型別。
+`TokenizedAsset` 代表在加密 venue（交易場所）上追蹤另一項資產的類現貨代幣。請用於代幣化股票、代幣化基金或類似金融商品（instrument）。在這類金融商品（instrument）中，交易場所掛出的代幣以外部資產為經濟參考。
 
 實例包括加密 venue 上的代幣化股票或 ETF 代號（symbol）。
 
@@ -39,12 +39,10 @@
 | `min_price`       | `Option<Price>`    | `Price \| None`    | `None`           | 有效報價或委託（order）價格下限。         |
 | `margin_init`     | `Option<Decimal>`  | `Decimal \| None`  | `0`              | 初始保證金率。                            |
 | `margin_maint`    | `Option<Decimal>`  | `Decimal \| None`  | `0`              | 維持保證金率。                            |
-| `maker_fee`       | `Option<Decimal>`  | `Decimal \| None`  | `0`              | maker 費率。負值代表退佣（rebate）。      |
-| `taker_fee`       | `Option<Decimal>`  | `Decimal \| None`  | `0`              | taker 費率。負值代表退佣（rebate）。      |
 | `tick_scheme`     | `Option<Ustr>`     | `str \| None`      | `None`           | 已註冊的變動 tick scheme 名稱。           |
 | `info`            | `Option<Params>`   | `dict \| None`     | `None`           | adapter 詮釋資料（metadata）。                        |
 
-*註：Python 建構子使用 `instrument_id`；Rust 將同一值儲存為 `id`。*
+**註**：Python 建構子使用 `instrument_id`。Rust 將同一值儲存為 `id`。
 
 ## 行為
 
@@ -63,7 +61,6 @@ use nautilus_model::{
     instruments::TokenizedAsset,
     types::{Currency, Price, Quantity},
 };
-use rust_decimal_macros::dec;
 
 let aaplx = TokenizedAsset::builder()
     .instrument_id(InstrumentId::from("AAPLx/USD.KRAKEN"))
@@ -76,8 +73,6 @@ let aaplx = TokenizedAsset::builder()
     .price_increment(Price::from("0.01"))
     .size_increment(Quantity::from("0.0001"))
     .min_quantity(Quantity::from("0.0001"))
-    .maker_fee(dec!(-0.0002))
-    .taker_fee(dec!(0.001))
     .ts_event(UnixNanos::default())
     .ts_init(UnixNanos::default())
     .build()
@@ -85,8 +80,6 @@ let aaplx = TokenizedAsset::builder()
 ```
 
 ```python tab="Python"
-from decimal import Decimal
-
 from nautilus_trader.model import AssetClass
 from nautilus_trader.model import Currency
 from nautilus_trader.model import InstrumentId
@@ -108,16 +101,12 @@ aaplx = TokenizedAsset(
     ts_event=0,
     ts_init=0,
     min_quantity=Quantity.from_str("0.0001"),
-    maker_fee=Decimal("-0.0002"),
-    taker_fee=Decimal("0.001"),
 )
 ```
 
 ## Adapters
 
-建立或消費 `TokenizedAsset` 金融商品（instrument）的代表性 adapter 包括：
-
-- [Kraken](../../../../docs/integrations/kraken.md) — venue 有提供時的代幣化資產。
+[Kraken](../../../../docs/integrations/kraken.md) adapter 會為 venue 有提供時的代幣化資產建立或消費 `TokenizedAsset` 金融商品（instrument）。
 
 ## 相關指南
 
@@ -127,5 +116,5 @@ aaplx = TokenizedAsset(
 ## 譯註
 
 - 範例是 Kraken 的 `AAPLx/USD`：以加密貨幣形式交易的 Apple 股票追蹤代幣——`asset_class` 填 `Equity`（經濟參考）、`base_currency` 是鏈上代幣（Rust 側以 `get_or_create_crypto` 建立自訂加密貨幣），這正是「venue 掛代幣、經濟參考是外部資產」的建模示範。
-- 範例 `maker_fee=-0.0002` 為負值，即退佣（rebate）費率的實例（提供流動性的 maker 可獲得回饋）。
+- `maker_fee`／`taker_fee` 已自欄位表與範例移除：費率屬手續費模型（fee model）與 venue 成交（fill），不再是金融商品（instrument）定義欄位（v2 變更，詳見 instruments 總覽頁「限制、保證金與費用」節）。
 - 本頁範例為 v2 頂層 `nautilus_trader.model` import，無 v1 殘留。

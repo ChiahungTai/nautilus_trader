@@ -1,6 +1,6 @@
 # 觸價（touch price）市價委託（Market-If-Touched）
 
-> 原文：[docs/concepts/orders/market_if_touched.md](../../../../docs/concepts/orders/market_if_touched.md) · 最後對齊 `a878206761`
+> 原文：[docs/concepts/orders/market_if_touched.md](../../../../docs/concepts/orders/market_if_touched.md) · 最後對齊 `55c0e82053` · EN blob: `c77f9a16e73099647cc9016c7539386b9dd7fe66`
 > 譯名依據：[glossary](../../../glossary.md) · [目錄](../../../README.md)
 
 ## 導讀
@@ -11,7 +11,7 @@ orders/ 群的條件單（conditional order）頁——觸價（touch price）�
 
 `FIX OrdType <40>=J` (Market If Touched)
 
-觸價（touch price）市價委託（market-if-touched order）在觸發價被觸及時，釋出（release）一張市價委託（market order）。交易者常用它在回檔時進場，或對多頭部位（position）掛 SELL 委託（order）、對空頭部位（position）掛 BUY 委託（order）來停利（take-profit）。
+觸價（touch price）市價委託（market-if-touched order）在觸發價被觸及時，釋出（release）一張市價委託（market order）。交易者常用它在回檔時進場，或停利（take-profit）出場。停利（take-profit）委託（order）會對多頭（LONG）部位（position）賣出，或對空頭（SHORT）部位（position）買入。
 
 > A *Market-If-Touched* order releases a *Market* order when its trigger price is reached.
 
@@ -21,7 +21,7 @@ orders/ 群的條件單（conditional order）頁——觸價（touch price）�
 
 ## 範例
 
-以下範例在 Binance Futures 建立一張觸價（touch price）市價委託（market-if-touched order）：以 10,000 USDT 的觸發價 SELL（賣出）10 口 ETHUSDT-PERP 永續合約，有效直至另行通知：
+**範例**：在 Binance Futures 建立一張觸價（touch price）市價委託（market-if-touched order），SELL（賣出）10 口 ETHUSDT-PERP 永續合約。設定觸發價 10,000 USDT，並讓委託（order）在另行通知前持續有效。
 
 ```rust tab="Rust"
 use nautilus_model::{

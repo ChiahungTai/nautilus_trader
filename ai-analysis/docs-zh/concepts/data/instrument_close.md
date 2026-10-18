@@ -1,6 +1,6 @@
 # InstrumentClose（金融商品收盤）
 
-> 原文：[docs/concepts/data/instrument_close.md](../../../../docs/concepts/data/instrument_close.md) · 最後對齊 `2b5a5534e4`
+> 原文：[docs/concepts/data/instrument_close.md](../../../../docs/concepts/data/instrument_close.md) · 最後對齊 `55c0e82053` · EN blob: `1abb8cd1093763c34529a6faff146e8db5d67f48`
 > 譯名依據：[glossary](../../../glossary.md) · [目錄](../../../README.md)
 
 ## 導讀
@@ -11,7 +11,7 @@ data/ 群的商品狀態頁——`InstrumentClose` 承載金融商品（instrume
 
 `InstrumentClose` 表示金融商品（instrument）在 venue（交易場所）的收盤價事件。涵蓋時段結束（end-of-session）收盤與合約到期（contract expiry）收盤兩類事件。
 
-> The close price is reference data; it does not imply a trade occurred at that price.
+> The close price is reference data. It does not imply a trade occurred at that price.
 
 ## 欄位
 

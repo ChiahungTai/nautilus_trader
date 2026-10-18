@@ -1,6 +1,6 @@
 # Bar（OHLCV bar）
 
-> 原文：[docs/concepts/data/bar.md](../../../../docs/concepts/data/bar.md) · 最後對齊 `2b5a5534e4`
+> 原文：[docs/concepts/data/bar.md](../../../../docs/concepts/data/bar.md) · 最後對齊 `55c0e82053` · EN blob: `c2715c6ea898d674fc2d145f5e0a0f1373989732`
 > 譯名依據：[glossary](../../../glossary.md) · [目錄](../../../README.md)
 
 ## 導讀
@@ -22,7 +22,7 @@ data/ 群的核心資料頁——`Bar` 承載特定 `BarType` 的 OHLCV 價量�
 | `high`     | `Price`     | `Price`     | 必填      | bar 區間的最高價。                               |
 | `low`      | `Price`     | `Price`     | 必填      | bar 區間的最低價。                               |
 | `close`    | `Price`     | `Price`     | 必填      | bar 區間的最後一個價格。                         |
-| `volume`   | `Quantity`  | `Quantity`  | 必填      | 成交量，或以 tick 計數作為代理值。               |
+| `volume`   | `Quantity`  | `Quantity`  | 必填      | 成交量（或以 tick 數作為成交量代理）。           |
 | `ts_event` | `UnixNanos` | `int`       | 必填      | bar 事件時間戳，單位奈秒。                       |
 | `ts_init`  | `UnixNanos` | `int`       | 必填      | 初始化時間戳，單位奈秒。                         |
 
@@ -32,6 +32,11 @@ data/ 群的核心資料頁——`Bar` 承載特定 `BarType` 的 OHLCV 價量�
 - `low` 必須小於或等於 `open` 與 `close`。
 - `bar_type` 決定 bar 是內部（internal）或外部（external）。
 - 複合 bar 型別以 `@` 語法標識來源 bar 型別。
+
+:::warning[執行模擬的 bar 時間戳]
+對執行模擬而言，`ts_init` 必須代表 bar 區間的收盤，以防止完整的 bar 在其形成之前就變得可見。詳見
+[bar 時間戳慣例](../../../../docs/concepts/backtesting/bar-execution.md#bar-timestamp-convention)。
+:::
 
 ## 範例
 
@@ -82,5 +87,5 @@ bar = Bar(
 
 - 原文對 API 參考站的站內絕對連結（`/docs/python-api-latest/...`）在譯文中改寫為完整的 `https://nautilustrader.io/docs/...` URL，連結目標相同（站內相對前綴在譯文位置無法解析；同 execution.md／strategies.md 慣例）。
 - 本頁 Python 範例用 v2 頂層 `nautilus_trader.model` import，無 v1 殘留。
-- 「內部／外部」bar 對應 `BarType` 字串的最後一段規格（如 `AUD/USD.SIM-1-MINUTE-LAST-EXTERNAL` 的 `EXTERNAL`）：外部 bar 由 venue 或供應商提供、內部 bar 由 NautilusTrader 自行聚合。複合 bar 型別的 `@` 語法細節見 data 索引（尚未翻譯）。
+- 「內部／外部」bar 對應 `BarType` 字串的最後一段規格（如 `AUD/USD.SIM-1-MINUTE-LAST-EXTERNAL` 的 `EXTERNAL`）：外部 bar 由 venue 或供應商提供、內部 bar 由 NautilusTrader 自行聚合。複合 bar 型別的 `@` 語法細節見 [data 索引](../../../../docs/concepts/data/index.md#defining-bar-types-with-string-syntax)。
 - `ts_event` 是資料事件發生時的 UNIX 時間戳，`ts_init` 是該值首次產生或被 Nautilus 攝入的時刻，後者可用於排序、延遲測量與管線延遲監控（源碼 `crates/model/src/data/mod.rs` 的 `HasTsInit` 文檔註解）。此組欄位語意通用於 data/ 群各頁。

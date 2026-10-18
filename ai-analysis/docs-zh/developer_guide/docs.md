@@ -1,6 +1,6 @@
 # 文件風格（Docs Style）
 
-> 原文：[docs/developer_guide/docs.md](../../../docs/developer_guide/docs.md) · 最後對齊 `4a842ceb46`
+> 原文：[docs/developer_guide/docs.md](../../../docs/developer_guide/docs.md) · 最後對齊 `55c0e82053` · EN blob: `f88776270c53ec2d572f8b854510ee127b9d7277`
 > 譯名依據：[glossary](../../glossary.md) · [目錄](../../README.md)
 
 ## 導讀
@@ -9,19 +9,15 @@
 
 ## 正文
 
-本指南概述為 NautilusTrader 撰寫文件的風格慣例與最佳實踐。
+請以本指南處理 NautilusTrader 的文件風格與寫作實踐。
 
 [Markdown 風格](../../../docs/developer_guide/markdown_style.md)指南是 Markdown 語法與格式的共享基線，`.markdownlint.jsonc` 強制其中可機械檢查的子集。本指南只涵蓋 NautilusTrader 文件特有的部分，不重複該基線。
 
 ## 一般原則
 
-- 我們偏好簡單勝於複雜，少即是多。
-
-> We favor simplicity over complexity, less is more.
-
-- 我們偏好精簡但仍可讀的行文與文件。
-- 我們重視慣例、風格、模式等的標準化。
-- 文件應讓不同技術背景的使用者都能讀懂。
+- 偏好簡單的結構與精簡可讀的行文。
+- 使用一致的慣例、風格與模式。
+- 為不同技術背景的使用者而寫。
 
 ## 文件類型
 
@@ -34,7 +30,12 @@
 | **解說（Explanation）** | 釐清設計與架構         | `concepts/`       |
 | **參考（Reference）** | 描述機制本身             | `api_reference/`  |
 
-兩個區段是例外：`getting_started/` 是入門路徑，結合教學（Tutorial）式的導覽與安裝指示；`integrations/` 頁面則混合參考（Reference）內容（能力、代號（symbol）體系（symbology））與操作指南（How-to guide）內容（安裝、配置），讓每個 venue 頁面自成一體。不屬於特定 venue 的獨立 how-to 內容放在 `how_to/`。
+兩個區段是例外：
+
+- `getting_started/` 結合教學（Tutorial）式的導覽與安裝指示，作為入門路徑。
+- `integrations/` 頁面混合參考（Reference）內容（能力、代號（symbol）體系（symbology））與操作指南（How-to guide）內容（安裝、配置）。因此，每個 venue 頁面自成一體。
+
+不屬於特定 venue 的獨立 how-to 內容放在 `how_to/`。
 
 ### 選擇正確的類型
 
@@ -58,9 +59,9 @@
 - 儘量用主動語態（「配置 adapter」，而非「adapter 應被配置」）。
 - 描述現有功能用現在式。
 - 未來式只用於規劃中的功能。
-- 避免不必要的行話；技術術語首次出現時先定義。
-- 直接而精簡；避免 "basically"、"simply"、"just" 之類的填充詞。
-- 清單使用平行結構；各條目的語法模式保持一致。
+- 避免不必要的行話。技術術語首次出現時先定義。
+- 直接而精簡。避免 "basically"、"simply"、"just" 之類的填充詞。
+- 清單使用平行結構。各條目的語法模式保持一致。
 
 ## Markdown 表格
 
@@ -99,6 +100,8 @@
 ## 標題
 
 標題的樣式、大小寫與層級，遵循 [Markdown 風格](../../../docs/developer_guide/markdown_style.md#headings)指南：頁面標題用 title case（標題式大小寫），其下用 sentence case。
+
+NautilusTrader 對 `index.md` 頁面設一個例外：指名個別文件的標題與導覽連結，使用目標文件確切的 H1 標題（含其大小寫）。通用區段標題則維持 sentence case。
 
 不論標題層級，專有名詞（產品名、技術、公司、縮寫）一律大寫。
 
@@ -139,9 +142,9 @@
 | `:::warning`           | 潛在陷阱或重要注意事項。               |
 | `:::danger`            | 可能導致資料遺失或系統故障的嚴重問題。 |
 
-> Avoid overusing admonitions; too many diminish their impact.
+> Avoid overusing admonitions. Too many diminish their impact.
 
-避免浮濫使用提示區塊（admonition）；數量太多會削弱其效果。
+避免浮濫使用提示區塊（admonition）。數量太多會削弱其效果。
 
 ## MDX 元件
 
@@ -252,4 +255,4 @@ Content here.
 2. Tabs／Steps／Accordions／Files／Cards／TypeTable 為 fumadocs MDX 元件的字面元件名（`.md` 檔中直接使用的 API），各節標題與程式碼保留英文，說明文字以中文解釋用途。
 3. "sentence case／title case" 依 [markdown_style](../../../docs/developer_guide/markdown_style.md) 譯文先例保留英文並附說明。
 4. 本頁無 v1 深 import 殘留。
-5. 未登錄 glossary 的詞本次處理（建議已列於翻譯報告，待裁決）：admonition 譯「提示區塊（admonition）」、symbology 譯「代號（symbol）體系（symbology）」採 B 類括注；tab 譯「頁籤」、onboarding 譯「入門」、render 保留英文（渲染 vs render 各社群不一，此處保留）從寬處理；fence 依 glossary A 表保留英文。
+5. glossary 詞況（2026-10-18 核實）：admonition（提示區塊（admonition））、symbology（代號體系（symbology））均已登錄 glossary B 表（每次括注；本頁 symbology 用疊注形「代號（symbol）體系（symbology）」，沿 instruments 群先例——symbol 與 symbology 兩 B 詞各自括注）；fence 已列 glossary A 表群組行（框架與生態詞）保留英文；tab／onboarding 已登錄 C 表（譯「頁籤／入門」，docs 頁從寬處理先例），render 仍不入表（corpus 分裂：docs 頁保留 EN、visualization 頁自然化「渲染」）。
