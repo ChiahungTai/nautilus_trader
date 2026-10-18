@@ -1,6 +1,6 @@
 # 撰寫 Strategy（Rust）（Write a Strategy (Rust)）
 
-> 原文：[docs/how_to/write_rust_strategy.md](../../../docs/how_to/write_rust_strategy.md) · 最後對齊 `acda73b3e2`
+> 原文：[docs/how_to/write_rust_strategy.md](../../../docs/how_to/write_rust_strategy.md) · 最後對齊 `acda73b3e2` · EN blob: `f66d301e4004bf155519aee925b3c4d498b244fd`
 > 譯名依據：[glossary](../../glossary.md) · [目錄](../../README.md)
 
 ## 導讀
@@ -164,8 +164,8 @@ traits](../../../docs/concepts/rust.md#native-traits) 一節涵蓋原生 trait �
 ## 覆寫 Strategy hook
 
 要覆寫 `Strategy` trait 的方法（例如委託（order）或部位（position）事件的處理器（handler）
-（handler）），請以一個 block 傳入。macro 會自動產生內部管線；`DataActor` 的處理器（handler）
-（handler）請留在另一個獨立的 `impl DataActor` block 中。
+），請以一個 block 傳入。macro 會自動產生內部管線；`DataActor` 的處理器（handler）
+請留在另一個獨立的 `impl DataActor` block 中。
 
 ```rust
 nautilus_strategy!(MyStrategy, {

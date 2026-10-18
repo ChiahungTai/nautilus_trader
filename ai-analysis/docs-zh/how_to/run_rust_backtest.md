@@ -45,7 +45,7 @@ ustr = "1"
 ## BacktestEngine（低階 API）
 
 低階 API 提供直接控制：你自行建立引擎、新增 venue（交易場所）與金融商品（instrument）
-（instrument）、把資料載入記憶體、註冊 strategy，然後執行。
+、把資料載入記憶體、註冊 strategy，然後執行。
 
 ### 1. 建立引擎
 

@@ -15,16 +15,16 @@
 
 ## 欄位
 
-| 欄位              | Rust 型別           | Python 型別          | 必填/預設        | 說明                                        |
-| ----------------- | ------------------- | -------------------- | ---------------- | ------------------------------------------- |
-| `symbol`          | `Symbol`            | `Symbol`             | 必填             | 與 venue `SYNTH` 搭配使用的合成代號（symbol）。 |
+| 欄位              | Rust 型別           | Python 型別          | 必填/預設        | 說明                                               |
+| ----------------- | ------------------- | -------------------- | ---------------- | -------------------------------------------------- |
+| `symbol`          | `Symbol`            | `Symbol`             | 必填             | 與 venue `SYNTH` 搭配使用的合成代號（symbol）。    |
 | `id`              | `InstrumentId`      | `InstrumentId`       | 衍生             | 由 `symbol.SYNTH` 組成的金融商品（instrument）ID。 |
-| `price_precision` | `u8`                | `int`                | 必填             | 合成價格允許的小數位數。                     |
-| `price_increment` | `Price`             | `Price`              | 衍生             | 由精度推導的最小價格變動單位。               |
-| `components`      | `Vec<InstrumentId>` | `list[InstrumentId]` | 必填             | 公式使用的成分金融商品（instrument）。       |
-| `formula`         | `String`            | `str`                | 必填             | 對成分 ID 運算的數值運算式。                 |
-| `ts_event`        | `UnixNanos`         | `int`                | 必填             | 事件時間戳，單位奈秒。                       |
-| `ts_init`         | `UnixNanos`         | `int`                | 必填             | 初始化時間戳，單位奈秒。                     |
+| `price_precision` | `u8`                | `int`                | 必填             | 合成價格允許的小數位數。                           |
+| `price_increment` | `Price`             | `Price`              | 衍生             | 由精度推導的最小價格變動單位。                     |
+| `components`      | `Vec<InstrumentId>` | `list[InstrumentId]` | 必填             | 公式使用的成分金融商品（instrument）。             |
+| `formula`         | `String`            | `str`                | 必填             | 對成分 ID 運算的數值運算式。                       |
+| `ts_event`        | `UnixNanos`         | `int`                | 必填             | 事件時間戳，單位奈秒。                             |
+| `ts_init`         | `UnixNanos`         | `int`                | 必填             | 初始化時間戳，單位奈秒。                           |
 
 **註**：Python 由 `symbol` 與 `SYNTH` venue 組成金融商品（instrument）ID；Rust 將同一值儲存為 `id`。
 

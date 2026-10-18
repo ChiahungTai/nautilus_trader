@@ -84,7 +84,7 @@ order: StopMarketOrder = self.order_factory.stop_market(
 
 ## 譯註
 
-- 「停損市價委託（stop-market order）」為本頁起用的複合譯名——glossary 目前僅登錄通稱「停損單（stop order）」（stop order 家族）與「市價委託（market order）」，此複合詞已列入 glossary 建議。
+- 「停損市價委託（stop-market order）」已登錄於 glossary B 表。
 - 「在另行通知前持續有效」對應原文 "active until further notice"，即有效時間（time-in-force）的 GTC 語意（範例程式碼中 `TimeInForce.Gtc` 為預設值）。
 - 「駁回」對應 venue 端否決語境（`OrderRejected` 家族，非風控本地否決的「拒絕（denied）」），區分見 glossary。
 - 原文對 API 參考站的站內絕對連結（`/docs/python-api-latest/...`）在譯文中改寫為完整的 `https://nautilustrader.io/docs/...` URL，連結目標相同（同 bar.md 慣例）。

@@ -1,6 +1,6 @@
 # OrderEmulated（委託進入本地 emulation 事件）
 
-> 原文：[docs/concepts/events/order_emulated.md](../../../../docs/concepts/events/order_emulated.md) · 最後對齊 `b3fab0b184`
+> 原文：[docs/concepts/events/order_emulated.md](../../../../docs/concepts/events/order_emulated.md) · 最後對齊 `55c0e82053` · EN blob: `08ec93e75bc935e3f652de3dc5b0ce3d763dbadd`
 > 譯名依據：[glossary](../../../glossary.md) · [目錄](../../../README.md)
 
 ## 導讀

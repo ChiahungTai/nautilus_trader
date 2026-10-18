@@ -598,7 +598,7 @@ client trait 使用 `#[async_trait(?Send)]`。client 物件不打算跨執行緒
 - **資料**：`<Venue>DataClient`、`<Venue>DataClientConfig` 與 `<Venue>DataClientFactory`。
 - **執行**：`<Venue>ExecutionClient`、`<Venue>ExecutionClientConfig` 與 `<Venue>ExecutionClientFactory`。
 
-每個 factory 直接消耗其對應的 client 配置；不要另加獨立的 factory 配置包裝器（wrapper）。live 節點將其 `LiveNodeConfig.trader_id` 傳給執行 factory，而 venue 專屬值（如 `account_id`）屬於執行 client 配置。
+每個 factory 直接消耗其對應的 client 配置；不要另加獨立的 factory 配置包裝器（wrapper）。live 節點將其 `LiveNodeConfig.trader_id` 傳給執行 factory，而 venue 專屬值（如 `account_id`）屬於執行客戶端配置。
 
 在同一個 Python 模組內，client 家族的 `add_class` 註冊，依匯出型別名稱的字母順序排列，讓資料與執行家族保持群聚。
 

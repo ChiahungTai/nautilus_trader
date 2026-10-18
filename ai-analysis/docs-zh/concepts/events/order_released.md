@@ -1,6 +1,6 @@
 # OrderReleased（委託釋出事件）
 
-> 原文：[docs/concepts/events/order_released.md](../../../../docs/concepts/events/order_released.md) · 最後對齊 `b3fab0b184`
+> 原文：[docs/concepts/events/order_released.md](../../../../docs/concepts/events/order_released.md) · 最後對齊 `55c0e82053` · EN blob: `f9aa321d1c1afaf8b0c1dcc0979346b0f436950e`
 > 譯名依據：[glossary](../../../glossary.md) · [目錄](../../../README.md)
 
 ## 導讀

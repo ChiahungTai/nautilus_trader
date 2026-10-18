@@ -73,6 +73,6 @@ order: MarketToLimitOrder = self.order_factory.market_to_limit(
 
 ## 譯註
 
-- 「市價轉限價委託（market-to-limit order）」為本頁起用的複合譯名（glossary 未登錄，已列入建議）。FIX OrdType `K` 的正式名稱 "Market With Left Over as Limit"（剩餘量轉限價的市價單）點明此型別的兩段式行為。
+- 「市價轉限價委託（market-to-limit order）」已登錄於 glossary B 表。FIX OrdType `K` 的正式名稱 "Market With Left Over as Limit"（剩餘量轉限價的市價單）點明此型別的兩段式行為。
 - 原文對 API 參考站的站內絕對連結（`/docs/python-api-latest/...`）在譯文中改寫為完整的 `https://nautilustrader.io/docs/...` URL，連結目標相同（同 bar.md 慣例）。
 - 本頁 Python 範例用 v2 頂層 `nautilus_trader.model` import，無 v1 殘留。

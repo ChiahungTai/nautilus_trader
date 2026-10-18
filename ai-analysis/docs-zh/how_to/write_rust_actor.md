@@ -1,6 +1,6 @@
 # 撰寫 Actor（Rust）（Write an Actor (Rust)）
 
-> 原文：[docs/how_to/write_rust_actor.md](../../../docs/how_to/write_rust_actor.md) · 最後對齊 `acda73b3e2`
+> 原文：[docs/how_to/write_rust_actor.md](../../../docs/how_to/write_rust_actor.md) · 最後對齊 `acda73b3e2` · EN blob: `5e0c6abdcd0cfc52000d098996bbedd3426f9d76`
 > 譯名依據：[glossary](../../glossary.md) · [目錄](../../README.md)
 
 ## 導讀
@@ -101,7 +101,7 @@ impl DataActor for SpreadMonitor {
 ```
 
 `subscribe_quotes` 透過 `DataActor` trait 直接可用於 `self`。所有可用的處理器（handler）
-（handler）請見[處理器（handler）表](../../../docs/concepts/rust.md#handler-methods)。
+請見[處理器（handler）表](../../../docs/concepts/rust.md#handler-methods)。
 
 ## 原生 runtime 存取
 

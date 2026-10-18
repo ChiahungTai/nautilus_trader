@@ -97,4 +97,4 @@ greeks = OptionGreeks(
 
 - 本頁 Python 範例用 v2 頂層 `nautilus_trader.model` import，無 v1 殘留。
 - Rust 與 Python 建構面不對稱（原文明示）：Rust 端 `greeks` 是一個 `OptionGreekValues` struct，Python 端則拆成 `delta`/`gamma`/`vega`/`theta`/`rho` 五個獨立 float 引數——對應欄位表中「Separate floats」一欄。
-- 「隱含波動率（implied volatility）」「未平倉量（open interest）」「計價單位（numeraire）」為本頁新引入詞，尚未登錄 glossary（建議見翻譯報告）；ATM 依微結構慣例保留英文（at-the-money）。
+- 「隱含波動率（implied volatility）」「未平倉量（open interest）」「計價單位（numeraire）」已登錄於 glossary B 表；ATM 依微結構慣例保留英文（at-the-money）。

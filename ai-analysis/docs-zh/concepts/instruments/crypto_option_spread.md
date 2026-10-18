@@ -16,35 +16,35 @@
 
 ## 欄位
 
-| 欄位                | Rust 型別          | Python 型別        | 必填/預設        | 說明                                       |
-| ------------------- | ------------------ | ------------------ | ---------------- | ------------------------------------------ |
-| `instrument_id`     | `InstrumentId`     | `InstrumentId`     | 必填             | 在 Rust 中儲存為 `id`。                     |
-| `raw_symbol`        | `Symbol`           | `Symbol`           | 必填             | venue 原生代號（symbol）。                  |
-| `underlying`        | `Currency`         | `Currency`         | 必填             | 策略追蹤的加密資產。                        |
-| `quote_currency`    | `Currency`         | `Currency`         | 必填             | 權利金報價所用的貨幣。                      |
-| `settlement_currency` | `Currency`       | `Currency`         | 必填             | 結算損益（PnL）與費用的貨幣。               |
-| `is_inverse`        | `bool`             | `bool`             | 必填             | 數量與成本計算採反向時為真。                |
-| `strategy_type`     | `Ustr`             | `str`              | 必填             | venue 策略型別，例如垂直價差。              |
-| `activation_ns`     | `UnixNanos`        | `int`              | 必填             | 策略啟用時間戳。                            |
-| `expiration_ns`     | `UnixNanos`        | `int`              | 必填             | 策略到期時間戳。                            |
-| `price_precision`   | `u8`               | `int`              | 必填             | 價格允許的小數位數。                        |
-| `size_precision`    | `u8`               | `int`              | 必填             | 委託（order）數量允許的小數位數。           |
-| `price_increment`   | `Price`            | `Price`            | 必填             | 最小有效價格變動單位。                      |
-| `size_increment`    | `Quantity`         | `Quantity`         | 必填             | 最小有效數量變動單位。                      |
-| `multiplier`        | `Quantity`         | `Quantity`         | `1`              | 策略乘數。                                  |
-| `lot_size`          | `Quantity`         | `Quantity`         | `1`              | 取整的每手數量（lot size）或整股單位（board size）。 |
-| `max_quantity`      | `Option<Quantity>` | `Quantity \| None` | `None`           | 委託（order）數量上限。                     |
-| `min_quantity`      | `Option<Quantity>` | `Quantity \| None` | `None`           | 委託（order）數量下限。                     |
-| `max_notional`      | `Option<Money>`    | `Money \| None`    | `None`           | 委託（order）名目金額（notional value）上限。 |
-| `min_notional`      | `Option<Money>`    | `Money \| None`    | `None`           | 委託（order）名目金額（notional value）下限。 |
-| `max_price`         | `Option<Price>`    | `Price \| None`    | `None`           | 有效報價或委託（order）價格上限。           |
-| `min_price`         | `Option<Price>`    | `Price \| None`    | `None`           | 有效報價或委託（order）價格下限。           |
-| `margin_init`       | `Option<Decimal>`  | `Decimal \| None`  | `0`              | 初始保證金率。                              |
-| `margin_maint`      | `Option<Decimal>`  | `Decimal \| None`  | `0`              | 維持保證金率。                              |
-| `tick_scheme`       | `Option<Ustr>`     | `str \| None`      | `None`           | 已註冊的變動 tick scheme 名稱。             |
-| `info`              | `Option<Params>`   | `dict \| None`     | `None`           | adapter 詮釋資料（metadata）。                          |
-| `ts_event`          | `UnixNanos`        | `int`              | 必填             | 事件時間戳，單位奈秒。                      |
-| `ts_init`           | `UnixNanos`        | `int`              | 必填             | 初始化時間戳，單位奈秒。                    |
+| 欄位                  | Rust 型別          | Python 型別        | 必填/預設        | 說明                                                 |
+| --------------------- | ------------------ | ------------------ | ---------------- | ---------------------------------------------------- |
+| `instrument_id`       | `InstrumentId`     | `InstrumentId`     | 必填             | 在 Rust 中儲存為 `id`。                              |
+| `raw_symbol`          | `Symbol`           | `Symbol`           | 必填             | venue 原生代號（symbol）。                           |
+| `underlying`          | `Currency`         | `Currency`         | 必填             | 策略追蹤的加密資產。                                 |
+| `quote_currency`      | `Currency`         | `Currency`         | 必填             | 權利金報價所用的貨幣。                               |
+| `settlement_currency` | `Currency`         | `Currency`         | 必填             | 結算損益（PnL）與費用的貨幣。                        |
+| `is_inverse`          | `bool`             | `bool`             | 必填             | 數量與成本計算採反向時為真。                         |
+| `strategy_type`       | `Ustr`             | `str`              | 必填             | venue 策略型別，例如垂直價差。                       |
+| `activation_ns`       | `UnixNanos`        | `int`              | 必填             | 策略啟用時間戳。                                     |
+| `expiration_ns`       | `UnixNanos`        | `int`              | 必填             | 策略到期時間戳。                                     |
+| `price_precision`     | `u8`               | `int`              | 必填             | 價格允許的小數位數。                                 |
+| `size_precision`      | `u8`               | `int`              | 必填             | 委託（order）數量允許的小數位數。                    |
+| `price_increment`     | `Price`            | `Price`            | 必填             | 最小有效價格變動單位。                               |
+| `size_increment`      | `Quantity`         | `Quantity`         | 必填             | 最小有效數量變動單位。                               |
+| `multiplier`          | `Quantity`         | `Quantity`         | `1`              | 策略乘數。                                           |
+| `lot_size`            | `Quantity`         | `Quantity`         | `1`              | 取整的每手數量（lot size）或整股單位（board size）。 |
+| `max_quantity`        | `Option<Quantity>` | `Quantity \| None` | `None`           | 委託（order）數量上限。                              |
+| `min_quantity`        | `Option<Quantity>` | `Quantity \| None` | `None`           | 委託（order）數量下限。                              |
+| `max_notional`        | `Option<Money>`    | `Money \| None`    | `None`           | 委託（order）名目金額（notional value）上限。        |
+| `min_notional`        | `Option<Money>`    | `Money \| None`    | `None`           | 委託（order）名目金額（notional value）下限。        |
+| `max_price`           | `Option<Price>`    | `Price \| None`    | `None`           | 有效報價或委託（order）價格上限。                    |
+| `min_price`           | `Option<Price>`    | `Price \| None`    | `None`           | 有效報價或委託（order）價格下限。                    |
+| `margin_init`         | `Option<Decimal>`  | `Decimal \| None`  | `0`              | 初始保證金率。                                       |
+| `margin_maint`        | `Option<Decimal>`  | `Decimal \| None`  | `0`              | 維持保證金率。                                       |
+| `tick_scheme`         | `Option<Ustr>`     | `str \| None`      | `None`           | 已註冊的變動 tick scheme 名稱。                      |
+| `info`                | `Option<Params>`   | `dict \| None`     | `None`           | adapter 詮釋資料（metadata）。                       |
+| `ts_event`            | `UnixNanos`        | `int`              | 必填             | 事件時間戳，單位奈秒。                               |
+| `ts_init`             | `UnixNanos`        | `int`              | 必填             | 初始化時間戳，單位奈秒。                             |
 
 **註**：Python 建構子使用 `instrument_id`。Rust 將同一值儲存為 `id`。
 

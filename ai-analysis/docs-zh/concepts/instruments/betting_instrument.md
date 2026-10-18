@@ -16,43 +16,43 @@
 
 ## 欄位
 
-| 欄位                | Rust 型別          | Python 型別        | 必填/預設        | 說明                                       |
-| ------------------- | ------------------ | ------------------ | ---------------- | ------------------------------------------ |
-| `instrument_id`     | `InstrumentId`     | `InstrumentId`     | 必填             | 在 Rust 中儲存為 `id`。                     |
-| `raw_symbol`        | `Symbol`           | `Symbol`           | 必填             | venue 原生或產生的代號（symbol）。          |
-| `event_type_id`     | `u64`              | `int`              | 必填             | 事件類型識別碼。                            |
-| `event_type_name`   | `Ustr`             | `str`              | 必填             | 事件類型名稱，例如運動種類。                |
-| `competition_id`    | `u64`              | `int`              | 必填             | 賽事識別碼。                                |
-| `competition_name`  | `Ustr`             | `str`              | 必填             | 賽事名稱。                                  |
-| `event_id`          | `u64`              | `int`              | 必填             | 事件識別碼。                                |
-| `event_name`        | `Ustr`             | `str`              | 必填             | 事件名稱。                                  |
-| `event_country_code`| `Ustr`             | `str`              | 必填             | 事件國家代碼。                              |
-| `event_open_date`   | `UnixNanos`        | `int`              | 必填             | 事件開始時間。                              |
-| `betting_type`      | `Ustr`             | `str`              | 必填             | venue（交易場所）公布的投注型別。           |
-| `market_id`         | `Ustr`             | `str`              | 必填             | 市場識別碼。                                |
-| `market_name`       | `Ustr`             | `str`              | 必填             | 市場名稱。                                  |
-| `market_type`       | `Ustr`             | `str`              | 必填             | 市場類型，例如賽果賠率（match odds）。      |
-| `market_start_time` | `UnixNanos`        | `int`              | 必填             | 市場開始時間。                              |
-| `selection_id`      | `u64`              | `int`              | 必填             | 投注選項（selection）或參賽方（runner）識別碼。 |
-| `selection_name`    | `Ustr`             | `str`              | 必填             | 投注選項（selection）或參賽方（runner）名稱。 |
-| `selection_handicap`| `f64`              | `float`            | 必填             | 讓分市場的讓分值。                          |
-| `currency`          | `Currency`         | `Currency`         | 必填             | 計價貨幣（quote currency）與結算貨幣。                            |
-| `price_precision`   | `u8`               | `int`              | 必填             | 價格允許的小數位數。                        |
-| `size_precision`    | `u8`               | `int`              | 必填             | 委託（order）數量允許的小數位數。           |
-| `price_increment`   | `Price`            | `Price`            | 必填             | 價格步進，常由 tick scheme 設定。           |
-| `size_increment`    | `Quantity`         | `Quantity`         | 必填             | 最小數量變動單位。                          |
-| `max_quantity`      | `Option<Quantity>` | `Quantity \| None` | `None`           | 委託（order）數量上限。                     |
-| `min_quantity`      | `Option<Quantity>` | `Quantity \| None` | `None`           | 委託（order）數量下限。                     |
-| `max_notional`      | `Option<Money>`    | `Money \| None`    | `None`           | 委託（order）名目金額（notional value）上限。 |
-| `min_notional`      | `Option<Money>`    | `Money \| None`    | `None`           | 委託（order）名目金額（notional value）下限。 |
-| `max_price`         | `Option<Price>`    | `Price \| None`    | `None`           | 有效報價或委託（order）價格上限。           |
-| `min_price`         | `Option<Price>`    | `Price \| None`    | `None`           | 有效報價或委託（order）價格下限。           |
-| `margin_init`       | `Option<Decimal>`  | `Decimal \| None`  | `1`              | 初始保證金率。                              |
-| `margin_maint`      | `Option<Decimal>`  | `Decimal \| None`  | `1`              | 維持保證金率。                              |
-| `tick_scheme`       | `Option<Ustr>`     | `str \| None`      | `None`           | 已註冊的變動 tick scheme 名稱。             |
-| `info`              | `Option<Params>`   | `dict \| None`     | `None`           | adapter 詮釋資料（metadata）。                          |
-| `ts_event`          | `UnixNanos`        | `int`              | 必填             | 事件時間戳，單位奈秒。                      |
-| `ts_init`           | `UnixNanos`        | `int`              | 必填             | 初始化時間戳，單位奈秒。                    |
+| 欄位                 | Rust 型別          | Python 型別        | 必填/預設        | 說明                                            |
+| -------------------- | ------------------ | ------------------ | ---------------- | ----------------------------------------------- |
+| `instrument_id`      | `InstrumentId`     | `InstrumentId`     | 必填             | 在 Rust 中儲存為 `id`。                         |
+| `raw_symbol`         | `Symbol`           | `Symbol`           | 必填             | venue 原生或產生的代號（symbol）。              |
+| `event_type_id`      | `u64`              | `int`              | 必填             | 事件類型識別碼。                                |
+| `event_type_name`    | `Ustr`             | `str`              | 必填             | 事件類型名稱，例如運動種類。                    |
+| `competition_id`     | `u64`              | `int`              | 必填             | 賽事識別碼。                                    |
+| `competition_name`   | `Ustr`             | `str`              | 必填             | 賽事名稱。                                      |
+| `event_id`           | `u64`              | `int`              | 必填             | 事件識別碼。                                    |
+| `event_name`         | `Ustr`             | `str`              | 必填             | 事件名稱。                                      |
+| `event_country_code` | `Ustr`             | `str`              | 必填             | 事件國家代碼。                                  |
+| `event_open_date`    | `UnixNanos`        | `int`              | 必填             | 事件開始時間。                                  |
+| `betting_type`       | `Ustr`             | `str`              | 必填             | venue（交易場所）公布的投注型別。               |
+| `market_id`          | `Ustr`             | `str`              | 必填             | 市場識別碼。                                    |
+| `market_name`        | `Ustr`             | `str`              | 必填             | 市場名稱。                                      |
+| `market_type`        | `Ustr`             | `str`              | 必填             | 市場類型，例如賽果賠率（match odds）。          |
+| `market_start_time`  | `UnixNanos`        | `int`              | 必填             | 市場開始時間。                                  |
+| `selection_id`       | `u64`              | `int`              | 必填             | 投注選項（selection）或參賽方（runner）識別碼。 |
+| `selection_name`     | `Ustr`             | `str`              | 必填             | 投注選項（selection）或參賽方（runner）名稱。   |
+| `selection_handicap` | `f64`              | `float`            | 必填             | 讓分市場的讓分值。                              |
+| `currency`           | `Currency`         | `Currency`         | 必填             | 計價貨幣（quote currency）與結算貨幣。          |
+| `price_precision`    | `u8`               | `int`              | 必填             | 價格允許的小數位數。                            |
+| `size_precision`     | `u8`               | `int`              | 必填             | 委託（order）數量允許的小數位數。               |
+| `price_increment`    | `Price`            | `Price`            | 必填             | 價格步進，常由 tick scheme 設定。               |
+| `size_increment`     | `Quantity`         | `Quantity`         | 必填             | 最小數量變動單位。                              |
+| `max_quantity`       | `Option<Quantity>` | `Quantity \| None` | `None`           | 委託（order）數量上限。                         |
+| `min_quantity`       | `Option<Quantity>` | `Quantity \| None` | `None`           | 委託（order）數量下限。                         |
+| `max_notional`       | `Option<Money>`    | `Money \| None`    | `None`           | 委託（order）名目金額（notional value）上限。   |
+| `min_notional`       | `Option<Money>`    | `Money \| None`    | `None`           | 委託（order）名目金額（notional value）下限。   |
+| `max_price`          | `Option<Price>`    | `Price \| None`    | `None`           | 有效報價或委託（order）價格上限。               |
+| `min_price`          | `Option<Price>`    | `Price \| None`    | `None`           | 有效報價或委託（order）價格下限。               |
+| `margin_init`        | `Option<Decimal>`  | `Decimal \| None`  | `1`              | 初始保證金率。                                  |
+| `margin_maint`       | `Option<Decimal>`  | `Decimal \| None`  | `1`              | 維持保證金率。                                  |
+| `tick_scheme`        | `Option<Ustr>`     | `str \| None`      | `None`           | 已註冊的變動 tick scheme 名稱。                 |
+| `info`               | `Option<Params>`   | `dict \| None`     | `None`           | adapter 詮釋資料（metadata）。                  |
+| `ts_event`           | `UnixNanos`        | `int`              | 必填             | 事件時間戳，單位奈秒。                          |
+| `ts_init`            | `UnixNanos`        | `int`              | 必填             | 初始化時間戳，單位奈秒。                        |
 
 **註**：Python 建構子使用 `instrument_id`。Rust 將同一值儲存為 `id`。
 

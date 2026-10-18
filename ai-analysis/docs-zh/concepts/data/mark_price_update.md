@@ -1,6 +1,6 @@
 # MarkPriceUpdate（標記價格更新）
 
-> 原文：[docs/concepts/data/mark_price_update.md](../../../../docs/concepts/data/mark_price_update.md) · 最後對齊 `2b5a5534e4`
+> 原文：[docs/concepts/data/mark_price_update.md](../../../../docs/concepts/data/mark_price_update.md) · 最後對齊 `55c0e82053` · EN blob: `6c764ef28d110b6fc1f275b155d0a40338eb0b79`
 > 譯名依據：[glossary](../../../glossary.md) · [目錄](../../../README.md)
 
 ## 導讀

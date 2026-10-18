@@ -84,4 +84,4 @@ order: MarketIfTouchedOrder = self.order_factory.market_if_touched(
 
 - 原文對 API 參考站的站內絕對連結（`/docs/python-api-latest/...`）在譯文中改寫為完整的 `https://nautilustrader.io/docs/...` URL，連結目標相同（站內相對前綴在譯文位置無法解析；同 corpus 慣例）。
 - 檔首 `FIX OrdType` 規格行屬 FIX 協定標記，原樣保留不譯。
-- 「觸價（touch price）市價委託（market-if-touched order）」為 glossary 未登錄的新譯名（zh-TW 業界慣稱 MIT，corpus spec_exec_testing.md 亦用此簡稱）；「觸價（touch price）」「釋出（release）」同為新詞——均建議入表。Python 範例採 v2 頂層 `nautilus_trader.model` import，無 v1 殘留。
+- 「觸價（touch price）市價委託（market-if-touched order）」「觸價（touch price）」「釋出（release）」均已成登錄於 glossary B 表的譯名（zh-TW 業界慣稱 MIT，corpus spec_exec_testing.md 亦用此簡稱）。Python 範例採 v2 頂層 `nautilus_trader.model` import，無 v1 殘留。

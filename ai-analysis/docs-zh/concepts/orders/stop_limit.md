@@ -88,7 +88,7 @@ order: StopLimitOrder = self.order_factory.stop_limit(
 
 ## 譯註
 
-- 「停損限價委託（stop-limit order）」為本頁起用的複合譯名——glossary 目前僅登錄通稱「停損單（stop order）」（stop order 家族）與「限價委託（limit order）」，此複合詞已列入 glossary 建議。
+- 「停損限價委託（stop-limit order）」已登錄於 glossary B 表。
 - 原文範例敘述寫限價 "1.3000 USD"，而程式碼以 `Price::from("1.30000")` 表示——同一價格，字串位數僅是寫法差異；實際精度以金融商品（instrument）的 price increment 為準。
 - 觸發型別 `TriggerType::BidAsk`（Python `BID_ASK`）表示以 bid／ask 觸及判定；範例同時示範 GTD 到期（`expire_time` 為建立時間加一小時；Rust 端以 `DurationNanos::from_mins(60)` 表示，Python 端仍以奈秒整數 `3_600_000_000_000` 表示）。
 - 原文對 API 參考站的站內絕對連結（`/docs/python-api-latest/...`）在譯文中改寫為完整的 `https://nautilustrader.io/docs/...` URL，連結目標相同（同 bar.md 慣例）。
