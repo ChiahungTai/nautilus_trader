@@ -1,17 +1,15 @@
-# Upstream findings（候選回饋——user 對外 GitHub 互動自控）
+# Upstream findings（候選回饋——2026-10-18 user 授權對外寄送）
 
 > 來源：2026-10-18 CR-16 gap 收斂調查（`.agent-tmp/cr16-gap-analysis.md`）。
-> 依 AGENTS.md「Git and public interaction」——對外 issue/PR 由 user 決定與執行；本檔僅記錄證據。
+> 2026-10-18 複核：兩項均對 upstream `develop`（fetch 後）重驗成立，並已以 GitHub issues 寄達 nautechsystems/nautilus_trader（user 授權）。
 
-## 1. `crates/adapters/bybit/bin/ws_exec.rs` 未宣告 `[[bin]]`（疑漏）
+## 1. `crates/adapters/bybit/bin/ws_exec.rs` 空殼 stub（僅 license banner、零碼、無 `[[bin]]`）
 
-- **證據**：`cargo metadata` universe 不含此 target（rust-analyzer scip 因此不產此文檔）；檔案存在且非空（WebSocket 執行測試工具 bin）。
-- **對照**：`crates/adapters/hyperliquid/Cargo.toml:154` 與 `crates/adapters/okx/Cargo.toml:155` 皆宣告了各自的 bin target——bybit 疑漏。
-- **影響**：cargo 不編譯該檔；任何以 cargo target 為宇宙的工具（rust-analyzer/SCIP/clippy 全 target 模式）看不到它。
-- **建議修法**（upstream PR）：`crates/adapters/bybit/Cargo.toml` 補 `[[bin]] name = "ws_exec" path = "bin/ws_exec.rs"`（照 hyperliquid/okx 同形）；或若已棄用則刪檔。
+- **證據（2026-10-18 對 upstream develop 重驗）**：檔案僅 14 行＝license banner，無任何程式碼、無 `fn main`；`cargo metadata` universe 不含此 target；bybit `Cargo.toml` 只宣告 `bybit-http`/`bybit-ws-data`/`bybit-flatten` 三個 bin（:130-146）＋examples/stress。
+- **初判更正**：CR-16 調查初判「非空 WebSocket 工具 bin 漏宣告」**不準**——複核為空殼 leftover。處置建議＝刪檔或補完。
 - **我方現況**：`.code-reality.toml` 已帶理由 exclude（死檔面）；upstream 修正後可移除該條。
 
 ## 2. `crates/network/tests/integration/common/client_logging.rs` 零引用（死檔）
 
-- **證據**：crates/network 全域 rg 無任何 `mod client_logging`/`use ...client_logging`。
+- **證據（2026-10-18 對 upstream develop 重驗）**：檔案在 upstream develop 存在；`git grep client_logging upstream/develop -- crates/network` 零命中（無 mod/use 引用）。
 - **建議**：upstream 清理或接線；我方已 exclude（死檔面）。
