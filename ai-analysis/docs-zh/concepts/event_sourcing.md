@@ -65,7 +65,7 @@
 
 兩條擷取規則將資料回應與金融商品（instrument）收盤自串流觀測中區分出來：
 
-- **資料回應**：對引擎請求的每一個回應都會被擷取，包括 book（訂簿）、選擇權鏈參考價格（option-chain reference price）與自訂資料的回應。只有[快取重放](../../../docs/concepts/event_sourcing.md#cache-replay)所列者，帶有將其套回快取狀態的規則；其餘是檢視記錄。
+- **資料回應**：對引擎請求的每一個回應都會被擷取，包括 book、選擇權鏈參考價格（option-chain reference price）與自訂資料的回應。只有[快取重放](../../../docs/concepts/event_sourcing.md#cache-replay)所列者，帶有將其套回快取狀態的規則；其餘是檢視記錄。
 - **金融商品（instrument）收盤**：每個發布的 `InstrumentClose` 都會被擷取，因為合約到期會結算部位（position）。
 
 ## 邊界
@@ -346,9 +346,9 @@ kernel 管理的重放使用 `EventStoreConfig::replay_from_run_id`。設定後�
 標記邊車（sidecar）透過 `EventStoreConfig.data_markers` 選擇啟用，預設關閉。
 :::
 
-確切的資料交付順序不由 catalog 時間戳推斷。標記邊車（sidecar）把在訊息匯流排（message bus）派發邊界觀測到的資料，記錄在事件儲存（event store）run 旁的 `<base>/<instance_id>/<run_id>.markers.redb` 檔案。它不將完整市場資料 payload 寫入 `EventStoreEntry` 資料列。
+確切的資料遞送順序不由 catalog 時間戳推斷。標記邊車（sidecar）把在訊息匯流排（message bus）派發邊界觀測到的資料，記錄在事件儲存（event store）run 旁的 `<base>/<instance_id>/<run_id>.markers.redb` 檔案。它不將完整市場資料 payload 寫入 `EventStoreEntry` 資料列。
 
-邊車（sidecar）支撐一項稽核主張。當標記擷取啟用時，Nautilus 在該 run 的匯流排邊界按 `marker_seq` 順序觀測資料交付，且每個標記都帶有足以聯結回候選 catalog 資料列的身分。它不能：
+邊車（sidecar）支撐一項稽核主張。當標記擷取啟用時，Nautilus 在該 run 的匯流排邊界按 `marker_seq` 順序觀測資料遞送，且每個標記都帶有足以聯結回候選 catalog 資料列的身分。它不能：
 
 - 證明單靠 catalog 時間戳就能定義匯流排順序。
 - 在 catalog 資料列缺失或已變更時重建資料點。
@@ -375,7 +375,7 @@ kernel 管理的重放使用 `EventStoreConfig::replay_from_run_id`。設定後�
 - **游標快照（cursor snapshot）**：`DataCursorSnapshot` 是預設擷取模式。每份快照記錄 `marker_seq`、`event_seq_before`、`ts_init`，以及自前一份快照以來推進過的 `StreamCursor` 條目。`StreamCursor` 帶有串流 `slot`、該 slot 見過的最高 `ts_init`（`ts_init_hi`）與記錄 `count`。`StreamDictEntry` 將每個 `slot` 映射到其 `data_cls`（`BookDeltas`、`BookDepth`、`Quote`、`Trade`、`Bar`）與金融商品（instrument）`identifier`。
 - **高保真標記（high-fidelity marker）**：`HiFiMarker` 透過 `DataMarkerConfig.high_fidelity` 依金融商品（instrument）選擇啟用。每個標記記錄 `marker_seq`、`event_seq_before`、`slot`、`ts_event`、`ts_init`、`same_ts_ordinal`，以及對規範型別化資料列欄位計算的 32 位元組指紋（fingerprint）`record_fingerprint`。
 
-`same_ts_ordinal` 與 `record_fingerprint` 為重複的同一時間戳資料消歧，而不儲存價格、數量、大小或 MessagePack payload。兩個 catalog 資料列可能在相同鍵與時間戳上位元組相同；此時邊車（sidecar）能證明 Nautilus 以特定標記順序觀測到兩次交付，但在 catalog 壓實（compaction）改寫資料列順序後，它無法指名唯一的實體 catalog 資料列。
+`same_ts_ordinal` 與 `record_fingerprint` 為重複的同一時間戳資料消歧，而不儲存價格、數量、大小或 MessagePack payload。兩個 catalog 資料列可能在相同鍵與時間戳上位元組相同；此時邊車（sidecar）能證明 Nautilus 以特定標記順序觀測到兩次遞送，但在 catalog 壓實（compaction）改寫資料列順序後，它無法指名唯一的實體 catalog 資料列。
 
 ### 驗證與重放邊界
 

@@ -292,7 +292,7 @@ hourly_bar_type = BarType.from_str("6EH4.XCME-1-HOUR-LAST-INTERNAL@5-MINUTE-INTE
 
 NautilusTrader 提供兩種操作 bar 的方法：
 
-| 方法             | 用途                 | 交付處理器（handler）       |
+| 方法             | 用途                 | 遞送處理器（handler）       |
 | ------------------ | ----------------------- | ---------------------- |
 | `request_bars()`   | 擷取歷史 bar。  | `on_historical_bars()` |
 | `subscribe_bars()` | 訂閱 live bar。 | `on_bar()`             |

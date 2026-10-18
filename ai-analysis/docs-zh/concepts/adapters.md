@@ -68,7 +68,7 @@ flowchart LR
 
 以相異的 client 名稱，向節點註冊套件的 factory 與配置。自訂配置可以保留 venue 專屬欄位，而可 import 的配置支援從套件路徑載入 factory。照內建 client 的方式設定 venue 與預設路由，或從 strategy 明確選定 client。
 
-[確定性 Python 範本](../../../examples/live/_template/README.md)示範了在沒有 venue 連線的情況下，完成資料傳遞、執行對帳（reconciliation）與一筆委託（order）的成交（fill）。
+[確定性 Python 範本](../../../examples/live/_template/README.md)示範了在沒有 venue 連線的情況下，完成資料遞送、執行對帳（reconciliation）與一筆委託（order）的成交（fill）。
 
 ### 快取與狀態所有權（ownership）
 

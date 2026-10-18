@@ -153,7 +153,7 @@ positions_report = ReportProvider.generate_positions_report(
 | `quantity`          | 當前部位（position）規模（字串）。                  |
 | `peak_qty`          | 達到的最大規模（字串）。                            |
 | `avg_px_open`       | 平均進場價（float）。                               |
-| `avg_px_close`      | 平均出場價（float，若已平倉）。                     |
+| `avg_px_close`      | 平均出場價（float，若已關閉）。                     |
 | `commissions`       | 已支付的手續費，每幣別一項（list）。                |
 | `realized_pnl`      | 以成本貨幣（cost currency）計的已實現損益（PnL）（字串）。 |
 | `realized_return`   | 已實現報酬，比率形式（float），故 `0.05` 即 5%。    |
@@ -164,7 +164,7 @@ positions_report = ReportProvider.generate_positions_report(
 | `duration_ns`       | 部位（position）持續時間（奈秒）。                  |
 | `is_snapshot`       | 是否為歷史快照。                                    |
 
-快照列以從原始部位（position）ID 衍生出的生成 ID 索引。請用 `is_snapshot` 而非索引來區分歸檔週期與
+快照列以從原始部位（position）ID 衍生出的生成 ID 索引。請用 `is_snapshot` 而非索引來區分封存週期與
 live 部位（position）。完整欄位清單見 `Position.to_dict()`。此報表會丟棄 `signed_qty`、
 `base_currency`、`quote_currency` 與 `settlement_currency`。
 
@@ -222,7 +222,7 @@ account_report = ReportProvider.generate_account_report(cache.account_for_venue(
   [Positions](../../../docs/concepts/positions.md)。
 
 :::warning
-已平倉的部位（position）以同一 ID 重開（reopen）時，部位（position）快照會保留歷史損益（PnL）——無論
+已關閉的部位（position）以同一 ID 重開（reopen）時，部位（position）快照會保留歷史損益（PnL）——無論
 `NETTING` 或 `HEDGING` 委託（order）管理系統（order management system，OMS）皆適用。**請在報表中納入
 快照**，才能準確計算總損益（PnL）。重開（reopen）與翻轉（flip）行為見
 [Position snapshotting](../../../docs/concepts/positions.md#position-snapshotting)。
@@ -256,8 +256,8 @@ for position in cache.positions_closed():
 
 ### 快照考量
 
-在 `NETTING` OMS 下，準確的金融商品（instrument）總計需要把每個歸檔週期的已實現損益（PnL）加總到
-live 部位（position）上。執行引擎（execution engine）如何歸檔已平倉週期，見
+在 `NETTING` OMS 下，準確的金融商品（instrument）總計需要把每個封存週期的已實現損益（PnL）加總到
+live 部位（position）上。執行引擎（execution engine）如何封存已關閉週期，見
 [Position snapshotting](../../../docs/concepts/positions.md#position-snapshotting)。
 
 ```python

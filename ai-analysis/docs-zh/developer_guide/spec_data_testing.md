@@ -5,7 +5,7 @@
 
 ## 導讀
 
-本頁是 NT 資料面 spec 測試的完整測試矩陣，與 [執行測試 Spec](../../../docs/developer_guide/spec_exec_testing.md) 成對：以 Rust `DataTester` actor（Python 端經 `DataTesterConfig` 內建暴露）逐項驗證 adapter 的資料功能——金融商品（instrument）載入與訂閱、order book 各訂閱模式、quote／trade／bar 串流與歷史請求、衍生性商品資料（derivatives data）——標記價格（mark price）、指數價格（index price）與資金費率（funding rate）——、狀態與收盤事件、選擇權 greeks 與選擇權鏈，到生命週期與自訂參數，共 9 個群組；每張測試卡附前置條件、事件序列、通過準則與跳過條件，頁尾並附 `DataTesterConfig` 全參數速查表。測試矩陣之外另設兩個驗證專節：「時間戳尺度」規定 `ts_event`／`ts_init` 的 Unix 奈秒尺度檢查；「Order book 同步符合規範（conformance）」定義 `BookStreamChecker` 的訂簿串流契約、L0-L4 驗證層級、故障目錄與強制技術、oracle 與壓力 harness、帶內驗證。對學習 NT 測試方法論的讀者，這頁示範「測試卡＋回呼（callback）斷言」方法論的資料面半邊——測試群組按資料衍生程度由低到高分層驗收 adapter，資料連通性先於執行測試（執行面見 spec_exec_testing）。
+本頁是 NT 資料面 spec 測試的完整測試矩陣，與 [執行測試 Spec](../../../docs/developer_guide/spec_exec_testing.md) 成對：以 Rust `DataTester` actor（Python 端經 `DataTesterConfig` 內建暴露）逐項驗證 adapter 的資料功能——金融商品（instrument）載入與訂閱、order book 各訂閱模式、quote／trade／bar 串流與歷史請求、衍生性商品資料（derivatives data）——標記價格（mark price）、指數價格（index price）與資金費率（funding rate）——、狀態與收盤事件、選擇權 greeks 與選擇權鏈，到生命週期與自訂參數，共 9 個群組；每張測試卡附前置條件、事件序列、通過準則與跳過條件，頁尾並附 `DataTesterConfig` 全參數速查表。測試矩陣之外另設兩個驗證專節：「時間戳尺度」規定 `ts_event`／`ts_init` 的 Unix 奈秒尺度檢查；「Order book 同步符合規範（conformance）」定義 `BookStreamChecker` 的 book 串流契約、L0-L4 驗證層級、故障目錄與強制技術、oracle 與壓力 harness、帶內驗證。對學習 NT 測試方法論的讀者，這頁示範「測試卡＋回呼（callback）斷言」方法論的資料面半邊——測試群組按資料衍生程度由低到高分層驗收 adapter，資料連通性先於執行測試（執行面見 spec_exec_testing）。
 
 ## 正文
 
@@ -90,25 +90,25 @@ Nautilus 以 Unix 奈秒（nanoseconds，`UnixNanos`）儲存 `ts_event` 與 `ts
 - 標記價格（mark price）、指數價格（index price）與資金費率（funding rate）。
 - 選擇權 greeks。
 
-它不檢查 `on_book` 中重建的訂簿。對產生該訊息的案例，應將警告視為失敗。
+它不檢查 `on_book` 中重建的 book。對產生該訊息的案例，應將警告視為失敗。
 
 ---
 
 ## Order book 同步符合規範（conformance）
 
-從 venue 串流維護訂簿的 adapter，必須在 venue 與網路故障下保持輸出有效。單元與整合測試套件無法重現 venue 的時序。因此，對訂簿同步與恢復機制的變更，需要同時進行確定性模型檢查與針對真實 venue 的 live 驗證。
+從 venue 串流維護 book 的 adapter，必須在 venue 與網路故障下保持輸出有效。單元與整合測試套件無法重現 venue 的時序。因此，對 book 同步與恢復機制的變更，需要同時進行確定性模型檢查與針對真實 venue 的 live 驗證。
 
-此處的 **live 驗證** 指僅針對市場資料的觀察：訂閱、請求與故障注入；驗證期間不要下任何委託（order）。**暗訂簿（dark book）** 指已訂閱但從未收到資料的訂簿。
+此處的 **live 驗證** 指僅針對市場資料的觀察：訂閱、請求與故障注入；驗證期間不要下任何委託（order）。**暗訂簿（dark book）** 指已訂閱但從未收到資料的 book。
 
-### 訂簿串流契約
+### book 串流契約
 
 `nautilus_live::book::conformance` 中的 `BookStreamChecker`（由 `nautilus-live` 的 `test-support` feature 啟用）對每個發出的 `OrderBookDeltas` 批次套用以下契約：
 
-- 批次以 `F_LAST` 結尾。每個 `F_LAST` 結束一個事件群組，且訂簿必須在每個群組後通過其完整性檢查，因為消費端是在這些邊界上觀察它。
+- 批次以 `F_LAST` 結尾。每個 `F_LAST` 結束一個事件群組，且 book 必須在每個群組後通過其完整性檢查，因為消費端是在這些邊界上觀察它。
 - 快照群組是一個 `Clear` 後接多個 `Add` delta，全部帶 `F_SNAPSHOT` 旗標。單獨一個 `Clear` 是空快照。
 - 增量群組既不帶 `F_SNAPSHOT` 也不含 `Clear`，且接在快照之後。
-- 當 venue 序號在某個快照事件段（episode）內單調時，每個增量群組的序號必須大於前一個。OKX 的 `seqId` 可能重置。Polymarket、Hyperliquid、Betfair 與 AX Exchange 的訂簿不帶 venue 序號。因此這些 venue 的 checker 略過此規則，依賴 oracle。
-- 退訂落定後，訂簿不再發出任何內容。
+- 當 venue 序號在某個快照事件段（episode）內單調時，每個增量群組的序號必須大於前一個。OKX 的 `seqId` 可能重置。Polymarket、Hyperliquid、Betfair 與 AX Exchange 的 book 不帶 venue 序號。因此這些 venue 的 checker 略過此規則，依賴 oracle。
+- 退訂落定後，book 不再發出任何內容。
 
 ### 驗證層級
 
@@ -116,9 +116,9 @@ Nautilus 以 Unix 奈秒（nanoseconds，`UnixNanos`）儲存 `ts_event` 與 `ts
 
 | 層級                             | 觸發條件                                                                                          | 方法                                                                     | 驗收                                                                                              |
 | -------------------------------- | ------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------- |
-| L0 模型                          | 對 `BookSync`、`BookRecovery` 或 adapter 對其用法的任何變更                                        | 對逐訂簿狀態機對照參考模型做屬性測試（property test），加上植入的回歸     | 屬性測試（property test）通過，且還原一個已知修復（如缺口所有權（ownership）規則）會使它失敗      |
+| L0 模型                          | 對 `BookSync`、`BookRecovery` 或 adapter 對其用法的任何變更                                        | 對逐 book 狀態機對照參考模型做屬性測試（property test），加上植入的回歸     | 屬性測試（property test）通過，且還原一個已知修復（如缺口所有權（ownership）規則）會使它失敗      |
 | L1 符合規範（conformance）       | 對先前已驗證之同步／恢復程式碼的任何變更                                                          | 重跑該 venue 的壓力 harness 或既有 oracle                                | 以文件記錄的門檻 PASS，零 checker 違規、零暗訂簿（dark book）、零未解釋錯誤                       |
-| L2 邊界探針（edge probe）        | 邊界行為變更（逾時、停用路徑、預算耗盡、重試上限）                                                | 針對性的邊界情境，包含每個新的調校極值                                   | 每個情境都通過。停用的路徑保持安靜。耗盡的預算會觸及上限值，而遲到的快照仍能恢復訂簿               |
+| L2 邊界探針（edge probe）        | 邊界行為變更（逾時、停用路徑、預算耗盡、重試上限）                                                | 針對性的邊界情境，包含每個新的調校極值                                   | 每個情境都通過。停用的路徑保持安靜。耗盡的預算會觸及上限值，而遲到的快照仍能恢復 book               |
 | L3 競爭情況（race condition）探針 | 併發或順序變更（閘門（gate）、世代（epoch）、重連交互作用），或任何 live 上發現的競爭情況（race condition）修復 | 在獨立 oracle 之下進行故障注入加上訂閱攪動（churn）      | 數十次強制恢復全部完成且零暗訂簿（dark book）。被回報的競爭情況（race condition）情境通過且不再復發 |
 | L4 完整驗證                      | 新的同步／恢復實作                                                                                 | L1-L3 加上持續攪動與重連故障 soak                                        | 較低層級的全部門檻在整個 soak 期間維持。恢復延遲保持有界                                          |
 
@@ -130,13 +130,13 @@ L0 屬性測試（property test）是 `crates/live/src/book/sync.rs` 中的 `sch
 
 | 故障                 | 必要結果                                                                                                                                  |
 | -------------------- | ----------------------------------------------------------------------------------------------------------------------------------------- |
-| 序列缺口             | 輸出止於缺口，且只在新的快照替換訂簿後才恢復。                                                                                            |
+| 序列缺口             | 輸出止於缺口，且只在新的快照替換 book 後才恢復。                                                                                            |
 | 快照缺失或遲到       | 快照截止時間啟動或重試恢復。兩次嘗試之間被接受的快照會結束它。                                                                             |
-| 恢復無法啟動         | 訂簿保持無人擁有，並在下一個幀再次請求恢復。被拒絕的 task 會取消其認領的事件段（episode）。                                                |
+| 恢復無法啟動         | book 保持無人擁有，並在下一個幀再次請求恢復。被拒絕的 task 會取消其認領的事件段（episode）。                                                |
 | 替換遭拒             | 恢復重試。被分類器標記為永久的錯誤會略過預算，改在上限值重試。                                                                             |
 | 重試預算耗盡         | 記一條錯誤日誌，然後在上限值持續重試，直到某個快照被接受。                                                                                |
-| 恢復中重連           | 執行中的恢復保留其預算、所有權（ownership）與在途（inflight）寫入，且其下一次上限等待立即結束。其他訂簿從新的快照重新同步。               |
-| 恢復期間退訂         | 恢復與其擱置中的寫入停止，訂簿不再發出任何內容。                                                                                          |
+| 恢復中重連           | 執行中的恢復保留其預算、所有權（ownership）與在途（inflight）寫入，且其下一次上限等待立即結束。其他 book 從新的快照重新同步。               |
+| 恢復期間退訂         | 恢復與其擱置中的寫入停止，book 不再發出任何內容。                                                                                          |
 
 ### 強制技術
 
@@ -151,11 +151,11 @@ L0 屬性測試（property test）是 `crates/live/src/book/sync.rs` 中的 `sch
 | 由 client 發起的重連（公開重連指令，隨後鍛鍊）                | 不動 host 網路的重連恢復                     | 連續 5+ 次重連／對帳（reconciliation）往返                                         | 證明無 host 故障的恢復。尚未抓到缺陷                           |
 | 競爭情況（race condition）情境的序列重複                      | 排程器敏感度                                 | 連續 5+ 次 live 通過。確定性 harness 以 100 倍重複                                 | 通過一次但極少失敗的 flake                                     |
 
-將每個 venue 經由它服務的網路位置路由。Polymarket 依地區限制存取。OKX、Lighter、Binance、Hyperliquid 與 AX Exchange 可直連驗證。在長跑之前先確認該路由確實交付 venue 資料：socket 可能連上，而 venue 保持沉默。venue 在 live 永不產生的分支，屬於以擷取 wire 資料驅動的確定性 harness，不屬於 live run。
+將每個 venue 經由它服務的網路位置路由。Polymarket 依地區限制存取。OKX、Lighter、Binance、Hyperliquid 與 AX Exchange 可直連驗證。在長跑之前先確認該路由確實遞送 venue 資料：socket 可能連上，而 venue 保持沉默。venue 在 live 永不產生的分支，屬於以擷取 wire 資料驅動的確定性 harness，不屬於 live run。
 
 ### Oracles
 
-oracle 是對 venue 真值的獨立重建，透過 `BookStreamChecker::verify` 與發出的訂簿比較：
+oracle 是對 venue 真值的獨立重建，透過 `BookStreamChecker::verify` 與發出的 book 比較：
 
 - 從另一條連線或 REST 快照建構它，絕不從 adapter 自身的狀態。
 - 在對齊的 venue 序號上比較。略過無法對齊的樣本；它不算一次通過。
@@ -163,9 +163,9 @@ oracle 是對 venue 真值的獨立重建，透過 `BookStreamChecker::verify` �
 
 ### 壓力 harness
 
-壓力 harness 是訂簿同步與恢復程式碼變更的開發工具。它們不屬於發布的 crates，也不在 CI 中執行。它們使用的 `BookStreamChecker` 隨 `nautilus-live` 的 `test-support` feature 出貨，讓其他測試也能套用同一契約。
+壓力 harness 是 book 同步與恢復程式碼變更的開發工具。它們不屬於發布的 crates，也不在 CI 中執行。它們使用的 `BookStreamChecker` 隨 `nautilus-live` 的 `test-support` feature 出貨，讓其他測試也能套用同一契約。
 
-使用共享訂簿機制的 adapter，將它的 live harness 保存在 `crates/adapters/<venue>/tests/stress/book_stress.rs`，註冊為名為 `<venue>-book-stress` 的測試 target：
+使用共享 book 機制的 adapter，將它的 live harness 保存在 `crates/adapters/<venue>/tests/stress/book_stress.rs`，註冊為名為 `<venue>-book-stress` 的測試 target：
 
 ```toml
 [[test]]
@@ -187,14 +187,14 @@ mod stress;
 
 共享模組負責執行 harness，venue 只需實作 `StressVenue` 提供自己的部分：
 
-- 一個 `WireCodec`，將每個 venue 幀分類為訂簿快照、訂簿更新或退訂確認（acknowledgment）。它在任何故障套用之前，先把該幀記入 oracle。它也能改寫幀以植入序列缺口或帶內（in-band）不符，並以 venue 拒絕回應 adapter 的訂閱。
+- 一個 `WireCodec`，將每個 venue 幀分類為 book 快照、book 更新或退訂確認（acknowledgment）。它在任何故障套用之前，先把該幀記入 oracle。它也能改寫幀以植入序列缺口或帶內（in-band）不符，並以 venue 拒絕回應 adapter 的訂閱。
 - proxy 路由、資料 client 配置，以及任何額外的 proxy 路由（如 REST 快照 proxy）。
-- 對每個發出批次的 oracle 比較、健康訂簿的條件，以及啟動自檢。
+- 對每個發出批次的 oracle 比較、健康 book 的條件，以及啟動自檢。
 - 以 `Session` 為對象撰寫的情境。
 
 `FaultProxy` 將 adapter 的 WebSocket 流量轉送到 venue。對上游 URL 不是 WebSocket URL 的路由，它以 raw TCP 轉送 CRLF 定界的行。行路由只服務 proxy 位址，venue 的 `WireCodec::connect` 自行開啟上游連線（例如經由 TLS）。
 
-proxy 套用逐訂簿的 `Fault` 規則（丟棄快照或更新、損壞、持有、靜默、退訂時切斷、拒絕訂閱）與全連線範圍的切斷與凍結。`Session` 把每個發出的批次送過 `BookStreamChecker` 與 oracle，並等待訂簿治癒。關閉時，它檢查所有 socket 與重連 handle 都已釋放。
+proxy 套用逐 book 的 `Fault` 規則（丟棄快照或更新、損壞、持有、靜默、退訂時切斷、拒絕訂閱）與全連線範圍的切斷與凍結。`Session` 把每個發出的批次送過 `BookStreamChecker` 與 oracle，並等待 book 治癒。關閉時，它檢查所有 socket 與重連 handle 都已釋放。
 
 各 harness 接受相同的旗標，venue 可再加自己的。`--help` 會列出：
 
@@ -226,16 +226,16 @@ harness 對每個事件在 stderr 寫一行，各行以固定字詞開頭：
 
 截止時間失敗會回報每個 proxy 路由收到的 venue 幀，以區分沉默的路由與 adapter 的失敗。
 
-**自檢**：`harness = false` 的 target 無法執行 `#[test]` 函式，因此 venue 在任何 venue 流量之前，於 `StressVenue::self_check` 證明其 wire 解析與 oracle。共享的 proxy、參數解析與 wire 訂簿帶有單元測試，位於 `nautilus-live` 的 `book` 測試 target。以 `cargo nextest run -p nautilus-live --features test-support --test book` 執行它們。
+**自檢**：`harness = false` 的 target 無法執行 `#[test]` 函式，因此 venue 在任何 venue 流量之前，於 `StressVenue::self_check` 證明其 wire 解析與 oracle。共享的 proxy、參數解析與 wire book 帶有單元測試，位於 `nautilus-live` 的 `book` 測試 target。以 `cargo nextest run -p nautilus-live --features test-support --test book` 執行它們。
 
 **harness 文件**：在 adapter 的整合指南加入 `Live recovery validation` 標題，涵蓋其檢查、注入的故障、執行指令、情境、旗標與必要端點。OKX、Binance、Lighter、Polymarket、Hyperliquid、Bybit、Betfair 與 AX Exchange 提供 harness。
 
 ### 帶內驗證（in-band verification）
 
-當 venue 發布訂簿校驗和或 hash 時，驗證它並將不符視為缺口。這能在序列檢查遺漏之處抓到涵蓋資料中的損壞，且無需外部 oracle。
+當 venue 發布 book 校驗和或 hash 時，驗證它並將不符視為缺口。這能在序列檢查遺漏之處抓到涵蓋資料中的損壞，且無需外部 oracle。
 
 - **Kraken**：在啟用 `validate_l2_checksum` 與 `validate_l3_checksum`（兩者皆為預設）時，對每個 Spot L2 `book` 與 L3 訊息驗證 CRC32 校驗和。
-- **Polymarket**：對每個帶 hash 及其完整原像（preimage）的訂簿快照驗證該 hash。見[訂簿快照驗證](../../../docs/integrations/polymarket.md#book-snapshot-validation)。
+- **Polymarket**：對每個帶 hash 及其完整原像（preimage）的 book 快照驗證該 hash。見[book 快照驗證](../../../docs/integrations/polymarket.md#book-snapshot-validation)。
 - **OKX**：`books` 幀帶零值 `checksum`，因此驗證依賴 oracle。
 
 ---
@@ -380,7 +380,7 @@ DataTesterConfig::builder()
 | **前置條件**      | adapter 已連線、金融商品（instrument）已載入。                                          |
 | **操作**          | DataTester 訂閱週期性 order book 快照。                                                |
 | **事件序列**      | `OrderBook` 事件以配置的間隔在 `on_book` 收到。                                        |
-| **通過準則**      | 收到的 book 快照帶 bid／ask 層級。更新大致以配置的間隔抵達。                           |
+| **通過準則**      | 收到的 book 快照帶 bid／ask 檔位。更新大致以配置的間隔抵達。                           |
 | **跳過條件**      | adapter 不支援 order book 資料。                                                       |
 
 **Python 配置**：
@@ -419,7 +419,7 @@ DataTesterConfig::builder()
 
 選擇 venue 支援的深度；其上限見 adapter 指南。`book_depth` 套用於所有啟用的 book 訂閱以及 book 快照請求。省略它時使用 adapter 預設值。
 
-- 深度與 deltas 或間隔 book 並行時，DataTester 以 `managed=False` 訂閱深度，使它不能覆寫由 delta 管理的訂簿。
+- 深度與 deltas 或間隔 book 並行時，DataTester 以 `managed=False` 訂閱深度，使它不能覆寫由 delta 管理的 book。
 - 只啟用深度時，它的 managed 設定跟隨 `manage_book`。
 
 **Python 配置**：
@@ -449,7 +449,7 @@ DataTesterConfig::builder()
 | **前置條件**      | adapter 已連線、金融商品（instrument）已載入。                |
 | **操作**          | DataTester 請求一次性 order book 快照。                      |
 | **事件序列**      | 透過歷史資料回呼（callback）收到 book 快照。                 |
-| **通過準則**      | 快照含帶有效價格與數量的 bid／ask 層級。                     |
+| **通過準則**      | 快照含帶有效價格與數量的 bid／ask 檔位。                     |
 | **跳過條件**      | adapter 不支援 book 快照請求。                               |
 
 **Python 配置**：
@@ -480,7 +480,7 @@ DataTesterConfig::builder()
 | **前置條件**      | adapter 已連線、金融商品（instrument）已載入、book deltas 串流中。                           |
 | **操作**          | DataTester 以 `manage_book=True` 訂閱 deltas。從 delta 串流建構本地 order book。            |
 | **事件序列**      | `OrderBookDeltas` 套用到本地 `OrderBook`。book 以配置的深度輸出日誌。                        |
-| **通過準則**      | 本地 book 從 deltas 正確建構。bid 層級遞減、ask 層級遞增。初始快照後 book 非空。             |
+| **通過準則**      | 本地 book 從 deltas 正確建構。bid 檔位遞減、ask 檔位遞增。初始快照後 book 非空。             |
 | **跳過條件**      | adapter 不支援 order book 資料。                                                             |
 
 **注意事項**：
@@ -1120,7 +1120,7 @@ DataTesterConfig::builder()
 
 - `DataTesterConfig` 不涵蓋多 actor 退役。手動建立兩個 actor，再透過 Python `Controller.remove_actor` 或 Rust `Trader::remove_actor` 移除它們。
 - 若 `on_dispose` 失敗，該 actor 必須保持註冊且訂閱完整，讓之後的退役能釋放它們，而不需再次叫用失敗的 hook。
-- 失敗的 `on_stop` 或 `on_fault` 不得阻擋退役：處置與除籍仍必須從對應的過渡狀態完成。
+- 失敗的 `on_stop` 或 `on_fault` 不得阻擋退役：銷毀與除籍仍必須從對應的過渡狀態完成。
 
 ### TC-D74：DeFi 共享 pool 需求
 

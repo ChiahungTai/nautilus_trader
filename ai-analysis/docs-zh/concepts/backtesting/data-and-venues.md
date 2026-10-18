@@ -5,7 +5,7 @@
 
 ## 導讀
 
-本頁回答回測配置的第一個對齊問題：資料粒度必須與 venue（交易場所）的 `book_type`（`L1_MBP`／`L2_MBP`／`L3_MBO`）匹配——L1 主要以 quote tick/bar 更新 book；L2/L3 以 order book delta 或適用的 depth 資料更新 book；trade tick 可另外觸發撮合，兩者錯配是「委託（order）看起來永遠不成交（fill）」的常見根因。頁首的粒度階梯（L3 → L2 → L1 → trades → bars）同時給出成本與精確度的取捨方向。對應 `crates/backtest` 的撮合路徑：`book_type` 決定哪些資料能更新訂簿並驅動撮合。
+本頁回答回測配置的第一個對齊問題：資料粒度必須與 venue（交易場所）的 `book_type`（`L1_MBP`／`L2_MBP`／`L3_MBO`）匹配——L1 主要以 quote tick/bar 更新 book；L2/L3 以 order book delta 或適用的 depth 資料更新 book；trade tick 可另外觸發撮合，兩者錯配是「委託（order）看起來永遠不成交（fill）」的常見根因。頁首的粒度階梯（L3 → L2 → L1 → trades → bars）同時給出成本與精確度的取捨方向。對應 `crates/backtest` 的撮合路徑：`book_type` 決定哪些資料能更新 book 並驅動撮合。
 
 ## 正文
 
@@ -64,8 +64,8 @@ Bar 資料對早期策略開發可能已經足夠，而且通常比 tick 或 ord
 初始化回測 venue 時，為執行處理指定其內部委託（order）`book_type`：
 
 - `L1_MBP`：Level 1 market-by-price（預設）。只維護 order book 的最上層。
-- `L2_MBP`：Level 2 market-by-price。維護訂簿深度，每個價位以單一聚合委託（order）表示。
-- `L3_MBO`：Level 3 market-by-order。維護訂簿深度，依資料所提供的樣貌追蹤所有個別委託（order）。
+- `L2_MBP`：Level 2 market-by-price。維護 book 深度，每個價位以單一聚合委託（order）表示。
+- `L3_MBO`：Level 3 market-by-order。維護 book 深度，依資料所提供的樣貌追蹤所有個別委託（order）。
 
 `book_type` 決定哪些資料會更新 book 狀態並驅動撮合。至於不適用於所選 book 的資料：
 

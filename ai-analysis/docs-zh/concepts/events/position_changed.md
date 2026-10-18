@@ -20,7 +20,7 @@ events/ 群的部位（position）變更頁——開倉之後、平倉之前的�
 | ----------------- | ----------------- | ------------------------------------------------------- |
 | `peak_quantity`   | `Quantity`        | 該部位（position）達到過的最大方向性數量。              |
 | `peak_qty`        | `Quantity`        | `peak_quantity` 的相容別名。                            |
-| `avg_px_close`    | `float` 或 `None` | 迄今為止的平均出場價（若有任何數量已平倉）。            |
+| `avg_px_close`    | `float` 或 `None` | 迄今為止的平均出場價（若有任何數量已關閉）。            |
 | `realized_return` | `float`           | 該部位（position）的已實現報酬。                        |
 | `realized_pnl`    | `Money` 或 `None` | 已實現損益（PnL）（若有）。                             |
 | `unrealized_pnl`  | `Money`           | 由引擎設為零，不是逐日盯市（mark-to-market）計算。        |

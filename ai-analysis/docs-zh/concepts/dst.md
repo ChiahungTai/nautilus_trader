@@ -113,7 +113,7 @@ DST 路徑上每個 production `tokio::select!` 呼叫點都以 `biased;` 開頭
 - async task 的排程順序。
 - 計時器觸發（虛擬單調與虛擬掛鐘（wall-clock））。
 - 來自 `madsim::rand` 的 RNG 輸出。
-- `tokio::sync` channel 上的交付順序。
+- `tokio::sync` channel 上的遞送順序。
 
 > Under the conditions below, a run identified by `(seed, binary hash, configuration hash)` on the
 > same platform produces bitwise-identical: scheduling order of async tasks, timer firings
@@ -285,7 +285,7 @@ env NAUTILUS_TURMOIL_SOAK_COUNT=100 scripts/soak-network-turmoil.sh
 
 每個種子啟用隨機節點順序與 1 ms 至 25 ms 的連結延遲。場景反覆斷掉伺服器、讓客戶端循環經歷重連狀態，並斷言精確的應用層訊息順序。
 
-soak 不啟用 Turmoil `fail_rate`。對 TCP，沒有重傳模型的封包遺失，會在保序測試中高估客戶端交付合約。
+soak 不啟用 Turmoil `fail_rate`。對 TCP，沒有重傳模型的封包遺失，會在保序測試中高估客戶端遞送合約。
 
 ### 平台覆蓋
 
@@ -452,7 +452,7 @@ production 模擬路徑在 runtime 內執行並消耗種子化位元組。`nauti
 | `crates/network/src/tls.rs` | `tokio::io::{AsyncRead, AsyncWrite}` | 定義 TLS I/O 邊界。 |
 | `crates/network/src/socket/types.rs` | `tokio::io::{ReadHalf, WriteHalf}` | 分割 `MaybeTlsStream<TcpStream>`。`TcpStream` 來自 `crate::net`。 |
 
-這些路徑即使在模擬下也使用真實 socket。`tokio::sync` channel 實作也保持真實，但 madsim 會排程它的發送端與接收端 task。因此，channel 交付順序仍是確定性排程合約的一部分。
+這些路徑即使在模擬下也使用真實 socket。`tokio::sync` channel 實作也保持真實，但 madsim 會排程它的發送端與接收端 task。因此，channel 遞送順序仍是確定性排程合約的一部分。
 
 ### 原生執行緒逃逸規則
 

@@ -245,11 +245,11 @@ bar_count = self.cache.bar_count(bar_type)
 has_bars = self.cache.has_bars(bar_type)
 ```
 
-bar 以**每個 bar 型別內最新在前**的順序保存。較新的 bar 會被加入。較舊的 bar 會被跳過，但仍會在回應中交付。
+bar 以**每個 bar 型別內最新在前**的順序保存。較新的 bar 會被加入。較舊的 bar 會被跳過，但仍會在回應中遞送。
 
 - **時間 bar**：`ts_event` 相同的 bar 會取代快取中的那一筆（較晚的資料勝出），因此重疊的歷史請求所產生的重複不會累積。
-- **非時間 bar**：由單一次更新發出的 Renko 磚或成交量 bar，本就可能合法共用同一個 `ts_event`。同一時間戳上的所有 bar 都會保留，包括重疊請求重新交付者在內。
-- **內部請求聚合**：快取會把請求產生的 bar 插入到其有序位置，而不是跳過它們。快取是這些 bar 唯一的交付路徑。
+- **非時間 bar**：由單一次更新發出的 Renko 磚或成交量 bar，本就可能合法共用同一個 `ts_event`。同一時間戳上的所有 bar 都會保留，包括重疊請求重新遞送者在內。
+- **內部請求聚合**：快取會把請求產生的 bar 插入到其有序位置，而不是跳過它們。快取是這些 bar 唯一的遞送路徑。
 
 quote 與 trade 同樣會累積所有 tick，包括共用同一時間戳者在內。
 
@@ -677,9 +677,9 @@ class AnotherStrategy(Strategy):
 
 - 容量是「每序列」而非全域：`tick_capacity` 是每個金融商品（instrument）一個上限、`bar_capacity` 是每個 bar 型別一個上限（`:::note` 明說「各自獨立，不是合併總量」），且每個容量只能設在 `[1, 1_000_000]` 內——多商品、多 bar 型別的總記憶體用量是相乘的，調容量時要意識到這點。
 - 資料庫後備儲存（backing）恢復的是「可恢復紀錄」（一般資料/幣別/商品/商品收盤/帳戶/委託（order）/部位（position））；有界的市場資料歷史不會恢復——需要更長回看應調高容量，而不是依賴 backing。商品收盤只要配置 backing 就會持久化，不受 `save_market_data` 約束（它是恢復快照，不是市場資料歷史）。每節點各有獨立快取，多節點共用同一資料庫命名空間不保證一致；Postgres 再進一步以 trader ID 為範圍——委託（order）/部位（position）/快照/帳戶按 trader 隔離（兩個 trader 可重用相同 client order/position ID），幣別/商品/商品收盤/市場資料/一般資料跨 trader 共用，既有資料庫升級須先 `nautilus database init`、再以 `assign-account` 指派舊帳戶事件，否則連線失敗。
-- bar 去重語義：時間 bar 以 `ts_event` 去重（同戳取代、較晚資料勝出）；非時間 bar（Renko、成交量 bar）同戳全部保留；內部請求聚合產生的 bar 會插入有序位置，且快取是其唯一交付路徑——依賴 `bars()` 順序的 strategy 要意識到「較舊的 bar 被跳過但仍會交付」。
+- bar 去重語義：時間 bar 以 `ts_event` 去重（同戳取代、較晚資料勝出）；非時間 bar（Renko、成交量 bar）同戳全部保留；內部請求聚合產生的 bar 會插入有序位置，且快取是其唯一遞送路徑——依賴 `bars()` 順序的 strategy 要意識到「較舊的 bar 被跳過但仍會遞送」。
 - venue 帳戶查找（`account_for_venue`/`account_id`）只在該 venue 恰好發行一個帳戶時解析；多帳戶共用 venue 時回傳 `None`，須改用 ID 查詢。
-- `purge_instrument` 的刪除範圍比名稱暗示的更大：連同該商品的暫態 per-instrument map（訂簿、quote、trade、bar 歷史、商品狀態與收盤等）一併移除，但已快取的委託（order）與部位（position）會保持索引直到另行清除（purge）——歷史查詢與已實現損益（PnL）不受影響；且何時清除（purge）取決於 strategy 生命週期而非時間——這是唯一沒有自動排程的清除（purge）。另外批次清除（purge）前須保留 `HEDGING` 虛擬翻轉（virtual flip）已關閉的來源部位（position），否則後續成交（fill）可能被引擎拒絕。
+- `purge_instrument` 的刪除範圍比名稱暗示的更大：連同該商品的暫態 per-instrument map（book、quote、trade、bar 歷史、商品狀態與收盤等）一併移除，但已快取的委託（order）與部位（position）會保持索引直到另行清除（purge）——歷史查詢與已實現損益（PnL）不受影響；且何時清除（purge）取決於 strategy 生命週期而非時間——這是唯一沒有自動排程的清除（purge）。另外批次清除（purge）前須保留 `HEDGING` 虛擬翻轉（virtual flip）已關閉的來源部位（position），否則後續成交（fill）可能被引擎拒絕。
 - v1 殘留檢查：本頁範例 import 皆為 v2 淺層樣式（`from nautilus_trader.config import ...` 等），無 `nautilus_trader.(model|common).<深層>` import 殘留。
 
 ## 相關指南

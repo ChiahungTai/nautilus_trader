@@ -429,7 +429,7 @@ flowchart LR
 
 ### 超額成交（overfill）如何發生
 
-引擎在回報數量超過委託（order）數量時觀察到超額成交（overfill）。這可能代表真實的 venue 結果、以不同 trade ID 重複交付，或不一致的 venue 回報。僅憑數量無法判定原因。
+引擎在回報數量超過委託（order）數量時觀察到超額成交（overfill）。這可能代表真實的 venue 結果、以不同 trade ID 重複遞送，或不一致的 venue 回報。僅憑數量無法判定原因。
 
 live 成交（fill）可能經由兩個通道送達：
 

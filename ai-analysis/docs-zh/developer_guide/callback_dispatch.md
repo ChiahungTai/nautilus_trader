@@ -158,8 +158,8 @@ runtime 整合必須把回呼（callback）排空集中在少數幾個明確的�
 | live 事件結算 | 有界執行迴圈趟次，含讓出與停止檢查 | 同步的事件處理器（handler）借用在下一次排空之前結束 | 確切回呼（callback）序列、批次延續、停止資格，以及不變的僅 channel 排程 |
 | live 報告請求 | 序列化報告家族。命令使用共用 client 存取。金融商品（instrument）更新遞延 | 共用 client 借用跨越迴圈迭代，在遞延金融商品（instrument）沖刷（flush）之前結束 | 讓報告保持待決的同時驅動真實回呼（callback）路徑。證明存取安全與後續進展 |
 | live 正常停止 | 殘餘期限與最終緩衝派發。standalone（獨立執行）runner 保留 channel | 報告 future 先於遞延金融商品（instrument）沖刷與 client 斷線 drop | 待決報告的完成、逾時與關閉取消都保住順序 |
-| live 致命（fatal）失敗與處置 | 既有關閉處理失敗。處置清除而不遞送 | kernel 處置先於保留 runner 的釋放與受防護的清除 | 停止產生的工作被丟棄。外部根（root）仍拒絕清除 |
-| live 託管執行（hosted runs）棄置 | drop run future 可能使關閉不完整 | 報告 future 先於節點返回 drop。之後的處置嘗試清理 | 區分受 await 的取消與棄置（abandonment）。驗證捕獲（capture）釋放與受防護的清理 |
+| live 致命（fatal）失敗與銷毀 | 既有關閉處理失敗。銷毀清除而不遞送 | kernel 銷毀先於保留 runner 的釋放與受防護的清除 | 停止產生的工作被丟棄。外部根（root）仍拒絕清除 |
+| live 託管執行（hosted runs）棄置 | drop run future 可能使關閉不完整 | 報告 future 先於節點返回 drop。之後的銷毀嘗試清理 | 區分受 await 的取消與棄置（abandonment）。驗證捕獲（capture）釋放與受防護的清理 |
 
 live 的所有權（ownership）由[執行客戶端門面（facade）](../../../crates/live/src/execution/client.rs)、[報告 task 生命週期](../../../crates/live/src/node/reconciliation.rs)、[節點生命週期](../../../crates/live/src/node/mod.rs)與 [Python 託管執行（hosted runs）擁有者](../../../crates/live/src/python/node.rs)實作。
 
@@ -187,7 +187,7 @@ live 啟動成功後，`run_with_mode` 會在 trader 啟動、插件啟動與啟
 
 #### 託管執行的取消與棄置
 
-託管執行（hosted runs）受 await 的取消會驅動優雅關閉（graceful shutdown）。在宿主（host）迴圈仍在運行時丟棄該執行，則可能在關閉完成前就 drop 它的 future。該路徑上不保證回呼（callback）遞送。啟用覆蓋必須把棄置（abandonment）後的所有權（ownership）釋放與受防護的處置清理，與優雅關閉（graceful shutdown）分開驗證。
+託管執行（hosted runs）受 await 的取消會驅動優雅關閉（graceful shutdown）。在宿主（host）迴圈仍在運行時丟棄該執行，則可能在關閉完成前就 drop 它的 future。該路徑上不保證回呼（callback）遞送。啟用覆蓋必須把棄置（abandonment）後的所有權（ownership）釋放與受防護的銷毀清理，與優雅關閉（graceful shutdown）分開驗證。
 
 run future 被 drop 時會釋放報告借用，但不會自行執行報告 task 的取消清理，也不會沖刷遞延的金融商品（instrument）更新或移除目標查詢標記。
 
@@ -198,18 +198,18 @@ run future 被 drop 時會釋放報告借用，但不會自行執行報告 task 
 :::info 終端所有權（ownership）清理
 `LiveNode::dispose` 依以下順序執行回呼（callback）清理：
 
-1. 處置 kernel。釋放 runner 之前，確保沒有任何引擎或元件借用殘留。
-1. 釋放保留的 runner 並丟棄其待決訊息，包括處置期間由停止回呼（callback）排入的工作。
+1. 銷毀 kernel。釋放 runner 之前，確保沒有任何引擎或元件借用殘留。
+1. 釋放保留的 runner 並丟棄其待決訊息，包括銷毀期間由停止回呼（callback）排入的工作。
 1. 記錄任何已閂住的回呼（callback）失敗，接著嘗試清除回呼（callback）狀態；記錄清理被拒，而不強制重置。
 
-處置不得變成另一個回呼（callback）遞送迴圈。保住正常停止與 runner 重用。不得為了讓清除成功，而在正常停止或執行迴圈結尾關閉 channel。保留 runner 的釋放歸處置掌管。
+銷毀不得變成另一個回呼（callback）遞送迴圈。保住正常停止與 runner 重用。不得為了讓清除成功，而在正常停止或執行迴圈結尾關閉 channel。保留 runner 的釋放歸銷毀掌管。
 :::
 
-drop runner 並不能證明所有根（root）都已釋放。清除仍必須拒絕活躍作用域或外部保留的根（root），在不強制重置的情況下回報失敗。被拒的清除會讓回呼（callback）狀態保持原樣；釋放阻擋的所有權（ownership）之後，可以重試處置。驗證：
+drop runner 並不能證明所有根（root）都已釋放。清除仍必須拒絕活躍作用域或外部保留的根（root），在不強制重置的情況下回報失敗。被拒的清除會讓回呼（callback）狀態保持原樣；釋放阻擋的所有權（ownership）之後，可以重試銷毀。驗證：
 
-- 保留 runner 中一則帶根（root）訊息，會在處置前阻擋清除，並由處置釋放。
-- 停止產生的帶根（root）訊息由處置丟棄，不遞送回呼（callback）。
-- 所有權（ownership）允許時，執行迴圈的致命（fatal）閂鎖會在處置時清除。
+- 保留 runner 中一則帶根（root）訊息，會在銷毀前阻擋清除，並由銷毀釋放。
+- 停止產生的帶根（root）訊息由銷毀丟棄，不遞送回呼（callback）。
+- 所有權（ownership）允許時，執行迴圈的致命（fatal）閂鎖會在銷毀時清除。
 - 外部所有權（ownership）持續阻擋清除。
 
 ### 必要的邊界驗證
@@ -247,7 +247,7 @@ drop runner 並不能證明所有根（root）都已釋放。清除仍必須拒�
 
 回測在啟動資料命令批次、命令與執行事件結算、以及計時器處理器（handler）之後呼叫邊界排空。每個回呼（callback）趟次處理有界數量的槽位（slot）。在模擬時間推進之前，只要回呼（callback）或同步命令仍待決，結算就持續進行。僅有保留根（root）不會讓結算繼續。啟動期間交易命令持續保持排隊，直到正常結算。
 
-派發錯誤會傳播出回測執行並觸發 abort 清理。trader 啟動失敗也會停止引擎並丟棄待決的同步命令。abort（`abort_run`）、重置與處置會在清除回呼（callback）捕獲（capture）之前，釋放同步命令批次。外部保留的工作仍可能阻止回呼（callback）清理。正常結束（`end_impl`）會在清除派發器之前排空殘餘工作。
+派發錯誤會傳播出回測執行並觸發 abort 清理。trader 啟動失敗也會停止引擎並丟棄待決的同步命令。abort（`abort_run`）、重置與銷毀會在清除回呼（callback）捕獲（capture）之前，釋放同步命令批次。外部保留的工作仍可能阻止回呼（callback）清理。正常結束（`end_impl`）會在清除派發器之前排空殘餘工作。
 
 ### Live 執行迴圈
 
@@ -260,7 +260,7 @@ live 執行迴圈（running loop）在選取下一個事件之前排空一個有
 
 兩條路徑都保留致命（fatal）的回呼（callback）閂鎖，且不清除回呼（callback）所有權（ownership）。
 
-啟動與殘餘沖刷不整合回呼（callback）排空。處置會在嘗試回呼（callback）清理之前釋放擁有的工作，而不遞送回呼（callback）。啟用仍需要針對 live 生命週期路徑的明確排程與所有權（ownership）覆蓋，不得假設每個生命週期方法都需要一次排空。
+啟動與殘餘沖刷不整合回呼（callback）排空。銷毀會在嘗試回呼（callback）清理之前釋放擁有的工作，而不遞送回呼（callback）。啟用仍需要針對 live 生命週期路徑的明確排程與所有權（ownership）覆蓋，不得假設每個生命週期方法都需要一次排空。
 
 live 報告 future 可以跨越迴圈迭代保留共用的 client 借用。僅迴圈頂端的排空，無法為需要可變 client 存取的回呼（callback）確立安全。佇列回呼（callback）啟用必須把這些保留借用納入考量。
 
@@ -269,7 +269,7 @@ live 報告 future 可以跨越迴圈迭代保留共用的 client 借用。僅�
 這些邊界不會啟用佇列 actor 遞送。啟用之前，runtime 整合必須：
 
 - 啟用額外回呼（callback）路徑或引入可重用的呼叫儲存時，保住[獨立入口（ingress）邊界](../../../docs/developer_guide/callback_dispatch.md#sender-types-and-ingress)。
-- 完成終端處置之外的 live 生命週期排空邊界與所有權（ownership）覆蓋。
+- 完成終端銷毀之外的 live 生命週期排空邊界與所有權（ownership）覆蓋。
 - 在受理佇列回呼（callback）之前，強制 [live 生命週期限制](../../../docs/developer_guide/callback_dispatch.md#live-startup-and-standalone-lifecycle)。
 - 為每條已啟用的回呼（callback）路徑，確立 native 與 Python 的所有權（ownership）安全。
 - 以完整的回測與 live runtime 生命週期驗證佇列回呼（callback）。
@@ -425,7 +425,7 @@ Python actor 的訊號訂閱與退訂，會把衝突的 actor 借用映射為 `R
 
 `Active` 是操作層的拒絕，本身不閂住致命（fatal）失敗。live 執行迴圈仍會因這個排空錯誤退出；節點若在運行中，則發起關閉。安全邊界上的忙碌佇列頭（busy head）確實會閂住 `Stalled`。反覆排空不是恢復策略。未完成的預留，可以在較早回呼（callback）已運行之後拒絕排空，且錯誤結果不附遞送計數。
 
-依循[失敗清理](../../../docs/developer_guide/callback_dispatch.md#failure-cleanup)之前，先保住原始失敗。live 處置期間，`Callback dispatch failed before disposal cleanup: ...` 回報既有閂鎖；`Failed to clear callback dispatch during disposal: ...` 回報清理被拒。重試處置之前，先釋放外部保留的工作。不得強制清除所有權（ownership），也不得把清理當成回滾。
+依循[失敗清理](../../../docs/developer_guide/callback_dispatch.md#failure-cleanup)之前，先保住原始失敗。live 銷毀期間，`Callback dispatch failed before disposal cleanup: ...` 回報既有閂鎖；`Failed to clear callback dispatch during disposal: ...` 回報清理被拒。重試銷毀之前，先釋放外部保留的工作。不得強制清除所有權（ownership），也不得把清理當成回滾。
 
 ## 同步命令
 
@@ -502,7 +502,7 @@ standalone client 可以把普通的 Tokio sender 轉換為 `EventSender<T>`，�
 - 鏈配置（allocation）與呼叫 vector 容量。
 - 呼叫端供給的堆積（heap）計費。
 
-payload 量測涵蓋可存取的字串與 vector 容量、遞迴 JSON 內容、詮釋資料（metadata）條目、委託（order）事件集合、可見訂簿條目與選擇權鏈條目。啟用 `defi` 時，還涵蓋直接持有的區塊鏈字串。
+payload 量測涵蓋可存取的字串與 vector 容量、遞迴 JSON 內容、詮釋資料（metadata）條目、委託（order）事件集合、可見 book 條目與選擇權鏈條目。啟用 `defi` 時，還涵蓋直接持有的區塊鏈字串。
 
 共用的 payload 儲存，可能被計入多次。資料型別名稱、主題（topic）與識別碼暴露字串切片，因此其計費涵蓋長度、不含無法存取的備用容量。遞送在途（inflight）期間，以及批次保留捕獲（capture）期間，計費持續持有。
 
@@ -528,7 +528,7 @@ payload 量測涵蓋可存取的字串與 vector 容量、遞迴 JSON 內容、�
 
 ## 譯註
 
-1. 詞彙與 [Actor](../../../docs/concepts/actors.md) 頁及 live／execution 家族對照：dispatch 譯「派發」、delivery 譯「遞送」、handler 譯「處理器（handler）」。design_principles 頁「佇列回呼（callback）派發要求」節正文有一處 delivery 舊譯「傳遞」，與本頁及 actors.md 頁尾聲明不一致，待後續統一（列 receipt 待辦）。
+1. 詞彙與 [Actor](../../../docs/concepts/actors.md) 頁及 live／execution 家族對照：dispatch 譯「派發」、delivery 譯「遞送」、handler 譯「處理器（handler）」。design_principles 頁「佇列回呼（callback）派發要求」節正文的 delivery 舊譯「傳遞」，已於 2026-10-18 家族調和批統一為「遞送」（networking／runtime_conformance／event_sourcing 等頁的「交付」同批收斂）；本頁 disposal／dispose 舊譯「處置」亦於同批統一為「銷毀」（message_bus／python_adapters 等頁基準形）。
 2. 本頁新引入之譯詞已列入 glossary C 表：admission 受理、ordinal 序號、slot 槽位、capture 捕獲、root 根、retained work 保留工作、safe boundary 安全邊界、busy head 忙碌佇列頭、latch 閂住、runaway 失控、stalled 停滯、fatal 致命、abandonment 棄置、ancestry 譜系、admission ticket 受理票券、quiescence 靜默、standalone（獨立執行）、parity 一致性——首現括注為許可的輔助，後續自然化；drain 排空、flush 沖刷、activation criterion 啟用準則、fan-out 扇出沿 design_principles 先例同列 C 表；teardown 譯「清理（teardown）」已列 glossary B 表。仍待 glossary 收錄（建議已列 receipt 待裁決）：budget 預算、cleanup 譯「清理」，以對映 EN 兩詞的區分。
 3. 原文同頁錨點（如 `#drain-boundary-design`）已改指原文路徑＋錨點——譯文標題為中文，GitHub 式錨點不匹配（同 networking／logging／event_sourcing 頁慣例）。
 4. 錯誤訊息字串（`Cannot access {resource} during {operation}...`、`Callback storage limit exceeded` 等）為 runtime 逐字輸出，連同 `{resource}`／`{operation}` 佔位符保留原文不譯。

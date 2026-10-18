@@ -216,7 +216,7 @@ sequenceDiagram
   快取插入。
 
 回呼（callback）也可能觀察到比它正在處理的事件更新的快取狀態，同步重入（synchronous reentry）
-期間亦然。傳遞順序並不提供事件時間快照，[佇列派發要求（queued dispatch requirements）](../../../docs/developer_guide/callback_dispatch.md#maintenance-and-observable-state)
+期間亦然。遞送順序並不提供事件時間快照，[佇列派發要求（queued dispatch requirements）](../../../docs/developer_guide/callback_dispatch.md#maintenance-and-observable-state)
 也不會額外提供。
 
 order book deltas 與深度快照（depth snapshot）則直接發布，`BookUpdater` 訂閱另行維護 book 狀態。
@@ -261,7 +261,7 @@ sequenceDiagram
 1. **`ExecutionClient` 提交。** adapter 透過 REST 或 WebSocket 將委託（order）送到 venue。
 1. **事件回流。** venue 以確認（acknowledgment）與成交（fill）回應。每個事件（`Accepted`、
    `Filled`、`Canceled`、`Rejected` 或 `Expired`）流經 `ExecutionEngine`，後者更新 `Cache` 中的
-   委託（order）狀態，並將事件交付給 strategy 的處理器（handler）。成交（fill）事件也會觸發
+   委託（order）狀態，並將事件遞送給 strategy 的處理器（handler）。成交（fill）事件也會觸發
    部位（position）與投資組合（portfolio）更新。
 
 #### 元件狀態管理
@@ -452,9 +452,9 @@ classDiagram
 現行派發模型的約束，並非安全的別名（aliasing）保證。
 :::
 
-對佇列派發（queued dispatch）而言，僅釋放 actor 守衛並不能建立安全的傳遞邊界：外層包裹的
+對佇列派發（queued dispatch）而言，僅釋放 actor 守衛並不能建立安全的遞送邊界：外層包裹的
 可變 runtime 借用也必須結束。在巢狀扇出（nested fan-out）期間，訂閱者的加入順序本身無法保留
-發布順序。待處理的傳遞需要註冊與生命週期身份，才能落實
+發布順序。待處理的遞送需要註冊與生命週期身份，才能落實
 [派發要求（dispatch requirements）](../../../docs/developer_guide/callback_dispatch.md)。
 
 ### 訊息傳遞

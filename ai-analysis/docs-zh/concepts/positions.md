@@ -101,7 +101,7 @@
 
 - 正值表示 `LONG` 部位（position）。
 - 負值表示 `SHORT` 部位（position）。
-- 零表示 `FLAT`（已平倉）部位（position）。
+- 零表示 `FLAT`（已關閉）部位（position）。
 
 ```python
 # Example: Position aggregation
@@ -354,7 +354,7 @@ Rust 呼叫端可用 `try_notional_value()` 處理這些計算錯誤；計算失
 - `signed_qty`：帶符號的部位（position）大小（`LONG` 為正，`SHORT` 為負）。
 - `peak_qty`：當前開倉-平倉週期內達到的最大數量。
 - `is_open`：部位（position）當前是否開倉中。
-- `is_closed`：部位（position）是否已平倉（`FLAT`）。
+- `is_closed`：部位（position）是否已關閉（`FLAT`）。
 - `is_long`：部位（position）方向是否為 `LONG`。
 - `is_short`：部位（position）方向是否為 `SHORT`。
 
@@ -382,7 +382,7 @@ Rust 呼叫端可用 `try_notional_value()` 處理這些計算錯誤；計算失
 - `ts_init`：部位（position）初始化時刻。
 - `ts_opened`：部位（position）開倉時刻。
 - `ts_last`：最後更新時間戳。
-- `ts_closed`：部位（position）平倉時刻（若已平倉）。
+- `ts_closed`：部位（position）平倉時刻（若已關閉）。
 - `duration_ns`：開倉到平倉的持續時間（奈秒），開倉中為零。
 
 ### 相關資料

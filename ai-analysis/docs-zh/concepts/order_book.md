@@ -52,7 +52,7 @@ self.subscribe_book_depth(instrument_id, BookType.L2_MBP, managed=False)
 self.subscribe_book_at_interval(instrument_id, BookType.L2_MBP, interval_ms=1000)
 ```
 
-每種訂閱類型會把資料交付給對應的處理器（handler）：
+每種訂閱類型會把資料遞送給對應的處理器（handler）：
 
 ```python
 def on_book_deltas(self, deltas: OrderBookDeltas) -> None: ...
@@ -72,10 +72,10 @@ def on_book(self, order_book: OrderBook) -> None: ...
 
 共用同一來源的消費端必須在 client、book 型別、深度與訂閱參數上一致。`depth=None` 選擇 adapter 預設值；它不是萬用字元，不會匹配明確指定的深度。當來源的所有消費端都未受管理時，不同 client 可以使用不同配置。退訂一個消費端時，只要仍有其他消費端需要，來源會繼續保留。
 
-間隔交付（interval delivery）訂閱 delta，並以計時器定期發布快取的 book。`OrderBookDepth` 事件不會更新那份由 delta 管理的 book，回測期間也是如此。
+間隔遞送（interval delivery）訂閱 delta，並以計時器定期發布快取的 book。`OrderBookDepth` 事件不會更新那份由 delta 管理的 book，回測期間也是如此。
 
 - **只有深度的重放**：使用 `subscribe_book_depth` 與 `on_book_depth`。
-- **間隔交付**：供給 `OrderBookDeltas`；必要時先將深度快照（depth snapshot）轉換為帶快照旗標的 delta 再重放。
+- **間隔遞送**：供給 `OrderBookDeltas`；必要時先將深度快照（depth snapshot）轉換為帶快照旗標的 delta 再重放。
 
 feed 中斷或恢復期間，間隔計時器可以繼續發布最後一次快取的 book。
 
@@ -289,7 +289,7 @@ let filtered = book.filtered_view(Some(&combined), None, None, None, None);
 
 - 原文對 API 參考站的站內絕對連結（`/docs/python-api-latest/model/book.html`）在譯文中改寫為完整的 `https://nautilustrader.io/docs/...` URL，連結目標相同（站內相對前綴在譯文位置無法解析；同 execution.md／strategies.md 慣例）。
 - 原文同頁錨點（`#status-and-time-filtering`）改指原文 `docs/` 路徑附錨點（同 positions.md 慣例）。
-- 本頁引入、glossary 尚未登錄的暫譯：過濾檢視（filtered view）、交叉（crossed）、鎖定市場（locked market）、階梯（ladder）快取、平價轉換（parity transform），以及本版新增——managed book／managed 訂閱（managed subscription）、間隔交付（interval delivery）、完整清空（full clear）、帶快照旗標的清空（snapshot-flagged clear）、單側清空（side clear）、快照回報（snapshot report）、quote-quantity 委託（order）、active-local 委託（order）——建議列入 glossary（見本頁 receipt）。
+- 本頁引入、glossary 尚未登錄的暫譯：過濾檢視（filtered view）、交叉（crossed）、鎖定市場（locked market）、階梯（ladder）快取、平價轉換（parity transform），以及本版新增——managed book／managed 訂閱（managed subscription）、間隔遞送（interval delivery）、完整清空（full clear）、帶快照旗標的清空（snapshot-flagged clear）、單側清空（side clear）、快照回報（snapshot report）、quote-quantity 委託（order）、active-local 委託（order）——建議列入 glossary（見本頁 receipt）。
 - 本版同步 API 改名：`OrderBookDepth10`→`OrderBookDepth`、`subscribe_book_depth10`→`subscribe_book_depth`（新增 `managed` 參數）；「高水位（high-water）」沿 glossary 既有 B 詞「高水位（high-watermark）」詞族（原文此頁拼法為 high-water）；「亂序」「過時」沿 reconciliation.md 先例。
 - `order book`／`book`／`delta`／`BBO`／`market-by-order`／`market-by-price` 依 glossary A 類保留英文；譯文不出現「訂簿」。
 - 本頁範例為 v2 淺層 import 樣式（`from nautilus_trader.model import ...`），無 v1 `nautilus_trader.(model|common).<深層>` import 殘留。

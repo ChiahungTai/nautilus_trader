@@ -102,7 +102,7 @@ Python 方法 `unrealized_pnl`、`total_pnl` 與 `net_exposure` 接受可選的 
 | `snapshots(account_id)`                          | 按發布順序排列的已記錄帳戶快照。                       |
 | `missing_price_instruments(venue, account_id)`   | 被標記為無法定價的金融商品（instrument）。             |
 
-多頭貢獻其名目金額（notional），空頭貢獻其相反數。已平倉的部位（position）會被跳過。
+多頭貢獻其名目金額（notional），空頭貢獻其相反數。空倉（flat）的部位（position）會被跳過。
 
 對未知帳戶，帳戶範圍的 `equity()` 查詢回傳 `{}`。對已知帳戶，若精確快照估值失敗則拋出 `RuntimeError`，而不是把失敗呈現為空權益。
 

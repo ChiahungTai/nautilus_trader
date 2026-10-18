@@ -204,7 +204,7 @@ def on_option_chain(self, chain) -> None:
   慣例，以及作為 ATM 種子的 `underlying_price`。
 - 對應相同金融商品（instrument）ID 的 `CryptoOption` 或 `OptionContract` 金融商品（instrument）。
 
-當選擇權訂簿快照或報價寫入為 `QuoteTick`、且 `option_summary` 訊息寫入為 `OptionGreeks` 時，Tardis 重放即滿足此契約。
+當選擇權 book 快照或報價寫入為 `QuoteTick`、且 `option_summary` 訊息寫入為 `OptionGreeks` 時，Tardis 重放即滿足此契約。
 
 > The backtest does not download or request missing catalog data during the run.
 
@@ -253,7 +253,7 @@ self.subscribe_option_chain(
 > Matching is quote-driven for options. Market orders and marketable limits fill as takers against
 > the opposing replayed BBO.
 
-選擇權的撮合由報價驅動：市價委託（market order）與可立即撮合的限價委託（limit order）以 taker 身分對反向的重放 BBO 成交（fill）。被動限價委託（limit order）掛在模擬訂簿上，當後續 BBO 更新穿越限價時，可以 maker 身分成交（fill）。此模型不為選擇權模擬 L2 佇列位置（queue position）。
+選擇權的撮合由報價驅動：市價委託（market order）與可立即撮合的限價委託（limit order）以 taker 身分對反向的重放 BBO 成交（fill）。被動限價委託（limit order）掛在模擬 book 上，當後續 BBO 更新穿越限價時，可以 maker 身分成交（fill）。此模型不為選擇權模擬 L2 佇列位置（queue position）。
 
 結構性選擇權手續費模型（fee model）配置在模擬 venue 上，不從 venue 名稱推斷：
 

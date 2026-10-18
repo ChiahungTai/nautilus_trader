@@ -357,6 +357,6 @@ PostgreSQL 與 Redis 快取資料庫實作支援 `CustomData`。
 - 「信封（envelope）」為 B 詞，語境源頭正是本頁（`CustomData` JSON 外殼），glossary 已收錄。
 - schema 依資料工程生態慣例保留英文（Arrow schema／hardcoded schemas），與 docs-zh corpus 既有用法一致。
 - 「抽取器（extractor）」最初由本頁引入，現已收錄 glossary；「同 binary（same-binary）」指編譯進主執行檔的 Rust 型別，binary 保留原文。
-- 「後備（fallback）」沿 corpus 既有用法自然化（多檔既有裸用）；「持久化（persistence）」為既有自然化用語，與 B 詞「持久（durable）」的交付語義不同。
+- 「後備（fallback）」沿 corpus 既有用法自然化（多檔既有裸用）；「持久化（persistence）」為既有自然化用語，與 B 詞「持久（durable）」的遞送語義不同。
 - 本次對齊新引入：「關閉時升級（promotion on close）」（指 Feather session 於關閉之際升級為 Parquet 的預設行為）與「非不相交（non-disjoint）」（catalog 對 `ts_init` 區間重疊的拒絕理由，與 data/index.md「重疊保護 `OSError`」同族語義）皆已入 glossary B 表（2026-10-18 批次六收編）；「暫存（staging）」自然化；Feather session 的 session 依 corpus 慣例保留原文。
 - 本頁無 Python import 範例，無 v1 深 import 殘留。

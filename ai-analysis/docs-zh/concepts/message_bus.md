@@ -31,7 +31,7 @@ Nautilus 將市場資料主題（topic）放在 `data` 根之下。live 資料�
 
 長請求、分組請求與聚合鏈可以在父請求完成之前拆分、轉換資料再匯回。這些訊息仍是資料訊息，但並不宣稱與一般即時發布相同的 live 順序與時序語義。
 
-相關聯的請求回應透過以關聯 ID（correlation ID）為鍵的回應處理器（handler）交付。`data.response` 主題（topic）是回應發布的捕捉通道，不是 pipeline 資料路徑。
+相關聯的請求回應透過以關聯 ID（correlation ID）為鍵的回應處理器（handler）遞送。`data.response` 主題（topic）是回應發布的捕捉通道，不是 pipeline 資料路徑。
 
 ## 訊息完整性
 

@@ -709,42 +709,42 @@ factory 會收到一個向下轉型的 `ClientConfig`，與唯讀的 [`CacheView
 
 ### Order book 恢復的所有權（ownership）
 
-[`nautilus_live::book`](../../../crates/live/src/book/mod.rs) 提供共享的恢復機制。將 venue 專屬的訂簿同步與恢復，保持在各 adapter 的 `src/book/` 之內，由串流處理器（handler）派發指令與幀。
+[`nautilus_live::book`](../../../crates/live/src/book/mod.rs) 提供共享的恢復機制。將 venue 專屬的 book 同步與恢復，保持在各 adapter 的 `src/book/` 之內，由串流處理器（handler）派發指令與幀。
 
-#### 逐訂簿同步
+#### 逐 book 同步
 
-`BookSync` 持有單一訂簿的相位（等待第一個快照、在某個 venue 位置已同步、或恢復中）、其擱置中的快照，以及其恢復狀態。它不執行任何 I/O，因此 [L0 屬性測試（property test）](../../../docs/developer_guide/spec_data_testing.md#validation-levels)能以任意的訂閱、快照、缺口、拒絕、重連與截止時間排程驅動它。
+`BookSync` 持有單一 book 的相位（等待第一個快照、在某個 venue 位置已同步、或恢復中）、其擱置中的快照，以及其恢復狀態。它不執行任何 I/O，因此 [L0 屬性測試（property test）](../../../docs/developer_guide/spec_data_testing.md#validation-levels)能以任意的訂閱、快照、缺口、拒絕、重連與截止時間排程驅動它。
 
-失去同步的訂簿需要一個擁有者：一個執行中的恢復，或一個已武裝的快照截止時間。`BookSync::gap` 只有在兩者皆不存在時才請求恢復，而 `BookSync::claim` 一次只容許一個執行中的恢復，因此重複的缺口回報，無法啟動相互競爭的恢復。只在有監視器檢查它的地方武裝截止時間，否則訂簿會持有一個永不行動的擁有者。過時串流回報，涵蓋每個沒有執行中恢復擁有的訂簿。
+失去同步的 book 需要一個擁有者：一個執行中的恢復，或一個已武裝的快照截止時間。`BookSync::gap` 只有在兩者皆不存在時才請求恢復，而 `BookSync::claim` 一次只容許一個執行中的恢復，因此重複的缺口回報，無法啟動相互競爭的恢復。只在有監視器檢查它的地方武裝截止時間，否則 book 會持有一個永不行動的擁有者。過時串流回報，涵蓋每個沒有執行中恢復擁有的 book。
 
-- OKX、Polymarket、Binance、Hyperliquid、Bybit 與 AX Exchange，為每個訂簿各持有一個 `BookSync`。
+- OKX、Polymarket、Binance、Hyperliquid、Bybit 與 AX Exchange，為每個 book 各持有一個 `BookSync`。
 - Derive 為每個精確的 wire channel 各持有一個 `BookSync`，由參數相符的 delta 與深度消費者共享。
 - Betfair 為每個市場各持有一個 `BookSync`，因為它對整個市場成像。
-- Lighter 在其處理器（handler）擁有的追蹤器之內，為每個訂簿各持有一個 `BookRecoveryState`。
+- Lighter 在其處理器（handler）擁有的追蹤器之內，為每個 book 各持有一個 `BookRecoveryState`。
 
 #### 啟動恢復
 
-一個 `BookSync` 訂簿的恢復，經過四個步驟，且訂簿可以在任兩步之間停下：
+一個 `BookSync` book 的恢復，經過四個步驟，且 book 可以在任兩步之間停下：
 
-1. **標記**：`BookSync::gap` 將訂簿移入 `Recovering`，在此相位它不發布任何東西。
-1. **請求**：同一個呼叫，只有在沒有執行中的恢復、也沒有已武裝的快照截止時間擁有該訂簿時，才回傳 `BookSequenceOutcome::Recover`。請求本身不授予所有權（ownership），因此在某個事件段（episode）被認領之前，後續呼叫會再次回傳 `Recover`。
-1. **認領**：`BookSync::claim` 容許一個事件段（episode）；它隨即擁有該訂簿，並終結任何擱置中的快照等待。
+1. **標記**：`BookSync::gap` 將 book 移入 `Recovering`，在此相位它不發布任何東西。
+1. **請求**：同一個呼叫，只有在沒有執行中的恢復、也沒有已武裝的快照截止時間擁有該 book 時，才回傳 `BookSequenceOutcome::Recover`。請求本身不授予所有權（ownership），因此在某個事件段（episode）被認領之前，後續呼叫會再次回傳 `Recover`。
+1. **認領**：`BookSync::claim` 容許一個事件段（episode）；它隨即擁有該 book，並終結任何擱置中的快照等待。
 1. **執行**：adapter 在其 task 範圍內，為已認領的事件段（episode）spawn `BookRecovery::run`。
 
-Binance 在偵測到缺口的同一步驟就認領：對未同步訂簿的每個 diff 都嘗試 `claim`，而它在有事件段（episode）執行時拒絕。
+Binance 在偵測到缺口的同一步驟就認領：對未同步 book 的每個 diff 都嘗試 `claim`，而它在有事件段（episode）執行時拒絕。
 
-當恢復無法啟動時，讓訂簿保有能力再次請求：
+當恢復無法啟動時，讓 book 保有能力再次請求：
 
-- 在認領之前，先檢查替換所需的條件（如 socket、channel 或 token）。提早回傳會讓訂簿保持無擁有者。
-- 對未同步訂簿的每個增量更新，都經過 `BookSync::gap` 處理——包括它已在恢復中時抵達的更新。只依相位抑制一個更新，會讓訂簿落入無人擁有的擱淺狀態：其輸出將持續變暗，直到某個快照恰好抵達。
-- 若 task 範圍拒絕已認領事件段（episode）的 task，就取消該事件段。例如，在事件段的取消 token 上使用 drop guard；該 task 取得此 guard 的所有權（ownership）。一個沒有 task 的執行中事件段，會擁有訂簿並拒絕之後的每次認領。
-- 退訂或關閉之後，不啟動任何東西。移除訂簿會取消其事件段，而已關閉的 task 範圍會拒絕該 task，因此 drop guard 會取消遲來的認領。
+- 在認領之前，先檢查替換所需的條件（如 socket、channel 或 token）。提早回傳會讓 book 保持無擁有者。
+- 對未同步 book 的每個增量更新，都經過 `BookSync::gap` 處理——包括它已在恢復中時抵達的更新。只依相位抑制一個更新，會讓 book 落入無人擁有的擱淺狀態：其輸出將持續變暗，直到某個快照恰好抵達。
+- 若 task 範圍拒絕已認領事件段（episode）的 task，就取消該事件段。例如，在事件段的取消 token 上使用 drop guard；該 task 取得此 guard 的所有權（ownership）。一個沒有 task 的執行中事件段，會擁有 book 並拒絕之後的每次認領。
+- 退訂或關閉之後，不啟動任何東西。移除 book 會取消其事件段，而已關閉的 task 範圍會拒絕該 task，因此 drop guard 會取消遲來的認領。
 
 #### 恢復狀態與重試預算
 
-在 adapter 既有狀態鎖或擁有 task 之下，為每個已訂閱訂簿保留一個 `BookRecoveryState`。直接儲存它，或存放在共享的逐訂簿 `BookSync` 之內。它容許一個執行中的恢復，並取消過時的工作。訂簿絕不會終結於失敗狀態。
+在 adapter 既有狀態鎖或擁有 task 之下，為每個已訂閱 book 保留一個 `BookRecoveryState`。直接儲存它，或存放在共享的逐 book `BookSync` 之內。它容許一個執行中的恢復，並取消過時的工作。book 絕不會終結於失敗狀態。
 
-`BookRecovery::run` 擁有替換嘗試、子取消 token、快照等待、退避與重試上限。它在 180 秒內最多進行八次嘗試。該預算耗盡之後，重試間隔從一分鐘倍增至十五分鐘。重試持續進行，直到訂簿接受某個快照，或該事件段（episode）被取消。被分類器拒絕的錯誤，直接進入該間隔。
+`BookRecovery::run` 擁有替換嘗試、子取消 token、快照等待、退避與重試上限。它在 180 秒內最多進行八次嘗試。該預算耗盡之後，重試間隔從一分鐘倍增至十五分鐘。重試持續進行，直到 book 接受某個快照，或該事件段（episode）被取消。被分類器拒絕的錯誤，直接進入該間隔。
 
 預算之後的每次嘗試，都有 `max(snapshot_timeout, 60 秒)` 的界限。如此，停滯的寫入或被停用的快照截止時間，都無法阻止重試。adapter 提供替換操作與錯誤分類器。
 
@@ -752,11 +752,11 @@ Binance 在偵測到缺口的同一步驟就認領：對未同步訂簿的每個
 
 #### 快照接受
 
-僅有已確認的寫入，永遠無法建立可用的訂簿。依以下順序協調替換與接受：
+僅有已確認的寫入，永遠無法建立可用的 book。依以下順序協調替換與接受：
 
 1. 替換之前，關閉 `SnapshotGate`。
 1. 在預期的連線確認訂閱寫入之後，開啟該閘門（gate）。
-1. 在啟動恢復的同一個所有權（ownership）邊界之下接受快照，然後替換所有層級——包括空快照的情況。
+1. 在啟動恢復的同一個所有權（ownership）邊界之下接受快照，然後替換所有檔位——包括空快照的情況。
 
 `PendingSnapshot` 在快照被接受、或擱置擁有者被移除時，取消初始等待。
 
@@ -765,18 +765,18 @@ Binance 在偵測到缺口的同一步驟就認領：對未同步訂簿的每個
 adapter 擁有定序、channel 路由、wire 指令、確認（acknowledgement）關聯與快照解析。共享型別描述驗證與監控的結果：
 
 - `BookSequenceOutcome`：接受、抑制或恢復。各 adapter 保留自己的驗證規則與缺口診斷。
-- `BookSyncSignal`：單一訂簿的過時串流或缺少快照。
+- `BookSyncSignal`：單一 book 的過時串流或缺少快照。
 
 - **Lighter**：保留訂閱世代，以及控制確認／型別化快照的關聯。
 - **OKX**：保留其已記錄成文件的[確認（acknowledgement）關聯限制](../../../docs/integrations/okx.md#snapshot-correlation-limitation)。
-- **Hyperliquid**：將每個 `l2Book` 幀都視為快照。在啟用過時串流恢復時，其串流健康監視器會為過時的 delta 訂簿啟動恢復。
-- **Betfair**：每條連線只承載一個市場訂閱，因此替換會對每個市場重新成像。各恢復加入一個擱置中的成像請求，而不是寫出相互競爭的訂閱。重連時，已同步的訂簿從訂閱的時鐘恢復。
-- **AX Exchange**：將每個 L2 與 L3 幀都視為快照，並跨 client 重連保留訂簿，因為其 WebSocket client 會在連線時重放訂閱。
+- **Hyperliquid**：將每個 `l2Book` 幀都視為快照。在啟用過時串流恢復時，其串流健康監視器會為過時的 delta book 啟動恢復。
+- **Betfair**：每條連線只承載一個市場訂閱，因此替換會對每個市場重新成像。各恢復加入一個擱置中的成像請求，而不是寫出相互競爭的訂閱。重連時，已同步的 book 從訂閱的時鐘恢復。
+- **AX Exchange**：將每個 L2 與 L3 幀都視為快照，並跨 client 重連保留 book，因為其 WebSocket client 會在連線時重放訂閱。
 - **Derive**：只在完整快照的時間戳前進時接受它們，並跨重連保留該下限。時間戳有前進的空快照視為更新。替換在既有 socket 上使用一對退訂／訂閱。計時器預設值與通知關聯限制，見 [Derive order book 恢復](../../../docs/integrations/derive.md#order-book-recovery)。
 
 各 adapter 分屬兩個恢復家族，決定壓力 harness 可用的 oracle：
 
-- 推送（push）（OKX、Polymarket、Lighter、Hyperliquid、Bybit、Betfair、AX Exchange、Derive）：替換即重新訂閱，由 venue 串流交付快照。
+- 推送（push）（OKX、Polymarket、Lighter、Hyperliquid、Bybit、Betfair、AX Exchange、Derive）：替換即重新訂閱，由 venue 串流遞送快照。
 - 拉取（pull）（Binance）：diff 串流保持訂閱。替換抓取 REST 快照，而 adapter 只在其緩衝的 diff 從 `lastUpdateId` 無縫接續時，才接受該快照。
 
 #### Task 壽命與取消
@@ -787,10 +787,10 @@ adapter 擁有定序、channel 路由、wire 指令、確認（acknowledgement�
 
 實作此機制的 adapter 共享名稱與調校，讓維運者在 venue 之間移動時，不需要重新學習行為：
 
-- 將訂簿同步狀態，保存在 `src/book/sync.rs` 的 `BookSyncTracker` 之後。
+- 將 book 同步狀態，保存在 `src/book/sync.rs` 的 `BookSyncTracker` 之後。
 - 以 `book_snapshot_timeout_secs` 等待快照，預設為 `nautilus_live::book` 中共享的 `DEFAULT_BOOK_SNAPSHOT_TIMEOUT_SECS`（10 秒）。該值依部署保持可調。
 - 將零逾時視為所有等待路徑上的快照截止時間停用。這包括共享 runner 之外的 adapter 自有發送與快照等待。沒有截止時間時，那些等待只在取消時解決。共享 runner 仍以其 180 秒初始預算，與其後一分鐘的嘗試界限，約束恢復。
-- 將 live 壓力 harness 保存在 `tests/stress/book_stress.rs`，作為 `<venue>-book-stress` 測試 target。[訂簿同步符合規範（conformance）](../../../docs/developer_guide/spec_data_testing.md#order-book-sync-conformance)規格，定義了它檢查的合約與它強制的故障。
+- 將 live 壓力 harness 保存在 `tests/stress/book_stress.rs`，作為 `<venue>-book-stress` 測試 target。[Order book 同步符合規範（conformance）](../../../docs/developer_guide/spec_data_testing.md#order-book-sync-conformance)規格，定義了它檢查的合約與它強制的故障。
 
 ### 執行 client
 
@@ -1081,7 +1081,7 @@ runtime 對帳（reconciliation）在快取的成交（fill）或成交（fill�
 
 #### 事件排序與去重
 
-venue 可能透過委託（order）回應、私有串流、查詢與對帳（reconciliation）結果，回報同一個轉換。依穩定的 venue 身分去重，而不是依傳遞該更新的傳輸：
+venue 可能透過委託（order）回應、私有串流、查詢與對帳（reconciliation）結果，回報同一個轉換。依穩定的 venue 身分去重，而不是依遞送該更新的傳輸：
 
 - 成交（fill）使用 venue 的交易或撮合 ID。當 venue 不保證全域唯一時，加入帳戶、金融商品（instrument）或產品身分。
 - 當 live 派發與對帳（reconciliation）路徑可能重疊時，在兩者之間共享成交（fill）身分。

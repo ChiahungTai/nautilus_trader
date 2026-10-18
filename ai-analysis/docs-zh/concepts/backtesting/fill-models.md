@@ -17,7 +17,7 @@ NautilusTrader 對限價委託（order）的成交（fill）資格、一 tick �
 
 ## 依 book 型別而異的行為
 
-有 L2 或 L3 資料時，錄製的 book 提供價位層級與量。撮合引擎（matching engine）走過這些層級，而
+有 L2 或 L3 資料時，錄製的 book 提供價格檔位與量。撮合引擎（matching engine）走過這些檔位，而
 `prob_fill_on_limit` 可以用來建模「一張被觸及的限價單是否成交（fill）」。`prob_slippage` 不適用，
 因為 book 本身已決定了價格影響。
 
@@ -56,7 +56,7 @@ NautilusTrader 對限價委託（order）的成交（fill）資格、一 tick �
 | `OneTickSlippageFillModel` | 在最佳價差一 tick 之處提供無限量。 |
 | `ProbabilisticFillModel` | 選擇最佳價，或差一 tick 的價格。 |
 | `TwoTierFillModel` | 在最佳價放 10 個單位，其餘差一 tick。 |
-| `ThreeTierFillModel` | 跨三個層級放 50、30、20 個單位。 |
+| `ThreeTierFillModel` | 跨三個檔位放 50、30、20 個單位。 |
 | `LimitOrderPartialFillModel` | 在最佳價放 5 個單位，其餘差一 tick。 |
 | `SizeAwareFillModel` | 在委託（order）量為 10 單位處改變 book 形狀。 |
 | `CompetitionAwareFillModel` | 在最佳價暴露 1,000 單位中可配置的比例。 |
@@ -69,7 +69,7 @@ NautilusTrader 對限價委託（order）的成交（fill）資格、一 tick �
 **金融商品（instrument）規模**：層級大小是以金融商品（instrument）數量單位表示的模型常數。使用分層模型之前，請先確認它們適合
 該金融商品（instrument）的規模。
 
-合成 book 會略過任何位於金融商品（instrument）`min_price` 與 `max_price` 之外的價位層級；當金融商品
+合成 book 會略過任何位於金融商品（instrument）`min_price` 與 `max_price` 之外的價格檔位；當金融商品
 （instrument）不允許零或負價格時，也會略過這類價格。
 
 `CompetitionAwareFillModel` 接受 `[0.0, 1.0]` 範圍內的 `liquidity_factor` 值，預設為 `0.3`，並會
@@ -188,7 +188,7 @@ model。
 ## 合成 order book
 
 在判定成交（fill）之前，撮合引擎（matching engine）會向模型請求一個可選的合成 order book。若模型
-回傳 book，引擎就對其層級成交（fill）；若回傳 `None`，引擎使用錄製的 book。
+回傳 book，引擎就對其檔位成交（fill）；若回傳 `None`，引擎使用錄製的 book。
 
 :::warning[合成 book 消耗]
 逐層的 `liquidity_consumption` 追蹤，不適用於合成的模型 book。自訂模型必須在其回傳的 book 中，

@@ -16,7 +16,7 @@
 
 引擎為這些假設提供兩個控制：
 
-- `liquidity_consumption=True` 追蹤每個價位層級被消耗的顯示量（displayed size）。
+- `liquidity_consumption=True` 追蹤每個價格檔位被消耗的顯示量（displayed size）。
 - 為成交（fill）模型（fill model）固定 `random_seed`，可讓該模型的機率決策可重複。它不配置該模型以外的
   隨機性或執行順序。
 
@@ -27,19 +27,19 @@
 
 ### L2 與 L3 book
 
-有深度資料時，市價型委託（order）會走過交叉的 book 層級。限價型委託（order）在作為 taker 時收到
+有深度資料時，市價型委託（order）會走過交叉的 book 檔位。限價型委託（order）在作為 taker 時收到
 交叉的 book 價格，在作為 maker 時使用其限價。
 
 | 委託（order）型別 | 成交（fill）行為 |
 | ---------------------- | ----------------------------------------------------------------- |
-| `MARKET` | 作為 taker 走過交叉的 book 層級。 |
+| `MARKET` | 作為 taker 走過交叉的 book 檔位。 |
 | `MARKET_TO_LIMIT` | 走過 book，之後以首次成交（fill）價讓剩餘數量掛著。 |
-| `LIMIT` | 作為 taker 用交叉層級，或作為 maker 用限價。 |
-| `STOP_MARKET` | 觸發後走過交叉層級。 |
+| `LIMIT` | 作為 taker 用交叉檔位，或作為 maker 用限價。 |
+| `STOP_MARKET` | 觸發後走過交叉檔位。 |
 | `STOP_LIMIT` | 觸發後使用限價型規則。 |
-| `MARKET_IF_TOUCHED` | 觸發後走過交叉層級。 |
+| `MARKET_IF_TOUCHED` | 觸發後走過交叉檔位。 |
 | `LIMIT_IF_TOUCHED` | 觸發後使用限價型規則。 |
-| `TRAILING_STOP_MARKET` | 啟動（activation）並觸發後走過交叉層級。 |
+| `TRAILING_STOP_MARKET` | 啟動（activation）並觸發後走過交叉檔位。 |
 | `TRAILING_STOP_LIMIT` | 啟動（activation）並觸發後使用限價型規則。 |
 
 當可用的交叉量小於剩餘數量時，深度委託（order）可以部分成交（fill）。
@@ -121,7 +121,7 @@ venue = BacktestVenueConfig(
 - SELL：`bid - (points * price_increment)`
 
 對價格最小變動單位（price increment）為 0.01 的金融商品（instrument），100 點允許一張 BUY 最多在
-當前 ask 之上 1.00 成交（fill）。邊界之外的層級會被排除，因此委託（order）可能保持部分成交（fill）。
+當前 ask 之上 1.00 成交（fill）。邊界之外的檔位會被排除，因此委託（order）可能保持部分成交（fill）。
 
 - 市價委託（market order）在被處理時取得其邊界。
 - Stop-market 委託（order）則在觸發時取得邊界，使用當時的 bid 或 ask。
@@ -155,8 +155,8 @@ venue = BacktestVenueConfig(
 )
 ```
 
-在 `liquidity_consumption=True` 下，引擎為每個價位層級記錄原始量與已消耗量。可用量為
-`original_size - consumed`。該層級新鮮的 book 更新，會把記錄重置為新的顯示量（displayed size）。
+在 `liquidity_consumption=True` 下，引擎為每個價格檔位記錄原始量與已消耗量。可用量為
+`original_size - consumed`。該檔位新鮮的 book 更新，會把記錄重置為新的顯示量（displayed size）。
 
 ### L1 被動方（passive）成交（fill）
 
@@ -181,7 +181,7 @@ venue = BacktestVenueConfig(
 共享該量，而不是讓每張委託（order）都消耗完整的 trade。
 
 對 L2 與 L3 book，觸發用的 trade 可能已經消耗了顯示深度。引擎會在被觸發的委託（order）使用剩餘
-層級之前，先扣除該部分量。當較新的 book 更新已經反映該 trade 時，引擎會跳過這項調整。
+檔位之前，先扣除該部分量。當較新的 book 更新已經反映該 trade 時，引擎會跳過這項調整。
 
 成交（fill）模型（fill model）回傳的合成 book，不使用逐層消耗追蹤。模型必須自行表達其流動性假設。
 

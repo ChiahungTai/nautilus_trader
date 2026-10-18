@@ -17,7 +17,7 @@
 |----|------|
 | bar / bars | OHLCV 聚合單位（afml 慣例：不譯「棒」） |
 | tick / quote tick / trade tick | 逐筆數據 |
-| order book | 訂簿（與 `OrderBook` 型別一致，保留英文） |
+| order book | 訂簿（與 `OrderBook` 型別一致，保留英文）——prose 一律保留英文「order book」／「book」，中譯「訂簿」不用於譯文正文（2026-10-18 家族調和裁定：corpus 保留英文 439 處 vs「訂簿」80 處，dg 家族舊用形已回退；「訂簿」僅存於 B 詞複合「暗訂簿（dark book）」與各頁 A 類宣告譯註） |
 | actor | NT 元件模型核心詞（`Actor`） |
 | strategy | （`Strategy`） |
 | venue | 交易場所（保持英文——與 `Venue` 型別族群一致；prose 首現可括注「venue（交易場所）」一次） |
@@ -38,7 +38,7 @@
 | greeks / docstring / front matter / GIL / wheel / sdist / shebang / kebab-case / snake_case / tick scheme / quanto / soak / trace / figure / tracing / tracing subscriber / schema / ATM（at-the-money，價平） | 生態專名（Sigstore／cosign／SBOM／markdownlint／ATX／MDX 等 OSS 專名同此規則） |
 | debug build | 對稱 release build 條目保留英文 |
 | sink / keepalive | 網路生態詞 |
-| book / order book deltas | 訂簿語境 |
+| book / order book deltas | 訂簿語境——prose 保留英文 book（同 order book 條 2026-10-18 家族調和裁定） |
 | workspace / release build / node runner | Rust/部署生態詞 |
 | quote / trade | tick 資料族（`QuoteTick`/`TradeTick`） |
 | out-of-tree / in-tree | 樹外／樹內 adapter（保留英文；prose 首現括注一次，如「樹外（out-of-tree）adapter」） |
@@ -304,7 +304,7 @@
 | jitter | 抖動（jitter） |
 | redaction | 去識別化（redaction） |
 | mutual TLS | 雙向 TLS（mutual TLS） |
-| durable | 持久（durable）——**僅交付語義首現括注**（與 C 類「持久化（persistence）」同形，故不入機械 gate） |
+| durable | 持久（durable）——**僅遞送語義首現括注**（與 C 類「持久化（persistence）」同形，故不入機械 gate） |
 | availability edge | 可用性邊（availability edge） |
 | loopback | 回送（loopback） |
 | burst | 叢發（burst） |
@@ -420,7 +420,7 @@
 | documentation | 文件（「文檔集」為本 corpus 自稱慣例，不變） |
 | 運作中 / 剩餘量 / 種子事件 / 翻轉情境 / 帳戶狀態 / 派發 | working／leaves（`leaves_qty` 語境）／seed event／flip case（＝position flip，上游同義改稱）／account state／dispatch |
 | 線性 / 反向 / 賣權 / 買權 / 權利金 / 差價合約 / 現貨 / 合成 / 穩定幣 / 代幣化資產 / 日曆・垂直・跨商品價差 / 單調 / 種子 / 交錯 / 稽核 / 條目 / 勝率 / 直方圖 / 渲染器 / 主題 / 擔保品 / 淨額化 / 帳戶整體 / 投注金額 |
-| 生命週期 / 開倉-平倉週期 / 結單 / 後備資料庫 / 參考計數 / 沖刷 / 直譯器 / 日誌輪替 / 日誌等級 / 特徵萃取器 / 原子計數器 / 歸檔週期 |
+| 生命週期 / 開倉-平倉週期 / 結單 / 後備資料庫 / 參考計數 / 沖刷 / 直譯器 / 日誌輪替 / 日誌等級 / 特徵萃取器 / 原子計數器 / 封存週期（archive 動詞 2026-10-18 家族調和統一「封存」——reports 頁舊「歸檔」已收斂，event_sourcing／positions 家族基準形） |
 | 轉倉 / 連續期貨 / 轉換（transition） / 段 / 回溯・前推 / 收益率曲線 / 持有成本 / 暖機 / 二元市場 / 美化列印 / 乘數 / 切片 / 後備 | roll／continuous future／transition／segment／backward・forward／yield curve／cost of carry／warm-up／binary market／pretty printing／multiplier／slice／fallback | lifecycle／open-close cycle／broker statement／backing database／reference counting／flush／interpreter／log rotation／log level／feature extractor／atomic counter／archived cycle |
 | DST | 確定性模擬測試——僅首現括注（縮寫 DST 到處保留） | linear／inverse／put／call／premium／CFD／spot／synthetic／stablecoin／tokenized asset／calendar・vertical・inter-commodity spread |
 | signal / custom data / replay / back-pressure / lookback window / bounded | 訊號／自訂資料／重放／背壓／回看窗口／有界 |
@@ -501,7 +501,7 @@
 | canonical path | 標準路徑（shell 頁系統工具表列名，一處裸用——待補注後升 B） |
 | suppression | 抑制（ShellCheck 與 lint 名詞語境，shell 頁首現括注；一般動詞語境全 corpus 自然化不括注，不入機械 gate） |
 | volume（bar 與 trade tick 資料語境） | 成交量（市場資料語境；fill quantity＝成交（fill）數量為不同概念——codex F1 裁定 2026-10-18） |
-| tier | 層（tier）（tick scheme 價格層語境——instruments 頁首現括注、後續自然化；「層」單字與底層／層級等日常複合同形，不入機械 gate；betting 賠率語境沿「級距／檔位」變體，與 book level「檔位」不同義） |
+| tier | 層（tier）（tick scheme 價格層語境——instruments 頁首現括注、後續自然化；「層」單字與底層／層級等日常複合同形，不入機械 gate；betting 賠率語境沿「級距／檔位」變體，與 book level「檔位」不同義；2026-10-18 家族調和：回測群 EN level 語境原用「層級」已收斂為 book level「檔位」，EN tier 語境（fill-models「層級大小」等）不受影響） |
 | price grid | 價格網格（tick scheme 語境，instruments 頁直譯先例） |
 | price navigation | 價格導覽（`tick_scheme` 欄位用途語境，instruments 頁直譯先例） |
 | data family / record family | 資料家族／記錄家族——`NautilusDataType`／`NautilusRecordType` 選擇器描述語（data/catalog 頁）；「資料家族」在 custom_data 與 funding_rate_update 等頁亦自然化使用 |
@@ -523,8 +523,8 @@
 | retained work / safe boundary / busy head / ancestry | 保留工作／安全邊界／忙碌佇列頭／譜系——callback_dispatch 排空邊界與譜系語境自然化（首現括注） |
 | latch / runaway / stalled / fatal | 閂住（latch 動詞）／失控（runaway）／停滯（stalled）／致命（fatal）——dispatch 診斷家族自然化；名詞「閂鎖」同族（fatal latch＝fatal 閂鎖（fatal latch），runtime_conformance 用形）；「停滯」與 networking「停滯的對端」等既有自然化用法同形 |
 | abandonment / standalone / admission ticket / quiescence / parity | 棄置（abandonment）／standalone（獨立執行）／受理票券（admission ticket）／靜默（quiescence）／一致性（parity）——hosted-run 棄置與後端相容性語境自然化（首現括注）；standalone 本詞保留英文；「靜默」與「靜默丟棄」類副詞用法同形；parity 與 B 詞「回測-live 一致性（backtest-live parity）」同族不同語境 |
-| delivery（dispatch 語境） | 遞送——actors 頁尾詞彙聲明收斂形（自舊譯「交付」）＋live 與 execution 家族一致＋callback_dispatch 全頁用形（本詞對基準形）；design_principles L135（兩處）與 architecture L219／L455／L457 尚用舊形「傳遞」；networking「重放與交付邊界」節與 runtime_conformance 多處用「交付」——家族調和池：後續對帳統一；一般「傳遞」（引數傳遞等 pass 用法）與「傳遞性 feature」（transitive）不涉此詞對 |
-| disposal / dispose（動詞） | 銷毀——`dispose()` 等方法名依機械規則保留；message_bus 等頁既有用法；callback_dispatch 頁用同義形「處置」（kernel 處置語境）——家族調和池：後續對帳統一 |
+| delivery（dispatch 語境） | 遞送——actors 頁尾詞彙聲明收斂形（自舊譯「交付」）＋live 與 execution 家族一致＋callback_dispatch 全頁用形（本詞對基準形）；2026-10-18 家族調和批已全 corpus 收斂：design_principles／architecture 舊形「傳遞」與 networking（重放與遞送邊界節）／runtime_conformance／event_sourcing／cache／message_bus／order_book（間隔遞送）等頁「交付」均改「遞送」；資產交割語境（accounting 賣出交付基準資產等 deliver＝交出資產）與 python_adapters EN ship 語境「一併交付」不涉此詞對；一般「傳遞」（引數傳遞等 pass 用法）與「傳遞性 feature」（transitive）亦不涉 |
+| disposal / dispose（動詞） | 銷毀——`dispose()` 等方法名依機械規則保留；message_bus／python_adapters／runtime_conformance／rust 等頁既有用法；2026-10-18 家族調和批：callback_dispatch 頁舊譯「處置」（kernel 銷毀語境）與 logging／spec_data_testing 對應處已統一為「銷毀」；EN disposition（行為處置方式，如 spec_exec_testing venue 冪等處置）與 receipt 用語「A/B/C 分類與處置紀錄」非本詞對 |
 | naming specialization / factory descriptor / importable round trip / batch endpoint | 命名特化／factory 描述器／可 import 往返／批次端點——python_adapters 註冊與配置序列化語境（factory 沿 A 詞保留） |
 | time window / windowed request | 時間窗／帶時間窗的請求——歷史請求邊界語境（python_adapters 頁）；spec_exec_testing「觸發單時間窗」同族；「時間窗口」為 message_bus 等頁變體形 |
 | shield | 遮蔽——asyncio.shield 語境（python_adapters 頁）；與 developer_guide/adapters「機密遮蔽」（redaction 語境）同形不同義 |
@@ -542,5 +542,7 @@
 | inline capacity | inline 容量（SmallVec 語境——inline 沿 A 詞生態詞保留、容量自然化複合；order_book_depth 頁用形） |
 | entry symbol | 進入點符號（plugins 頁正文逐處括注；同頁譯註 EN（ZH） 反序形待對齊後升 B） |
 | tab / onboarding | 頁籤／入門（docs 頁從寬處理先例；render 不入表——corpus 分裂：docs 頁保留 EN、visualization 頁自然化「渲染」，渲染器（renderer）已有 C 表詞對） |
+| closed（position／cycle 狀態語境） | 已關閉——執行／部位／事件／快取家族基準形（2026-10-18 家族調和：reports／positions 等頁狀態形容詞「已平倉」收斂）；「平倉」保留給動作語境（closing fill、平倉時刻）；FLAT 狀態依 B 詞「空倉（flat）」（portfolio「Flat positions are skipped」用形） |
+| caller | 呼叫端——corpus 主流形（27 檔 93 處 vs「呼叫者」14 處；2026-10-18 家族調和：shell／rust 頁「呼叫者」已收斂）；callee 語境「被呼叫者」為不同詞不受影響 |
 
 **拼法註記**：原文 `in-flight`／`acknowledgement`（英式）與本表 `inflight`／`acknowledgment` 為同一詞，譯文括注跟隨原文拼法。

@@ -47,7 +47,7 @@ Python data actor 不公開委託（order）事件回呼（callback）或原始�
 若省略回呼（callback）：
 
 - 若存在以同名註冊過的回呼（callback），則使用它。
-- 否則事件會交付給 `on_time_event`。
+- 否則事件會遞送給 `on_time_event`。
 
 ## 委託（order）事件
 
@@ -94,7 +94,7 @@ Python data actor 不公開委託（order）事件回呼（callback）或原始�
 
 部位（position）生命週期事件描述由成交（fill）與成交（fill）修正（fill correction）造成的快取（cache）部位（position）變動。`ExecutionEngine` 處理每個 `OrderFilled`、更新或建立部位（position），並發出對應的生命週期事件。
 
-當 `OrderFillVoided` 修正一筆已在本地套用的成交（fill）時，引擎會從該部位（position）的有效成交（fill）歷史重建每個受影響的快取（cache）部位（position）。它**不會**發出一筆反向成交（fill）。發布該修正後，引擎對維持開倉的被修正部位（position）發出 `PositionChanged`，對已平倉的發出 `PositionClosed`。僅涉及委託（order）的修正不會產生部位（position）事件。
+當 `OrderFillVoided` 修正一筆已在本地套用的成交（fill）時，引擎會從該部位（position）的有效成交（fill）歷史重建每個受影響的快取（cache）部位（position）。它**不會**發出一筆反向成交（fill）。發布該修正後，引擎對維持開倉的被修正部位（position）發出 `PositionChanged`，對已關閉的發出 `PositionClosed`。僅涉及委託（order）的修正不會產生部位（position）事件。
 
 | 事件                                                                      | 觸發時機                                           | 處理器（handler）     |
 | ------------------------------------------------------------------------- | -------------------------------------------------- | --------------------- |

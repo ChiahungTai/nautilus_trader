@@ -31,7 +31,7 @@ NautilusTrader 不限定資產類別。任何有 REST API 或 WebSocket feed 的
 - **彈性**：模組化 adapter 整合任何 REST API 或 WebSocket feed。
 - **進階委託（order）**：有效時間（time-in-force）選項包含 `IOC`、`FOK`、`GTC`、`GTD`、`DAY`、`AT_THE_OPEN`、`AT_THE_CLOSE`。領域模型另支援條件觸發、`post-only`、`reduce-only`、冰山單（iceberg）與 `OCO`、`OUO`、`OTO` 連動委託（contingency order）。各 venue 的支援程度依 adapter 而定。
 - **可客製**：使用者自訂元件，或直接用 [cache](../../../docs/concepts/cache.md) 與[訊息匯流排（message bus）](../../../docs/concepts/message_bus.md)從零組裝整套系統。
-- **回測**：以奈秒解析度同時運行多個 venue、金融商品（instrument）與策略，使用歷史報價、成交（fill）、bar、訂簿與自訂資料。
+- **回測**：以奈秒解析度同時運行多個 venue、金融商品（instrument）與策略，使用歷史報價、成交（fill）、bar、order book 與自訂資料。
 - **Live**：研究與 live 部署使用完全相同的策略實作。
 - **多 venue**：同時跨多個 venue 運行造市（market making）與跨 venue 策略。
 - **AI 訓練**：高吞吐模擬支援以強化學習（RL）或演化策略（ES）訓練 AI 交易代理之類的工作負載。
@@ -124,7 +124,7 @@ RFC 9562 之下合法的 UUID v4 由以下部分組成：
 
 NautilusTrader 定義以下內建市場與參考資料型別。歷史請求與 live 訂閱的可用性取決於供應商與 adapter。欄位與行為見 [Data](../../../docs/concepts/data/index.md)。
 
-- `OrderBookDelta`（單筆訂簿變更）
+- `OrderBookDelta`（單筆 order book 變更）
 - `OrderBookDeltas`（容器型別）
 - `OrderBookDepth`（可變深度快照（depth snapshot），行內容量十檔）
 - `QuoteTick`

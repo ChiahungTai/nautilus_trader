@@ -58,7 +58,7 @@ venue = BacktestVenueConfig(
 - `BUY` trade 可撮合掛著的 SELL 委託（order）。
 - `NO_AGGRESSOR` trade 可影響兩側，因為被動方（passive）未知。
 
-L1 trade 會把模擬的最佳報價層（top of book）兩側層級，更新為該 trade 的價格與數量。L2 與 L3 的
+L1 trade 會把模擬的最佳報價層（top of book）兩側檔位，更新為該 trade 的價格與數量。L2 與 L3 的
 深度 book 保持不變。只有撮合核心的暫態 bid、ask 與 last 價格，在該次迭代中移動。
 
 ### 成交（fill）判定
@@ -68,7 +68,7 @@ L1 trade 會把模擬的最佳報價層（top of book）兩側層級，更新為
 - L1 資料下，即使模擬 book 含有該 trade 價格，引擎仍使用該 trade 的量。掛著的 maker 委託
   （order）以其限價成交（fill）。taker 委託（order）在 trade 價格滿足其限價時，以 trade 價格成交
   （fill）；若 trade 價格不滿足其限價，則保留限價後備。
-- L2 或 L3 資料下，引擎對交叉的 book 層級成交（fill）。若 book 未表達該 trade 價格，引擎可以在
+- L2 或 L3 資料下，引擎對交叉的 book 檔位成交（fill）。若 book 未表達該 trade 價格，引擎可以在
   委託（order）的限價，產生 trade 驅動的成交（fill）。
 - trade 驅動的成交（fill）以 `min(order.leaves_qty, trade.size)` 為上限。
 
@@ -82,7 +82,7 @@ trade 量的消耗取決於 `liquidity_consumption`：
 取代它。一旦耗盡，L1 的成交（fill）不會退回使用 book 流動性。
 
 例如，在 L2 或 L3 資料下，一筆 100.00 的 `SELL` trade 可以成交（fill）一張 100.05 的 BUY LIMIT。
-若沒有 book 層級表達該筆成交（fill），引擎會使用 100.05，而不是給出較好的 trade 價格。
+若沒有 book 檔位表達該筆成交（fill），引擎會使用 100.05，而不是給出較好的 trade 價格。
 
 ### 撮合狀態還原
 
@@ -115,7 +115,7 @@ snapshot）被節流（throttling）、而一筆 trade 發生在最新快照未�
 
 - 一筆 trade 必須具有相反的主動方（aggressor）方向，才能成交（fill）掛著的委託（order）。
 - Book 更新可以獨立於 trade，讓一張委託（order）交叉成交（fill）。
-- 在缺少該 trade 價格層級之處的成交（fill），使用 trade 驅動的數量上限。
+- 在缺少該 trade 價格檔位之處的成交（fill），使用 trade 驅動的數量上限。
 - 啟用消耗追蹤時，引擎會先扣除觸發用的 trade 已從 L2 或 L3 book 移走的量，再讓被觸發的委託（order）
   消耗剩餘深度。
 
@@ -194,8 +194,8 @@ trade（使用深度時也要訂閱 L2/L3 delta）。
 
 對 L2 book 與聚合式的 L3 更新：
 
-- DELETE 會清掉該價位層級及其佇列。
-- UPDATE 會以該層級新的顯示量（displayed size），作為前方數量的上限。
+- DELETE 會清掉該價格檔位及其佇列。
+- UPDATE 會以該檔位新的顯示量（displayed size），作為前方數量的上限。
 - 一份完成的 book 快照，會以每個受追蹤佇列位置（queue position）所在價位的新可見量，對其重定基準
   （rebase）。前方數量以快照的量為上限。新加入的流動性，不會把既有的模擬委託（order）往更後面移。
   快照批次可能以 `F_SNAPSHOT` 清除開始，並以較後的 `F_LAST` delta 結束。
@@ -209,7 +209,7 @@ trade（使用深度時也要訂閱 L2/L3 delta）。
 - 價格變動會將該 book 委託（order）移出受追蹤的佇列。
 - 一份完成的 book 快照，只會在前方保留仍存續的受追蹤委託（order）ID，各以其先前的數量為上限。
 
-變動一張模擬委託（order）的價格，會重置其在新層級的佇列位置（queue position）。僅變動數量，則保留
+變動一張模擬委託（order）的價格，會重置其在新檔位的佇列位置（queue position）。僅變動數量，則保留
 已經獲得的進度。
 
 ### L1 佇列追蹤

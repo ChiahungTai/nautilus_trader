@@ -6,7 +6,7 @@
 
 ## 導讀
 
-data/ 群的訂簿快照頁——`OrderBookDepth` 承載買賣兩側檔位數量可變的自足式深度快照（depth snapshot）。當 venue 發布自足式快照而非增量 delta 時由 adapter 產出；兩側長度可以不同、每筆委託（order）各對應一個筆數，消費端不需維護遞增 book 狀態即可讀取當前深度。與 [QuoteTick](../../../../docs/concepts/data/quote_tick.md)（逐筆報價）、[OrderBookDelta](../../../../docs/concepts/data/order_book_delta.md)（增量串流）互補。
+data/ 群的 book 快照頁——`OrderBookDepth` 承載買賣兩側檔位數量可變的自足式深度快照（depth snapshot）。當 venue 發布自足式快照而非增量 delta 時由 adapter 產出；兩側長度可以不同、每筆委託（order）各對應一個筆數，消費端不需維護遞增 book 狀態即可讀取當前深度。與 [QuoteTick](../../../../docs/concepts/data/quote_tick.md)（逐筆報價）、[OrderBookDelta](../../../../docs/concepts/data/order_book_delta.md)（增量串流）互補。
 
 ## 正文
 

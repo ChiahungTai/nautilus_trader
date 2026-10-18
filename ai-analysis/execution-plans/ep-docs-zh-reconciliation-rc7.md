@@ -2,7 +2,7 @@
 
 > **ep_type**: implementation（docs mode 主體＋一支 stdlib-only 工具腳本強化）
 >
-> **狀態：🚧 進行中**——✅ G0（`6803934d5b` 硬 gate 上線）｜✅ W0（`ef668b0b17` 結構遷移，gate 124/0/8/0）｜✅ Pilot（三頁全過 gate：funding_rate_update 96 分／accounting 9.3 分＋R5 獨立對照 5/5 pass／execution/index 93 分；模板定稿＝`reports/docs-zh-reconciliation/per-page-workorder.md`；term_gate HTML 註釋豁免落地）｜**進行中＝W2a 首批 execution family（reconciliation/algorithms/policies）**
+> **狀態：✅ 完成（2026-10-18）**——137/137 頁對齊 `55c0e82053`，硬 gate 全綠（`0 drifted / 0 manual / 0 missing / 0 orphan`）；137 頁 consistency 報告齊（139 份）；家族調和 7+2 項裁定收斂；codex 檢查腿四跑（W2b 尾/W2b 終/新頁/W1）全 0🔴。term_gate 336 pairs 0 bare、link_check 1986 全解析。glossary 336 B-pairs（初 256）。收案 commits：c204026812（W1）＋Final 波。
 
 baseline: `831bb9f8ba`（2026-10-17，rc7 升級波收尾 HEAD）
 EN source pin: `55c0e82053`（upstream/master v2.0.0rc7 tip；fork 對 docs/ 的本地變更僅 AGENTS.md/CLAUDE.md，內容頁零差——已核對 `git diff 55c0e82053..HEAD -- docs`）
@@ -57,11 +57,11 @@ rc7 merge（`ca61072532`）後 docs-zh 語料 drift 盤點：5 clean / 120 drift
 
 ## AC
 
-- [ ] G0：負向測例（漏節、壞 blob hash、未提交來源變動）皆被非零退出攔下；正向 137 頁集合對帳輸出
-- [ ] W0：3 筆遷移＋節 mapping 表落地；舊路徑殘留 rg 0 命中；新頁 pending
-- [ ] Pilot：3 頁完成＋模板定稿（含 consistency 步驟）＋負向演練紀錄
-- [ ] W2a/W1/W2b：137 頁全部 coverage receipt 齊；execution family 4 頁有獨立 reviewer 簽核
-- [ ] Final：`0 drift / 0 manual / 0 missing / 0 orphan` @ `55c0e82053`；跨頁術語抽查 10 頁
+- [x] G0：負向測例（漏節、壞 blob hash、未提交來源變動）皆被非零退出攔下；正向 137 頁集合對帳輸出
+- [x] W0：3 筆遷移＋節 mapping 表落地；舊路徑殘留 rg 0 命中；新頁 pending
+- [x] Pilot：3 頁完成＋模板定稿（含 consistency 步驟）＋負向演練紀錄
+- [x] W2a/W1/W2b：137 頁全部 coverage receipt 齊；execution family 4 頁有獨立 reviewer 簽核
+- [x] Final：`0 drift / 0 manual / 0 missing / 0 orphan` @ `55c0e82053`；跨頁術語抽查 10 頁（家族調和 7+2 項裁定收斂＋codex 四輪獨立檢查全 0🔴）
 
 ## 進度 checkpoint（2026-10-18 清晨，/at 03:00 resume 結算）
 

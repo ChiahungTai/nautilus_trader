@@ -5,7 +5,7 @@
 
 ## 導讀
 
-data/ 群的訂簿批次頁——`OrderBookDeltas` 將同一邏輯 book 事件的多筆 `OrderBookDelta` 打包為單一資料。adapter 在一次接收或產生多筆變動時產出，以降低逐則訊息的開銷；下游消費方式同 `OrderBookDelta`。與 [OrderBookDelta](../../../../docs/concepts/data/order_book_delta.md)（單筆型）、[Order books](../../../../docs/concepts/order_book.md)（book 狀態總覽）互補。
+data/ 群的 order book 批次頁——`OrderBookDeltas` 將同一邏輯 book 事件的多筆 `OrderBookDelta` 打包為單一資料。adapter 在一次接收或產生多筆變動時產出，以降低逐則訊息的開銷；下游消費方式同 `OrderBookDelta`。與 [OrderBookDelta](../../../../docs/concepts/data/order_book_delta.md)（單筆型）、[Order books](../../../../docs/concepts/order_book.md)（book 狀態總覽）互補。
 
 ## 正文
 

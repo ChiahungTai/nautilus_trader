@@ -5,7 +5,7 @@
 
 ## 導讀
 
-data/ 群的訂簿逐筆頁——`OrderBookDelta` 承載對 order book 的單筆變動（新增／更新／刪除／清除），是 L1／L2／L3 增量串流的基本單位。由 venue 端 adapter 發布，`BookUpdater` 訂閱以在本地維護 book 狀態，L2/L3 回測撮合亦由此驅動。與 [OrderBookDeltas](../../../../docs/concepts/data/order_book_deltas.md)（批次包裹）、[OrderBookDepth](../../../../docs/concepts/data/order_book_depth.md)（快照型）互補，總覽見 [data 索引](../../../../docs/concepts/data/index.md)。
+data/ 群的 order book 逐筆頁——`OrderBookDelta` 承載對 order book 的單筆變動（新增／更新／刪除／清除），是 L1／L2／L3 增量串流的基本單位。由 venue 端 adapter 發布，`BookUpdater` 訂閱以在本地維護 book 狀態，L2/L3 回測撮合亦由此驅動。與 [OrderBookDeltas](../../../../docs/concepts/data/order_book_deltas.md)（批次包裹）、[OrderBookDepth](../../../../docs/concepts/data/order_book_depth.md)（快照型）互補，總覽見 [data 索引](../../../../docs/concepts/data/index.md)。
 
 ## 正文
 

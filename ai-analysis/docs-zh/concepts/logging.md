@@ -378,7 +378,7 @@ logger = Logger("MyLogger")
 - **guard 上限**：系統最多支援 255 個並行 `LogGuard` 實例。嘗試建立更多時，`init_logging` 會拋出
   `ValueError`，引擎或節點的建立則會拋出 `RuntimeError`。
 
-突然終止仍可能遺失緩衝中的日誌。請正常處置引擎與節點，並保留直接呼叫 `init_logging`
+突然終止仍可能遺失緩衝中的日誌。請正常銷毀引擎與節點，並保留直接呼叫 `init_logging`
 所回傳的 guard，直到應用程式不再需要日誌為止。
 
 > Abrupt termination can still lose buffered logs. Dispose engines and nodes normally, and keep the
