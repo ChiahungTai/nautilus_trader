@@ -1,11 +1,12 @@
 # 視覺化（Visualization）
 
-> 原文：[docs/concepts/visualization.md](../../../docs/concepts/visualization.md) · 最後對齊 `986369abda`
+> 原文：[docs/concepts/visualization.md](../../../docs/concepts/visualization.md) · 最後對齊 `55c0e82053`
+> EN blob: `0119b179abcd31781d8bef974121de559da5c419`
 > 譯名依據：[glossary](../../glossary.md) · [目錄](../../README.md)
 
 ## 導讀
 
-本頁是 NautilusTrader 回測結果視覺化體系的完整指南：以 Plotly 為基礎的互動 HTML tearsheet，由圖表登錄表（registry）、主題系統與 `TearsheetConfig` 聲明式配置三部分組成。內容涵蓋九種內建圖表（執行資訊、績效統計、權益曲線（equity curve）、回落（drawdown）、月／年報酬、K 線（candlestick）＋成交（fill）標記等）、自訂主題與自訂圖表的兩種註冊層級（`register_chart` 與 `register_tearsheet_chart`）、離線分析，以及高階／低階 API 的分工。與 [Reports](../../../docs/concepts/reports.md)（tearsheet 背後的統計定義）、[Backtesting](../../../docs/concepts/backtesting/)（產生 tearsheet 的回測執行）與 [Portfolio](../../../docs/concepts/portfolio.md)（投資組合（portfolio）追蹤）互補。
+本頁是 NautilusTrader 回測結果視覺化體系的完整指南：以 Plotly 為基礎的互動 HTML tearsheet（另可透過 Kaleido 匯出靜態圖片），由圖表登錄表（registry）、主題系統與 `TearsheetConfig` 聲明式配置三部分組成。內容涵蓋九種內建圖表（執行資訊、績效統計、權益曲線（equity curve）、回落（drawdown）、月／年報酬、K 線（candlestick）＋成交（fill）標記等）、自訂主題與自訂圖表的兩種註冊層級（`register_chart` 與 `register_tearsheet_chart`）、離線分析，以及高階／低階 API 的分工。與 [Reports](../../../docs/concepts/reports.md)（tearsheet 背後的統計定義）、[Backtesting](../../../docs/concepts/backtesting/)（產生 tearsheet 的回測執行）與 [Portfolio](../../../docs/concepts/portfolio.md)（投資組合（portfolio）追蹤）互補。
 
 ## 正文
 
@@ -15,18 +16,18 @@ NautilusTrader 提供互動式 HTML tearsheet，透過建構在 Plotly 之上的
 
 視覺化系統有三個部分：
 
-1. **圖表登錄表（registry）**——解耦的圖表定義，可用自訂視覺化擴充。
-2. **主題系統**——以內建與自訂主題提供一致的樣式。
-3. **配置**——以宣告式規格描述要渲染什麼、如何顯示。
+- **圖表登錄表（registry）**：解耦的圖表定義，可用自訂視覺化擴充。
+- **主題系統**：以內建與自訂主題提供一致的樣式。
+- **配置**：以宣告式規格描述要渲染什麼、如何顯示。
 
-所有視覺化輸出都是自包含的 HTML 檔案，可在任何現代瀏覽器中檢視、與利害關係人共享，或封存供日後參考。
+tearsheet 會寫出為**自包含 HTML 檔案**，可在任何現代瀏覽器中檢視、與利害關係人共享，或封存供日後參考。輸出路徑若帶有靜態圖片副檔名（如 `.png` 或 `.pdf`），會透過 Kaleido 匯出靜態圖片。
 
 :::note
 視覺化系統需要 `visualization` extra。它會安裝用於 DataFrame 處理的 Pandas、用於互動圖形的
 Plotly，以及用於靜態圖片匯出的 Kaleido：
 
 ```bash
-uv pip install "nautilus_trader[visualization]"
+uv pip install --pre "nautilus_trader[visualization]"
 ```
 
 :::
@@ -83,7 +84,9 @@ create_tearsheet(
 )
 ```
 
+:::warning
 傳入的 node 若其對應 run 配置啟用了 dispose，會拋出 `ValueError`，因為其快取與報告已不可用。
+:::
 
 ### 自訂
 
@@ -119,21 +122,21 @@ create_tearsheet(
 針對多幣別回測，可將統計過濾為特定幣別：
 
 ```python
-from nautilus_trader.model.currencies import USD
+from nautilus_trader.model import Currency
 
 create_tearsheet(
     engine=engine,
     output_path="usd_only.html",
-    currency=USD,  # Currency object, shows only USD statistics
+    currency=Currency.from_str("USD"),  # Shows only USD statistics
 )
 ```
 
-當 `currency` 為 `None`（預設）時，所有幣別的統計會在 tearsheet 中分別顯示。報酬型圖表只有在
-各帳戶共用單一幣別時，才會從帳戶報告重建；多幣別回測請傳入 `currency`，讓報酬圖表使用選定的
-幣別。
+當 `currency` 為 `None`（預設）時，所有幣別的統計會在 tearsheet 中分別顯示。
 
-對 `BacktestResult` 輸入，`currency` 會過濾損益（PnL）統計與帳戶餘額；結果內儲存的報酬序列則
-保持不變。
+對 `BacktestEngine` 輸入，報酬型圖表需要單一幣別。這類圖表衍生自投資組合（portfolio）權益快照、後備至帳戶報告，且混合幣別帳戶若未過濾即無法建立。多幣別回測請傳入 `currency`，讓報酬圖表使用選定的幣別。
+
+對 `BacktestResult` 輸入，`currency` 會過濾損益（PnL）統計與帳戶餘額；結果內儲存的報酬序列
+**保持不變**。
 
 ## 可用圖表
 
@@ -151,7 +154,7 @@ tearsheet 可包含以下內建圖表的任意組合：
 | `yearly_returns` | 條形              | 年度報酬百分比。                                   |
 | `bars_with_fills`| K 線（candlestick）| 價格 bar（OHLC）疊加委託（order）成交（fill）標記。|
 
-所有圖表都註冊於圖表登錄表（registry），並透過 `TearsheetConfig.charts` 中的圖表物件配置
+圖表登錄表（registry）包含所有圖表。`TearsheetConfig.charts` 中的圖表物件負責配置它們
 （每個圖表物件對應一個內建圖表名稱）。
 
 ### 執行資訊表
@@ -197,16 +200,16 @@ create_tearsheet(
 )
 ```
 
-基準（benchmark）序列會按原樣繪製；請確保索引與你策略的報酬日期對齊，比較才會準確。
+基準（benchmark）序列會按原樣繪製。請確保索引與你策略的報酬日期對齊，比較才會準確。
 
 ### 月報酬與年報酬
 
-`monthly_returns` 與 `yearly_returns` 圖表預設採複利（時間加權）報酬：每個格子以滾動的期初
+`monthly_returns` 與 `yearly_returns` 圖表預設採複利（時間加權）報酬。每個格子以滾動的期初
 餘額衡量該期間的收益，各期間複合成總報酬。
 
 設定 `compounding=False` 可改為回報以固定初始資本衡量的簡單（非複利）報酬。此時每個格子以
-起始資本的百分比衡量該期間收益，各期間是加總成總報酬而非複利成總報酬。這是名目報酬率——以固定
-大小交易並提取利潤的固定資本策略所使用的慣例。
+起始資本的百分比衡量該期間收益。如此，各期間是加總成總報酬而非複利成總報酬。這是名目報酬率
+——以固定大小交易並提取利潤的固定資本策略所使用的慣例。
 
 ```python
 config = TearsheetConfig(
@@ -220,11 +223,7 @@ create_tearsheet(engine=engine, config=config)
 
 獨立的 `create_monthly_returns_heatmap()` 與 `create_yearly_returns()` 函式接受相同的
 `compounding` 參數。若要非複利圖如實呈現固定資本，請以固定數量建立部位（position），而非以當前
-權益的某個比例；否則隨滾動餘額增長，後期期間會被膨脹。
-
-> For the non-compounding figures to faithfully represent constant capital, size positions at a
-> fixed quantity rather than as a fraction of current equity; otherwise later periods inflate as
-> the running balance grows.
+權益的某個比例。否則隨滾動餘額增長，後期期間會被膨脹。
 
 ## 主題
 
@@ -275,8 +274,8 @@ register_theme(
 config = TearsheetConfig(theme="corporate")
 ```
 
-主題系統會依 `background` 與 `grid` 顏色自動為 `table_*` 顏色提供合理預設，確保與表格專屬顏色
-引入前即已註冊的主題保持回溯相容。
+主題系統會從 `background` 與 `grid` 顏色推導 `table_*` 顏色的預設值。這些預設值保持了與表格專屬
+顏色出現前即已註冊主題的相容性。
 
 ## 配置
 
@@ -323,8 +322,8 @@ config = TearsheetConfig(
 | `height`           | `int`                  | `1500`           | 總高度（像素）。                    |
 | `show_logo`        | `bool`                 | `True`           | 保留供未來的標誌渲染。              |
 
-當 `layout` 為 `None` 時，網格維度與列高會依圖表數量自動計算。對 8 個圖表（預設），採用 4x2
-網格與高度 `[0.50, 0.22, 0.16, 0.12]`，給頂列的表格更多空間。
+當 `layout` 為 `None` 時，網格維度與列高由圖表數量決定。預設的 8 個圖表採用 4x2 網格與高度
+`[0.50, 0.22, 0.16, 0.12]`。這些高度給頂列的表格更多空間。
 
 ## 自訂圖表
 
@@ -333,7 +332,7 @@ config = TearsheetConfig(
 ### 註冊自訂圖表
 
 ```python
-from nautilus_trader.analysis.tearsheet import register_chart
+from nautilus_trader.analysis import register_chart
 import plotly.graph_objects as go
 
 
@@ -343,7 +342,7 @@ def my_custom_chart(returns, output_path=None, title="Custom Chart", theme="plot
 
     This function signature matches the built-in chart functions for consistency.
     """
-    from nautilus_trader.analysis.themes import get_theme
+    from nautilus_trader.analysis import get_theme
 
     theme_config = get_theme(theme)
 
@@ -381,10 +380,6 @@ register_chart("my_custom", my_custom_chart)
 若要以正確的網格定位整合進 tearsheet，請使用 `register_tearsheet_chart`。與 `register_chart`
 （註冊自行回傳 figure 的獨立函式）不同，tearsheet 渲染器會將 trace 直接繪製到共用的
 子圖網格格子上，因此其簽名接受目標 `fig`，以及要渲染進去的 `row` 與 `col`。
-
-> Unlike `register_chart` (which registers a standalone function that returns its own figure), a
-> tearsheet renderer draws traces directly onto a shared subplot grid cell, so its signature takes
-> the target `fig` plus the `row` and `col` to render into.
 
 ```python
 from nautilus_trader.config import TearsheetConfig
@@ -459,7 +454,7 @@ config = TearsheetConfig(
 ```python
 import pandas as pd
 
-from nautilus_trader.analysis.tearsheet import create_tearsheet_from_stats
+from nautilus_trader.analysis import create_tearsheet_from_stats
 
 # Load precomputed data. The structure matches BacktestResult stats fields.
 stats_pnls = {"USD": {"PnL (total)": 1500.0, "Win Rate": 0.55, ...}}  # Per-currency
@@ -507,8 +502,12 @@ create_tearsheet_from_stats(
 
 ### 自訂統計整合
 
-自訂圖表與透過內建 tearsheet 圖表所用的相同 `stats_pnls`、`stats_returns` 與 `stats_general`
-字典供應的統計搭配時，效果最好。live `BacktestEngine` 用法中這些值來自 `engine.get_result()`；
+將自訂圖表與透過內建 tearsheet 圖表所用的相同 `stats_pnls`、`stats_returns` 與 `stats_general`
+字典供應的統計搭配使用。
+
+對 `BacktestEngine` 輸入，這些值來自 `engine.get_result()`，因此以 `Portfolio.register_statistic()`
+註冊的統計無需額外接線即可送達 tearsheet。參見[自訂統計](../../../docs/concepts/portfolio.md#custom-statistics)。
+
 離線分析則直接將相容的字典傳給 `create_tearsheet_from_stats()`：
 
 ```python
@@ -520,7 +519,7 @@ stats_returns = {
 
 ## API 層級
 
-視覺化系統提供兩個 API 層級：
+視覺化系統提供兩個 API 層級，外加獨立圖表函式：
 
 ### 高階 API
 
@@ -567,7 +566,7 @@ from nautilus_trader.analysis import TearsheetBarsWithFillsChart
 from nautilus_trader.config import TearsheetConfig
 from nautilus_trader.analysis import TearsheetEquityChart
 from nautilus_trader.analysis import TearsheetStatsTableChart
-from nautilus_trader.model.data import BarType
+from nautilus_trader.model import BarType
 
 # Standalone usage
 bar_type = BarType.from_str("ESM4.XCME-1-MINUTE-LAST-EXTERNAL")
@@ -611,15 +610,15 @@ create_tearsheet(engine=engine, config=config)
 ```
 
 此視覺化以 K 線（candlestick）呈現 OHLC 價格走勢，並以三角形標記表示委託（order）成交（fill）
-（買進為綠色上三角、賣出為紅色下三角）。需要額外配置的圖表（如 `bar_type`）會直接在圖表物件上
-帶入這些參數（例如 `TearsheetBarsWithFillsChart(bar_type=...)`）。
+（買進為上三角、賣出為下三角，顏色取自主題的 positive 與 negative 顏色）。需要額外配置的圖表
+（如 `bar_type`）會直接在圖表物件上帶入這些參數（例如 `TearsheetBarsWithFillsChart(bar_type=...)`）。
 
 其他個別圖表函式包括 `create_equity_curve`、`create_drawdown_chart`、
 `create_monthly_returns_heatmap` 等。完整清單請見 API 參考。
 
 ## 譯註
 
-- 本頁 Python 範例混用 v2 頂層 import（`nautilus_trader.analysis`、`nautilus_trader.config`、`nautilus_trader.backtest`）與深層 import（`nautilus_trader.model.currencies` 的 `USD`、`nautilus_trader.model.data` 的 `BarType`、`nautilus_trader.analysis.tearsheet` 與 `nautilus_trader.analysis.themes`）——均照原文逐字保留（同 order_book_delta 頁慣例，見 [data 群](../../../docs/concepts/data/order_book_delta.md)）。
+- 本頁 Python 範例的 import 均為頂層套件路徑（`nautilus_trader.analysis`、`nautilus_trader.config`、`nautilus_trader.backtest`、`nautilus_trader.model`），照原文逐字保留。先前版本混用的深層 import（`model.currencies` 的 `USD`、`model.data` 的 `BarType`、`analysis.tearsheet`、`analysis.themes`）已隨上游一致化移除。
 - `compounding=False` 語義（「月報酬與年報酬」節）：非複利模式以固定初始資本為分母，各期數值「加總」為總報酬；若策略以權益比例建倉（而非固定數量），後期數值仍會隨餘額增長而膨脹——原文的警示即針對此。
 - 基準（benchmark）序列按原樣繪製，不會重取樣或補齊缺失日期；索引與策略報酬日期的對齊責任在使用者。
 

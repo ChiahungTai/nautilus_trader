@@ -24,7 +24,7 @@
 | catalog | 資料目錄**型別語境**（`ParquetDataCatalog`、`catalog` API 名）保留；prose「資料目錄（data catalog）」為 B 類 |
 | live | 即時執行環境形容詞（live execution / live trading 中的 live 保留；名詞環境見 B「即時交易（live trading）」）|
 | sandbox | 沙箱環境（保留） |
-| demo / paper | 帳戶環境語境（demo account / paper account）保留 |
+| demo / paper / paper trading | 帳戶環境語境（demo account / paper account / sandbox paper trading）保留 |
 | emulated / emulation | 訂單模擬機制（`OrderEmulator` 語境） |
 | reconciliation | ——（已改 B 類，見下表） |
 | PyO3 / maturin / cargo / crate / trait / FFI / panic / abort | Rust 生態詞 |
@@ -125,7 +125,7 @@
 | requote | 重新報價（requote） |
 | design by contract | 合約式設計（design by contract） |
 | soundness | 健全性（soundness）（Rust 語境） |
-| provenance | 溯源（provenance）（指標語境） |
+| provenance | 溯源（provenance）（指標語境）；execution 終態語境譯「來源（provenance）」（orders 狀態表等終態查詢面，與 execution 索引與政策頁成稿一致）——「來源」日常中文同形，人工把關，不入機械 gate |
 | seam | 接縫（seam） |
 | fixture | 夾具（fixture）（測試語境） |
 | hash-flooding | 雜湊洪水（hash-flooding） |
@@ -191,7 +191,7 @@
 | trailing-stop-market / trailing-stop-limit order | 追蹤停損市價委託（trailing-stop-market order）／追蹤停損限價委託（trailing-stop-limit order） |
 | parent / child / sibling / linked order | 父委託（parent order）／子委託（child order）／兄弟委託（sibling order）／連結委託（linked order） |
 | entry / exit order | 進場委託（entry order）／出場委託（exit order）（bracket 語境） |
-| release | 釋出（release）（emulation 釋出與 execution algorithm 數量釋出語境；資源釋放為「釋放」） |
+| release | 釋出（release）（emulation 釋出、execution algorithm 數量釋出與 OTO 父單釋出子單語境；資源釋放為「釋放」） |
 | trailing offset | 追蹤偏移（trailing offset） |
 | activation price | 啟動價格（activation price）——不用「激活」 |
 | basis point | 基點（basis point） |
@@ -270,7 +270,7 @@
 | eager / lazy | 即時（eager）／惰性（lazy） |
 | materialize | 物化（materialize） |
 | predicate | 判斷述詞（predicate） |
-| denied / denial | 拒絕（denied）——`OrderDenied` 語境（風控本地否決） |
+| denied / denial | 拒絕（denied）——`OrderDenied` 語境（風控本地否決）；rejection 泛指形同譯「拒絕」（design_principles 先例，非 venue 駁回語境） |
 | rejected / rejection | 駁回（rejected）——`OrderRejected` 語境（venue 端否決）；兩者為 NT 的刻意區分 |
 | primary order | 主委託（primary order）（OTO 母單） |
 | spawned order | 衍生委託（spawned order） |
@@ -327,7 +327,7 @@
 | managed stop | 管理式停止（managed stop） |
 | keyword-only | 僅限關鍵字（keyword-only） |
 | market exit | 市場退出（market exit） |
-| transcript | wire 記錄（transcript） |
+| transcript | wire 記錄（transcript）——spec 語境；testing 頁日誌逐字記錄語境保留英文不譯 |
 | fresh-process proof | 跨新程序證明（fresh-process proof） |
 | command-failure taxonomy | 指令失敗分類（command-failure taxonomy）（adapters.md「指令失敗的分類」為描述性自然化同義形） |
 | half-close | 半關閉（half-close） |
@@ -347,6 +347,23 @@
 | backdated | 回填日期（backdated） |
 | inconclusive | 結論不明（inconclusive）——spec 測試判讀語境 |
 | account-wide | 帳戶級（account-wide）——cancel_all 範圍語境；保證金彙總語境沿 accounting 成稿自然化「帳戶整體」（C 表既有） |
+| execution spawn | 執行衍生群組（execution spawn）（`exec_spawn_id` 綁聚主委託與衍生委託群組；orders 進階頁 child lifecycle 語境） |
+| wing | 價外翼（wing）（`OptionSideFilter` 選擇權履約價（strike）篩選語境） |
+| reversal accounting | 反轉會計（reversal accounting）（positions 部位會計語境——部位數量翻轉跨向時均價與報酬率重置而已實現損益（PnL）保持累計；reconciliation 語境的對應家族是翻轉情境（flip case），非本詞） |
+| fire-and-observe | fire-and-observe（送出後觀察）（live 與 actors 的 socket 重連 API 語境；EN 詞保留＋中文語義括注形） |
+| runtime conformance contract | runtime 符合規範（conformance）合約（runtime conformance contract）（design_principles 指引語境） |
+| callback dispatch contract | 回呼（callback）派發合約（callback dispatch contract）（回呼成分逐次括注；design_principles 語境） |
+| failure containment | 失敗圍堵（failure containment）（設計原則語境；有別於失敗封閉（fail closed）與故障即停（fail-stop）） |
+| settlement point | 結算點（settlement point）（回測命令結算時序語境） |
+| inbound leg | 入站側（inbound leg）（sandbox 延遲模型語境；「入站」單獨形自然化不括注；與入口（ingress）不同族） |
+| execution channel | 執行通道（execution channel）（runner 命令通道語境；channel 單獨沿用 A 詞生態詞） |
+| annotated tag | 標註 tag（annotated tag）——git 術語；tag 沿 releases 頁慣例保留英文，簽署形 signed annotated tag 屬同一詞對 |
+| promotion on close | 關閉時升級（promotion on close）——Feather session 關閉之際升級為 Parquet 的 catalog 預設行為；`promote_on_close` 參數名依機械規則保留 |
+| non-disjoint | 非不相交（non-disjoint）——catalog 拒絕 `ts_init` 區間重疊的理由；與 data/index.md 重疊保護 `OSError` 同族 |
+| trade budget | L1 trade 預算（trade budget）——L1 流動性消耗語境（每筆 trade 一份新預算）；恢復預算與重試預算等其他「預算」用法不入此詞對 |
+| rebase | 重定基準（rebase）——book 快照或 `BookDepth` 替換後佇列位置（queue position）的重基準語境；與 git rebase 無關 |
+| admission order | 受理順序（admission order）——adapter 自訂 client 的命令執行順序語境；此 order 為先後順序義，與委託（order）同形異義 |
+| send-or-reject | 送出否則駁回（send-or-reject）——execution client 提交合約語境（送出（send）不成即駁回）；「合約」自然化跟隨 |
 
 
 ## C. 自然化中譯（不括注）
@@ -378,7 +395,7 @@
 | constructor | 建構子 |
 | state recovery | 狀態恢復 |
 | documentation | 文件（「文檔集」為本 corpus 自稱慣例，不變） |
-| 運作中 / 剩餘量 / 種子事件 / 翻轉情境 / 帳戶狀態 / 派發 | working／leaves（`leaves_qty` 語境）／seed event／flip case／account state／dispatch |
+| 運作中 / 剩餘量 / 種子事件 / 翻轉情境 / 帳戶狀態 / 派發 | working／leaves（`leaves_qty` 語境）／seed event／flip case（＝position flip，上游同義改稱）／account state／dispatch |
 | 線性 / 反向 / 賣權 / 買權 / 權利金 / 差價合約 / 現貨 / 合成 / 穩定幣 / 代幣化資產 / 日曆・垂直・跨商品價差 / 單調 / 種子 / 交錯 / 稽核 / 條目 / 勝率 / 直方圖 / 渲染器 / 主題 / 擔保品 / 淨額化 / 帳戶整體 / 投注金額 |
 | 生命週期 / 開倉-平倉週期 / 結單 / 後備資料庫 / 參考計數 / 沖刷 / 直譯器 / 日誌輪替 / 日誌等級 / 特徵萃取器 / 原子計數器 / 歸檔週期 |
 | 轉倉 / 連續期貨 / 轉換（transition） / 段 / 回溯・前推 / 收益率曲線 / 持有成本 / 暖機 / 二元市場 / 美化列印 / 乘數 / 切片 / 後備 | roll／continuous future／transition／segment／backward・forward／yield curve／cost of carry／warm-up／binary market／pretty printing／multiplier／slice／fallback | lifecycle／open-close cycle／broker statement／backing database／reference counting／flush／interpreter／log rotation／log level／feature extractor／atomic counter／archived cycle |
@@ -401,7 +418,7 @@
 | flap / flapping | 震盪（重連語境；options 頁「反覆震盪」為自然化同形） |
 | backstop | 後盾（TCP keepalive 選項語境；apis-and-runs「以 catalog 為後盾」為自然化同形） |
 | connector | 連接器（Hyper connector 語境自然化——networking receipt 建議） |
-| episode | 事件段（order book 恢復／`BookSync` 語境；adapters.md 多數已括注、尚有裸用——待補注後升 B） |
+| episode | 事件段（order book 恢復／`BookSync` 語境＋positions 部位會計語境；adapters.md 多數已括注、尚有裸用——待補注後升 B） |
 | push / pull | 推送／拉取（order book 恢復家族；與 git push／拉取式查詢等日常用法同形，自然化） |
 | entry average | 進場均價（對帳回報語境；reconciliation/adapters 連結文字尚有裸用——待補注後升 B） |
 | safety test | 安全測試（execution policies 正文自然化——receipt 建議） |
@@ -434,5 +451,23 @@
 | one-shot | 一次性（spec_exec_testing 觸發語境逐次括注；與日常「一次性」one-time 同形，不入機械 gate） |
 | tenor | 期限（收益率曲線年化期限軸；與 timeout／deadline 語境的「期限」同形，且「生命週期限定」「編譯期限制」含子字串，不入機械 gate） |
 | instrument close | 金融商品（instrument）收盤（收盤自然化＋金融商品為 B 詞逐次括注——corpus 既有慣例，data/instrument_close.md） |
+| root（symbology 語境） | 根代碼（root）（options 選擇權代號體系（symbology）語境；options.md 尚有兩處裸用——待補注後升 B） |
+| virtual flip | 虛擬翻轉（virtual flip）（HEDGING ID 重用路由語境；positions.md 一處裸用——待補注後升 B；與「翻轉情境（flip case）」家族同源——reconciliation 語境即用 flip 形） |
+| temporal integrity | 時序完整性（temporal integrity）（訊息不可變性語境；design_principles 正文已括注、譯註清單以 EN（ZH） 形列出——待補注後升 B） |
+| activation criterion | 啟用準則（activation criterion）（佇列派發要求語境；design_principles 譯註清單裸用——待補注後升 B） |
+| error surface | 錯誤介面（error surface）（預期失敗的明確介面語境；design_principles 譯註清單裸用——待補注後升 B；「介面」為 SKIP_ZH 同形詞） |
+| fallible | 可失敗（自然化形容詞；「不可失敗」含其子字串——不入機械 gate，人工把關） |
+| drain | 排空（佇列與關閉語境自然化動詞；corpus 多頁已通行，design_principles 首現括注屬頁內先例） |
+| fan-out（單獨形） | 扇出（fan-out）（dst 與 adapters 尚有裸用——待補注後升 B；複合形「巢狀扇出（nested fan-out）」為 B 詞） |
+| cascading | 級聯（cascading）（同時間戳命令結算語境；execution-flow 兩處裸用——待補注後升 B；「層級聯集」等詞含其子字串——人工把關） |
+| literal match | 字面（literal）匹配（socket 端點過濾語境；「字面」日常中文同形——首現括注、後續自然化，不入機械 gate） |
+| borrow conflict | 借用衝突（borrow conflict）（Rust 存取語境；借用（borrow）為 C 詞的複合自然化） |
+| reentrancy diagnostics | 重入診斷（callback_dispatch 連結文字；「重入」沿 reentry 條自然化語境） |
+| base class | 基底類別（base class）（zh-TW 標準譯法；rust.md Controller 語境首例） |
+| version header | 版本標頭（version header）（allocator 註冊語境；「標頭」沿 networking 先例） |
+| infallible accessor | 不可失敗存取器（infallible accessor）（`Access` 衝突時 panic 語境；「不可失敗」沿 developer_guide 先例） |
+| lookup error | 查找錯誤（lookup error）（`Access` 變體語境；「查找」沿 cache 先例） |
+| rollout | 上線（rollout）（部署語境自然化；design_principles「安全上線（rollout）」先例） |
+| matching core | 撮合核心——與 B 詞「撮合引擎（matching engine）」對舉（emulated 與 trade-execution 頁先例） |
 
 **拼法註記**：原文 `in-flight`／`acknowledgement`（英式）與本表 `inflight`／`acknowledgment` 為同一詞，譯文括注跟隨原文拼法。

@@ -6,7 +6,7 @@
 
 ## 導讀
 
-本頁是 NautilusTrader v2 架構的總綱：架構風格（architectural style）、`NautilusKernel` 與核心元件、quote tick 與委託（order）兩條生命週期流程、Actor 與 Component trait 的分工、單執行緒模型、崩潰即恢復設計（crash-only design），以及 `crates/` workspace 的組織與記憶體配置策略。原先收錄於本頁「設計哲學」之下的品質屬性（quality attribute）、保證驅動工程（assurance-driven engineering）、資料完整性（data integrity）與快速失敗（fail-fast）政策，EN 已移往[設計原則（Design Principles）](../../../docs/developer_guide/design_principles.md)頁，既有譯文暫存於頁尾「待分流」。在 [crates/AGENTS.md](../../../crates/AGENTS.md) 的 L0-L7 分層中，本頁是整個分層的文件側縮影——「相依流向」一節的圖正是該分層的呈現（L0 `core` → L6 `system` → L7 `backtest`/`live`），核心元件則分屬 L2 `common`（`MessageBus`、`Cache`）、L4 `data`、L5 `risk`/`trading` 與 L6 `system`。本頁與 concepts 的 overview（高層次總覽）、message_bus（訊息基礎設施深掘）、cache、execution、reconciliation 等頁互補，適合作為整個 concepts 群的第一讀。
+本頁是 NautilusTrader v2 架構的總綱：架構風格（architectural style）、`NautilusKernel` 與核心元件、quote tick 與委託（order）兩條生命週期流程、Actor 與 Component trait 的分工、單執行緒模型、崩潰即恢復設計（crash-only design），以及 `crates/` workspace 的組織與記憶體配置策略。原先收錄於本頁「設計哲學」之下的品質屬性（quality attribute）、保證驅動工程（assurance-driven engineering）、資料完整性（data integrity）與快速失敗（fail-fast）政策，EN 已移往[設計原則（Design Principles）](../../../docs/developer_guide/design_principles.md)頁（既有譯文已併入該頁對應節）。在 [crates/AGENTS.md](../../../crates/AGENTS.md) 的 L0-L7 分層中，本頁是整個分層的文件側縮影——「相依流向」一節的圖正是該分層的呈現（L0 `core` → L6 `system` → L7 `backtest`/`live`），核心元件則分屬 L2 `common`（`MessageBus`、`Cache`）、L4 `data`、L5 `risk`/`trading` 與 L6 `system`。本頁與 concepts 的 overview（高層次總覽）、message_bus（訊息基礎設施深掘）、cache、execution、reconciliation 等頁互補，適合作為整個 concepts 群的第一讀。
 
 ## 正文
 
@@ -723,7 +723,7 @@ binary 選擇啟用（見 [Rust 指南](../../../docs/concepts/rust.md#memory-al
 
 - 「相依流向」一節的分層圖與 [crates/AGENTS.md](../../../crates/AGENTS.md) 的 L0-L7 分層同一真相的兩面——文檔側讀完可直接切到 crate 側對照原始碼。
 - 「執行緒模型」的單執行緒核心對 Python strategy 使用者的含義：每個事件仍會跨越 PyO3 邊界呼叫 Python（v2 的 `wrap_python_indicator` / Python handler 皆然）；零邊界成本的完整 native 效益需要純 Rust actor/strategy/indicator（見 [write_rust_strategy](../../../docs/how_to/write_rust_strategy.md)）。
-- rc7 重構（對齊 55c0e82053）：EN「設計哲學」章拆出——品質屬性（quality attribute）、保證驅動工程（assurance-driven engineering）、資料完整性（data integrity）與快速失敗（fail-fast）政策移往[設計原則（Design Principles）](../../../docs/developer_guide/design_principles.md)頁（譯文暫存「待分流」）；本頁其餘結構隨之調整（「架構風格」改名、崩潰即恢復設計（crash-only design）升為 H2 移至訊息傳遞之後、Rust crate 節的 crate 分類表移除）。記憶體配置節的舊版 benchmark 數據（回測引擎快約 3% 至 44% 等）EN 已刪除，改為指向效能基準（benchmarking）指南。
+- rc7 重構（對齊 55c0e82053）：EN「設計哲學」章拆出——品質屬性（quality attribute）、保證驅動工程（assurance-driven engineering）、資料完整性（data integrity）與快速失敗（fail-fast）政策移往[設計原則（Design Principles）](../../../docs/developer_guide/design_principles.md)頁（譯文已隨該頁重對齊併入，原「待分流」小節刪除）；本頁其餘結構隨之調整（「架構風格」改名、崩潰即恢復設計（crash-only design）升為 H2 移至訊息傳遞之後、Rust crate 節的 crate 分類表移除）。記憶體配置節的舊版 benchmark 數據（回測引擎快約 3% 至 44% 等）EN 已刪除，改為指向效能基準（benchmarking）指南。
 
 ## 相關指南
 
@@ -734,112 +734,3 @@ binary 選擇啟用（見 [Rust 指南](../../../docs/concepts/rust.md#memory-al
 - [Python](../../../docs/concepts/python.md)：Python 所有權（ownership）、runtime 與公開 API 邊界。
 - [Rust](../../../docs/concepts/rust.md)：原生 Rust API 與 runtime 使用。
 - [Message Bus](../../../docs/concepts/message_bus.md)：核心訊息基礎設施。
-
-## 待分流
-
-> 以下譯文來自本頁 rc7 前的「設計哲學」章。EN 已將內容移往
-> [設計原則（Design Principles）](../../../docs/developer_guide/design_principles.md)頁
-> （對應新節：Design priorities／Executable invariants／Data integrity and failure）；
-> design_principles 譯文頁完成重對齊後搬移併入該頁，屆時刪除本小節。
-
-### 品質屬性（quality attributes）
-
-（EN 新位置：Design priorities 節）
-
-架構決策往往是在多個優先事項之間取捨。以下品質屬性（quality attributes）引導設計與架構決策，
-大致依權重排序：
-
-- 可靠性
-- 效能
-- 模組化
-- 可測性
-- 可維護性
-- 可部署性
-
-### 保證驅動工程（assurance-driven engineering）
-
-（EN 新位置：Executable invariants 節）
-
-NautilusTrader 對關鍵路徑漸進式套用高保證（high-assurance）實務，以可執行的不變量（invariant）
-驗證行為是否符合業務需求：
-
-- 識別高影響力的元件，包括核心領域型別與風控、執行流程，並以平白的語言描述其不變量（invariant）。
-- 將這些不變量（invariant）編碼為在 CI 中執行的可執行檢查（單元測試、屬性測試（property test）、
-  模糊測試（fuzzing / differential fuzzing）器（fuzzer）與靜態斷言）。
-- 運用 Rust 的所有權（ownership）與型別系統、明確的 `Result` 介面，以及 panic 即 abort 的 release
-  行為。在保證效益足以抵銷成本時，才引入形式化工具。
-- 要求整合必須保留既有的關鍵路徑不變量（invariant），並為其引入或改變的不變量（invariant）
-  增加可執行的覆蓋。
-
-此做法讓高風險流程獲得額外審視，而不必對每條路徑施加相同的保證成本。
-
-延伸閱讀：[High Assurance Rust](https://highassurance.rs/)。
-
-### 資料完整性（data integrity）與快速失敗（fail-fast）政策
-
-（EN 新位置：Data integrity and failure 節，含 Invalid operations／Failure containment 兩個 H3；EN 另將 panic/`Result` 適用清單改寫為概括段落——搬移時依 design_principles 頁新 EN 重對齊）
-
-對交易操作而言，NautilusTrader 將資料完整性（data integrity）置於可用性之上。算術與資料處理邊界
-會回傳錯誤或 panic，而不是默默接受可能影響交易決策的無效值。
-
-> NautilusTrader prioritizes data integrity over availability for trading operations. Arithmetic and
-> data-handling boundaries return errors or panic rather than silently accepting invalid values that
-> could affect trading decisions.
-
-#### 快速失敗（fail-fast）原則
-
-系統會依 API 合約，以回傳錯誤或 panic 的方式快速失敗（fail-fast），適用於：
-
-- 對時間戳、價格或數量的運算超出有效範圍時的算術溢位（overflow）或下溢（underflow）。
-- 反序列化時的無效資料，包括市場資料或配置中的 NaN、無窮大或超範圍值。
-- 型別轉換失敗，例如只允許正值（時間戳、數量）的欄位出現負值。
-- 價格、時間戳或精度值的輸入解析格式錯誤。
-
-在交易系統中，一個錯誤的價格、時間戳或數量可能傳播為：
-
-- 錯誤的部位（position）規模計算或風控計算。
-- 以錯誤價格送出的委託（order）。
-- 產生誤導性結果的回測。
-- 無聲的財務損失。
-
-在無效操作處直接失敗可帶來：
-
-- **不靜默損毀**：受檢的輸入會在無效值傳播之前失敗。
-- **立即回饋**：呼叫端在合約被違反之處收到錯誤，或行程直接終止。
-- **診斷資訊**：錯誤與 panic 訊息會指明被拒絕的操作或數值。
-- **確定性行為**：在具確定性的順序與配置下，同樣的無效輸入會產生同樣的失敗；非確定性輸入仍可能
-  改變結果。
-
-#### 快速失敗（fail-fast）的適用時機
-
-panic 用於：
-
-- 程式設計師錯誤（邏輯 bug、不正確的 API 用法）。
-- 違反基本不變量（invariant）的資料（負時間戳、NaN 價格）。
-- 會默默產生錯誤結果的算術。
-
-當呼叫端（包括下游 crate）能夠處理失敗或缺失時，API 會回傳 `Result` 或 `Option`，包括：
-
-- 預期中的執行期失敗（網路錯誤、檔案 I/O）。
-- 業務邏輯驗證（委託（order）限制、風控限額）。
-- 使用者輸入驗證。
-
-#### 範例情境
-
-```rust
-let total_ns = timestamp1 + timestamp2; // Panics on overflow.
-
-let price = Price::new_checked(f64::NAN, precision); // Returns Err.
-
-let total_ns = timestamp1.checked_add(timestamp2.as_u64()); // Returns None on overflow.
-```
-
-此政策貫徹於核心型別（`UnixNanos`、`Price`、`Quantity` 等），協助 NautilusTrader 在生產交易中維持
-強健的資料正確性。
-
-本 repository 的 release profile 設定 `panic = "abort"`，因此 panic 會終止行程，交由
-監督器（supervisor）或編排系統處理。下游 Rust binary 則自控其 release profile。
-
-（附註：原「崩潰即恢復設計（crash-only design）」原則清單第 6 條「快速失敗（fail-fast）」——
-資料損毀或不變量（invariant）違規會終止操作或行程，而非放任無效狀態傳播——亦隨此主題歸入
-Design principles 頁的 Data integrity and failure 範圍。）

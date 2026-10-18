@@ -1,15 +1,16 @@
 # Actor（Actors）
 
-> 原文：[docs/concepts/actors.md](../../../docs/concepts/actors.md) · 最後對齊 `77ca77bd8d`
+> 原文：[docs/concepts/actors.md](../../../docs/concepts/actors.md) · 最後對齊 `55c0e82053`
+> EN blob: `a57a6537b6b5eb4c376a735ebfd4380e1ba3b6f2`
 > 譯名依據：[glossary](../../glossary.md) · [目錄](../../README.md)
 
 ## 導讀
 
-本頁是 NT v2 Actor 元件模型的使用者指南：`DataActor` 如何接收請求與訂閱的資料、處理系統事件並管理元件狀態，涵蓋配置與 ID、生命週期 hook、計時器與警示、系統存取（`self.cache`／`self.clock`／`self.log`、自訂資料與訊號發布）、佇列壓力（queue pressure）與 socket 傳輸狀態（socket transport state）訂閱、單一 socket 端點重連，以及「請求回應 vs 訂閱更新」兩條派發路徑的處理器（handler）對照。實作上，Python 繼承 `DataActor` class，Rust 實作 `DataActor` trait（runtime 身分與狀態在 `DataActorCore`），基底行為由 `nautilus-common` crate 提供。`Strategy` 在 data actor 能力之上加入委託（order）管理（見 strategies 頁），`ExecutionAlgorithm` 則是同家族的執行切片元件（見 execution 頁）。架構面的 Actor／Component trait 分工見 architecture 頁，可訂閱的資料型別見 data/ 群，訊息基礎設施見 message_bus 頁。
+本頁是 NT v2 Actor 元件模型的使用者指南：`DataActor` 如何接收請求與訂閱的資料、處理系統事件並管理元件狀態，涵蓋配置與 ID（僅限關鍵字（keyword-only）引數的配置模式）、生命週期 hook、計時器與警示（含 `set_timer_zoned()` 的日曆計時器（calendar timer）排程）、系統存取（`self.cache`／`self.clock`／`self.log`、自訂資料與訊號發布、Python 物件主題（topic）訊息）、佇列壓力（queue pressure）與 socket 傳輸狀態（socket transport state）訂閱（含 channel、client 與端點過濾）、單一 socket 端點重連，以及「請求回應 vs 訂閱更新」兩條派發路徑的處理器（handler）對照。實作上，Python 繼承 `DataActor` class，Rust 實作 `DataActor` trait（runtime 身分與狀態在 `DataActorCore`），基底行為由 `nautilus-common` crate 提供。`Strategy` 在 data actor 能力之上加入委託（order）管理（見 strategies 頁），`ExecutionAlgorithm` 則是同家族的執行切片元件（見 execution 頁）。架構面的 Actor／Component trait 分工見 architecture 頁，可訂閱的資料型別見 data/ 群，訊息基礎設施見 message_bus 頁。
 
 ## 正文
 
-data actor 接收請求與訂閱的資料、處理系統事件並管理元件狀態。Python 中繼承 `DataActor` class；Rust 中實作 `DataActor` trait。strategy 則在此之上加入委託（order）管理能力。
+**data actor** 接收請求與訂閱的資料、處理系統事件並管理元件狀態。Python 中繼承 `DataActor` class。Rust 中實作 `DataActor` trait。strategy 則在此之上加入委託（order）管理能力。
 
 **能力**：
 
@@ -21,7 +22,9 @@ data actor 接收請求與訂閱的資料、處理系統事件並管理元件狀
 
 ## 基礎 Python 範例
 
-Actor 支援透過與 strategy 類似的模式進行配置。
+Actor 支援透過與 strategy 類似的模式進行配置。將自訂欄位宣告為僅限關鍵字（keyword-only）引數，並接受 `**_kwargs`，讓基底欄位（`actor_id` 與日誌設定）得以傳遞給 `DataActorConfig.__new__`，由同一個呼叫讀取。
+
+位置引數則會被匹配到 `actor_id`，並引發 `TypeError`。
 
 ```python
 from nautilus_trader.common import DataActor
@@ -31,7 +34,8 @@ from nautilus_trader.model import BarType
 
 
 class MyActorConfig(DataActorConfig):
-    def __init__(self, bar_type: BarType, **_kwargs) -> None:
+    def __init__(self, *, bar_type: BarType, **_kwargs) -> None:
+        super().__init__()
         self.bar_type = bar_type
 
 
@@ -52,7 +56,9 @@ class MyActor(DataActor):
 
 ## Actor 配置與 ID
 
-data actor 可接收 `DataActorConfig` 子類。基礎配置接受可選的 `actor_id`。若有提供，actor 便以該 ID 註冊；否則 Python actor 以其 class 名稱註冊。執行同一個 actor 的多個實例時，請為每個實例給予明確的 `actor_id`，因為重複的 ID 會在註冊時被拒絕（Python 中為 `RuntimeError`）。
+data actor 可接收 `DataActorConfig` 子類。基礎配置接受可選的 `actor_id`。若提供 ID，actor 便以該 ID 註冊；沒有提供時，Python actor 以其 class 名稱註冊。
+
+執行同一個 actor 的多個實例時，請為每個實例給予明確的 `actor_id`，因為重複的 ID 會在註冊時被拒絕（Python 中為 `RuntimeError`）。
 
 > Treat configuration as construction data for the actor. Read user-supplied settings through
 > `self.config`, and keep runtime state on the actor itself.
@@ -86,15 +92,15 @@ stateDiagram-v2
 
 覆寫這些方法以掛接生命週期事件：
 
-| 方法            | 呼叫時機                                       |
-| --------------- | ---------------------------------------------- |
-| `on_start()`    | Actor 正在啟動；在此訂閱資料。                 |
-| `on_stop()`     | Actor 正在停止；清理 actor 擁有的資源。        |
-| `on_resume()`   | Actor 在停止或降級後正在恢復。                 |
-| `on_reset()`    | Actor 正在重置，包括引擎在回測運行之間重置時。 |
-| `on_degrade()`  | Actor 正進入降級狀態，可能僅提供部分功能。     |
-| `on_fault()`    | Actor 在遭遇故障後正進入故障狀態。             |
-| `on_dispose()`  | Actor 正被 dispose，必須釋放其剩餘資源。       |
+| 方法            | 呼叫時機                                                          |
+| --------------- | ----------------------------------------------------------------- |
+| `on_start()`    | Actor 執行其啟動過渡。在此訂閱資料。                              |
+| `on_stop()`     | Actor 執行其停止過渡。在此清理 actor 擁有的資源。                 |
+| `on_resume()`   | Actor 在停止或降級後正在恢復。                                    |
+| `on_reset()`    | Actor 正在重置，包括在回測運行之間。hook 成功後，actor 會釋放保留的資料訂閱。 |
+| `on_degrade()`  | Actor 正進入降級狀態，可能僅提供部分功能。                        |
+| `on_fault()`    | Actor 在遭遇故障後正進入故障狀態。                                |
+| `on_dispose()`  | Actor 正被 dispose，必須釋放其剩餘資源。                          |
 
 ## 計時器與警示
 
@@ -151,33 +157,37 @@ def _on_alert(self, event: TimeEvent) -> None:
     self.log.info("Alert triggered!")
 ```
 
-傳入 `callback` 可將 `TimeEvent` 物件導向你自己的方法。若未傳入，actor runtime 會將時鐘註冊的預設處理器（handler）連接到 `on_time_event()`。多個元件共用時鐘時，請使用明確的回呼（callback）。
+傳入 `callback` 可將 `TimeEvent` 物件導向你自己的方法。若未傳入，actor runtime 會將時鐘註冊的預設處理器（handler）連接到 `on_time_event()`。
 
-> Use explicit callbacks when components share a clock. Timer names also share the clock's namespace,
-> so use names unique to the component; registering the same name replaces the existing timer.
+使用 `set_timer_zoned()` 排定重複發生的本地時間，例如跨日光節約時間（daylight saving time，DST）變更的紐約時間 09:30。設定方式與遞送行為見[日曆計時器（calendar timer）範例](../../../docs/concepts/strategies.md#calendar-timers)。
 
-計時器名稱也共用時鐘的命名空間，因此請使用該元件獨有的名稱；註冊相同名稱會取代既有的計時器。
+多個元件共用時鐘時：
+
+- 使用**明確的回呼（callback）**將事件導向預期的元件。
+- 在時鐘的命名空間內使用**元件獨有的計時器名稱**。註冊相同名稱會取代既有的計時器。
 
 ## 系統存取
 
 Actor 可存取核心系統元件：
 
-| API                                        | 說明                                              |
-| ------------------------------------------ | ------------------------------------------------- |
-| `self.cache`                               | 金融商品（instrument）、委託（order）與部位（position）的共用狀態。 |
-| `self.clock`                               | 當前時間與計時器或警示排程。                      |
-| `self.log`                                 | 結構化日誌。                                      |
-| `publish_data()` / `subscribe_data()`      | 結構化自訂資料訊息。                              |
-| `publish_signal()` / `subscribe_signal()`  | 輕量級警示與通知。                                |
-| `subscribe_queue_state()`                  | live runner 佇列壓力（queue pressure）狀態變化。  |
-| `subscribe_socket_state()`                 | live socket 傳輸狀態（socket transport state）變化。 |
-| `reconnect_socket()`                       | 請求恢復單一 live socket 端點。                   |
-| `unsubscribe_queue_state()`                | 停止接收 runner 佇列壓力（queue pressure）狀態變化。 |
-| `unsubscribe_socket_state()`               | 停止接收 socket 傳輸狀態（socket transport state）變化。 |
-| `on_queue_state()`                         | 處理 runner 佇列壓力（queue pressure）狀態變化。  |
-| `on_socket_state()`                        | 處理 socket 傳輸狀態（socket transport state）變化。 |
+| API                                         | 說明                                              |
+| ------------------------------------------- | ------------------------------------------------- |
+| `self.cache`                                | 金融商品（instrument）、委託（order）與部位（position）的共用狀態。 |
+| `self.clock`                                | 當前時間與計時器或警示排程。                      |
+| `self.log`                                  | 結構化日誌。                                      |
+| `publish_data()` / `subscribe_data()`       | 結構化自訂資料訊息。                              |
+| `publish_signal()` / `subscribe_signal()`   | 輕量級警示與通知。                                |
+| `publish_message()`                         | 在應用程式主題（topic）上發布 Python 物件。       |
+| `subscribe_topic()` / `unsubscribe_topic()` | 管理 Python 物件回呼（callback）。                |
+| `subscribe_queue_state()`                   | live runner 佇列壓力（queue pressure）狀態變化。  |
+| `subscribe_socket_state()`                  | live socket 傳輸狀態（socket transport state）變化。 |
+| `reconnect_socket()`                        | 請求恢復單一 live socket 端點。                   |
+| `unsubscribe_queue_state()`                 | 停止接收 runner 佇列壓力（queue pressure）狀態變化。 |
+| `unsubscribe_socket_state()`                | 停止接收 socket 傳輸狀態（socket transport state）變化。 |
+| `on_queue_state()`                          | 處理 runner 佇列壓力（queue pressure）狀態變化。  |
+| `on_socket_state()`                         | 處理 socket 傳輸狀態（socket transport state）變化。 |
 
-Python 的 `DataActor` 與 `Strategy` API 不暴露 `self.msgbus`。結構化內容請使用自訂資料，輕量數值請使用訊號。
+Python 的 `DataActor` 與 `Strategy` API 不暴露 `self.msgbus`。結構化內容請使用自訂資料，輕量數值請使用訊號，任意行程內（in-process）Python 物件則使用[主題（topic）訊息](../../../docs/concepts/message_bus.md#python-topic-messaging)。
 
 ### 佇列壓力（queue pressure）狀態（queue pressure state）
 
@@ -191,12 +201,12 @@ use nautilus_common::{
 
 impl DataActor for MyActor {
     fn on_start(&mut self) -> anyhow::Result<()> {
-        self.subscribe_queue_state(Some(50));
+        self.subscribe_queue_state(None, Some(50));
         Ok(())
     }
 
     fn on_stop(&mut self) -> anyhow::Result<()> {
-        self.unsubscribe_queue_state();
+        self.unsubscribe_queue_state(None);
         Ok(())
     }
 
@@ -232,9 +242,21 @@ def on_queue_state(self, event: QueueStateChanged) -> None:
     )
 ```
 
-可選的 priority 控制相符訂閱者之間的交付順序，數值較高者先執行。再次訂閱不會改變既有的 priority；要以新 priority 訂閱前，請先退訂。
+#### 過濾與遞送
 
-`QueueStateChanged` 包含 trader ID、runner channel、佇列條件、條件狀態、佇列深度、平均派發時間、事件 ID 與時間戳。交付使用型別化的行程內訊息匯流排（message bus），沒有對外的 wire 表現形式。觸發與清除（purge）語義見[佇列壓力（queue pressure）監控](../../../docs/concepts/live.md#queue-pressure-monitoring)。
+可選的 priority 控制相符訂閱者之間的遞送順序，**數值較高者先執行**。第二次訂閱不會改變既有的 priority；要變更 priority，請先退訂，再以新的 priority 訂閱。
+
+傳入 `channel` 可選取單一 runner channel，例如 Python 的 `self.subscribe_queue_state(channel=SystemChannel.DATA_EVENTS)`。`SystemChannel` 可從 `nautilus_trader.common` import。
+
+- 省略 `channel` 會訂閱所有受監控的 channel。
+- 要移除訂閱，請對 `unsubscribe_queue_state` 傳入**同一個 channel**；省略它只會移除未過濾的訂閱。
+- 重疊的訂閱對每個相符事件都會各自呼叫回呼（callback）。
+
+Runner 佇列由多個 client 共用，因此沒有 client 過濾器。
+
+#### 佇列事件內容
+
+`QueueStateChanged` 包含 trader ID、runner channel、佇列條件、條件狀態、佇列深度、平均派發時間、事件 ID 與時間戳。遞送使用型別化的行程內訊息匯流排（message bus），沒有對外的 wire 表現形式。觸發與清除（purge）語義見[佇列壓力（queue pressure）監控](../../../docs/concepts/live.md#queue-pressure-monitoring)。
 
 ### Socket 傳輸狀態（socket transport state）
 
@@ -248,12 +270,12 @@ use nautilus_common::{
 
 impl DataActor for MyActor {
     fn on_start(&mut self) -> anyhow::Result<()> {
-        self.subscribe_socket_state(Some(50));
+        self.subscribe_socket_state(None, None, Some(50));
         Ok(())
     }
 
     fn on_stop(&mut self) -> anyhow::Result<()> {
-        self.unsubscribe_socket_state();
+        self.unsubscribe_socket_state(None, None);
         Ok(())
     }
 
@@ -287,11 +309,26 @@ def on_socket_state(self, event: SocketStateChanged) -> None:
     )
 ```
 
-可選的 priority 控制相符訂閱者之間的交付順序，數值較高者先執行。再次訂閱不會改變既有的 priority；要以新 priority 訂閱前，請先退訂。
+#### 過濾與遞送
 
-`SocketStateChanged` 包含 trader ID、client ID、可選的 venue（交易場所）、穩定的端點標籤、傳輸狀態、事件 ID 與時間戳。`SocketState.CONNECTED` 回報的是傳輸可用性，而非認證、訂閱重播或 adapter 就緒。`SocketState.DISCONNECTED` 回報作用中傳輸的失去。端點是非機密的邏輯標籤，不是原始連線 URL。
+可選的 priority 控制相符訂閱者之間的遞送順序，**數值較高者先執行**。第二次訂閱不會改變既有的 priority；要變更 priority，請先退訂，再以新的 priority 訂閱。
 
-交付使用型別化的行程內訊息匯流排（message bus），沒有對外的 wire 表現形式。支援的 adapter 與精確的連線邊緣語義見[socket 傳輸狀態（socket transport state）](../../../docs/concepts/live.md#socket-transport-state)。
+傳入 `client_id`、`endpoint` 或兩者可過濾 socket 事件。Python 中 `self.subscribe_socket_state(client_id=ClientId("BINANCE"), endpoint="binance-futures-market-streams")` 可選取單一傳輸。`ClientId` 可從 `nautilus_trader.model` import。
+
+- 每個省略的過濾器會匹配該欄位的所有值。
+- 提供的值採字面（literal）匹配，包括點號與萬用字元。
+- 要移除訂閱，請對 `unsubscribe_socket_state` 傳入**相同的過濾器**；兩者皆省略時只會移除未過濾的訂閱。
+- 重疊的訂閱對每個相符事件都會各自呼叫回呼（callback）。
+
+#### Socket 事件內容
+
+`SocketStateChanged` 包含 trader ID、client ID、可選的 venue（交易場所）、穩定的端點標籤、傳輸狀態、事件 ID 與時間戳。端點是非機密的邏輯標籤，不是原始連線 URL。`SocketState.DISCONNECTED` 回報作用中傳輸的失去。
+
+:::note
+`SocketState.CONNECTED` 回報的是**傳輸可用性**，而非認證、訂閱重播或 adapter 就緒。
+:::
+
+遞送使用型別化的行程內訊息匯流排（message bus），沒有對外的 wire 表現形式。支援的 adapter 與精確的連線邊緣語義見[socket 傳輸狀態（socket transport state）](../../../docs/concepts/live.md#socket-transport-state)。
 
 ### 重連 socket 端點
 
@@ -323,18 +360,21 @@ def recover_market_socket(self) -> None:
     )
 ```
 
-> This API is fire-and-observe. A successful return means the command passed local validation and
-> was queued. It does not acknowledge that the kernel accepted the request or that recovery
-> completed.
+#### 觀察恢復
 
-此 API 是 fire-and-observe：成功回傳只代表命令通過本地驗證並已排入佇列，不代表 kernel 已接受請求，也不代表恢復已完成。請以 `subscribe_socket_state()` 訂閱，並檢視同一 client 與端點的 `SocketStateChanged` 事件。被接受的請求會在傳輸進入重連模式時回報 `SocketState.DISCONNECTED`，並在傳輸恢復後接著回報 `SocketState.CONNECTED`。
+:::note
+此 API 屬 **fire-and-observe（送出後觀察）**。成功回傳只代表命令通過本地驗證並已入列，不構成 kernel 已接受請求或恢復已完成的確認（acknowledgment）。
+:::
 
-kernel 會記錄未知 client、不支援的 client、未知或語義不明的端點、重複請求、正在斷線的傳輸與已關閉的傳輸。這些拒絕不會發出 socket 狀態變化，也不影響其他端點。無效的端點標籤以及不可用或已關閉的 runner channel 會同步失敗。
+請以 `subscribe_socket_state` 使用相同的 `client_id` 與 `endpoint` 過濾器訂閱，並檢視 `SocketStateChanged` 事件。被接受的請求會回報：
 
-> Endpoint labels accept only ASCII letters, digits, `.`, `-`, and `_`; pass a logical label rather
-> than a raw URL.
+1. 傳輸進入重連模式時的 `SocketState.DISCONNECTED`。
+1. 傳輸恢復後的 `SocketState.CONNECTED`。
 
-端點標籤僅接受 ASCII 字母、數字、`.`、`-` 與 `_`；請傳入邏輯標籤而非原始 URL。
+#### 請求失敗
+
+- **同步失敗**：無效的端點標籤以及不可用或已關閉的 runner channel 會同步失敗。端點標籤僅接受 ASCII 字母、數字、`.`、`-` 與 `_`；請傳入邏輯標籤而非原始 URL。
+- **Kernel 拒絕**：kernel 會記錄未知 client、不支援的 client、未知或語義不明的端點、重複請求、正在斷線的傳輸與已關閉的傳輸。這些拒絕不會發出 socket 狀態變化，也不影響其他端點。
 
 ## 資料處理與回呼（callback）
 
@@ -345,7 +385,7 @@ kernel 會記錄未知 client、不支援的 client、未知或語義不明的�
 系統區分兩種資料流：
 
 1. **請求回應**：
-   - 透過 `request_bars()`、`request_quotes()` 等方法取得。
+   - 透過 `request_bars()`、`request_quotes()` 等方法接收。
    - 由型別特定的批次處理器（handler）處理，例如 `on_historical_bars()` 與
      `on_historical_quotes()`。
    - 自訂資料在每次回應時呼叫一次 `on_historical_data()`。純量 `CustomData` 以該物件本身
@@ -353,7 +393,7 @@ kernel 會記錄未知 client、不支援的 client、未知或語義不明的�
    - 用於初始資料載入與歷史分析。
 
 2. **訂閱資料**：
-   - 透過 `subscribe_bars()`、`subscribe_quotes()` 等方法取得。
+   - 透過 `subscribe_bars()`、`subscribe_quotes()` 等方法接收。
    - 由 `on_bar()`、`on_quote()` 等特定處理器（handler）處理。
    - 用於持續的事件處理。
 
@@ -368,7 +408,7 @@ kernel 會記錄未知 client、不支援的 client、未知或語義不明的�
 | `subscribe_instrument()`        | 訂閱         | `on_instrument()`               | 金融商品（instrument）定義更新。            |
 | `subscribe_instruments()`       | 訂閱         | `on_instrument()`               | 單一 venue 的金融商品（instrument）定義更新。 |
 | `subscribe_book_deltas()`       | 訂閱         | `on_book_deltas()`              | order book deltas。                         |
-| `subscribe_book_depth10()`      | 訂閱         | `on_book_depth()`               | order book 深度快照（depth snapshot）。     |
+| `subscribe_book_depth()`        | 訂閱         | `on_book_depth()`               | order book 深度快照（depth snapshot）。     |
 | `subscribe_book_at_interval()`  | 訂閱         | `on_book()`                     | 依間隔取得的 order book 快照。              |
 | `subscribe_quotes()`            | 訂閱         | `on_quote()`                    | quote 更新。                                |
 | `subscribe_trades()`            | 訂閱         | `on_trade()`                    | trade 更新。                                |
@@ -405,7 +445,8 @@ from nautilus_trader.model import BarType
 
 
 class MyActorConfig(DataActorConfig):
-    def __init__(self, bar_type: BarType, **_kwargs) -> None:
+    def __init__(self, *, bar_type: BarType, **_kwargs) -> None:
+        super().__init__()
         self.bar_type = bar_type
 
 
@@ -431,10 +472,10 @@ class MyActor(DataActor):
         self.log.info(f"Received subscribed bar: {bar}")
 ```
 
-分離的請求與訂閱處理器（handler）讓 actor 能區分初始載入資料與持續更新。使用歷史 bar 初始化指標或基準狀態，並對回應批次與個別訂閱更新套用不同的驗證或日誌。
+分離的請求與訂閱處理器（handler）讓 actor 能區分初始載入資料與持續更新。使用歷史 bar 初始化指標或基準狀態。對回應批次與個別訂閱更新套用不同的驗證或日誌。
 
 :::tip
-偵錯資料流問題時，先確認你查看的是該資料來源對應的正確處理器（handler）。如果在 `on_bar()` 看不到資料、卻看到收到 bar 的日誌訊息，請檢查 `on_historical_bars()`——資料可能來自請求而非訂閱。
+偵錯資料流時，請檢查該資料來源對應的處理器（handler）。如果 bar 出現在日誌中、卻沒有出現在 `on_bar()`，請檢查 `on_historical_bars()`——它們可能來自請求而非訂閱。
 :::
 
 ## 委託（order）事件處理
@@ -443,7 +484,9 @@ data actor 不管理委託（order），也不定義委託（order）事件回�
 
 ## 譯註
 
-- 佇列壓力（queue pressure）與 socket 傳輸狀態（socket transport state）的語義來源是 live runner 與 live adapter 的傳輸層；細節（觸發／清除（purge）語義、支援的 adapter、連線邊緣語義）都在 live 頁的對應兩節，本頁僅涵蓋 actor 側的訂閱與重連 API。
+- 本版（對齊 `55c0e82053`）隨 EN 更新：`subscribe_book_depth10()` 更名為 `subscribe_book_depth()`；`DataActorConfig` 子類改用「僅限關鍵字（keyword-only）引數＋`**_kwargs`＋不帶引數的 `super().__init__()`」模式（位置引數會被匹配到 `actor_id`）；佇列與 socket 訂閱新增 channel／`client_id`／`endpoint` 過濾（Rust 簽名因此加入 `None` 佔位參數）；系統存取表新增 `publish_message()` 與 `subscribe_topic()`／`unsubscribe_topic()`；`set_timer_zoned()` 排程細節連結至 strategies 頁日曆計時器（calendar timer）一節。
+- 本頁 delivery 一律譯「遞送」（本版自舊譯「交付」收斂），dispatch 譯「派發」——與 live 頁及 execution 家族（policies／reconciliation）一致。
+- 佇列壓力（queue pressure）與 socket 傳輸狀態（socket transport state）的語義來源是 live runner 與 live adapter 的傳輸層；細節（觸發／清除（purge）語義、支援的 adapter、連線邊緣語義）都在 live 頁的對應兩節，本頁僅涵蓋 actor 側的訂閱、過濾與重連 API。
 - 本頁 Python 範例皆為 `nautilus_trader.common`／`nautilus_trader.model`／`nautilus_trader.config` 頂層 import，無 `nautilus_trader.<module>.<deep>.<path>` 形式的 v1 殘留。
 - `DataActorNative` 僅限同 binary 的原生效能路徑與內部 runtime 接線；跨越 PyO3 邊界的 Python 使用者使用的是 `DataActor` 門面（facade）方法（見上文 Rust 實作註記）。
 

@@ -1,19 +1,20 @@
 # 連續期貨（Continuous Futures）
 
-> 原文：[docs/concepts/continuous_futures.md](../../../docs/concepts/continuous_futures.md) · 最後對齊 `a369dfd5b2`
+> 原文：[docs/concepts/continuous_futures.md](../../../docs/concepts/continuous_futures.md) · 最後對齊 `55c0e82053`
+> EN blob: `b39f8c0a11c185deb4fa10a94e39eed88ce86951`
 > 譯名依據：[glossary](../../glossary.md) · [目錄](../../README.md)
 
 ## 導讀
 
-concepts 根層的連續期貨頁：把連續到期的期貨合約拼接成單一調整後價格流的資料工程——四種調整模式（方向回溯／前推 × 運算價差／比率）、以 `continuous_future_transitions` 參數明確供給轉倉轉換表（引擎不自動發現 roll）、目標 `BarType` 必須內部聚合、段（segment）調度與 `BarBuilder.set_adjustment` 的入口調整、bar 中段轉倉邊界行為與精度限制。與 instruments/futures_contract.md（真實合約模型）、data/index.md（bar 聚合）互補。
+concepts 根層的連續期貨頁：把連續到期的期貨合約拼接成單一調整後價格流的資料工程——四種調整模式（方向回溯／前推 × 運算價差／比率）、以 `continuous_future_transitions` 參數明確供給轉倉轉換表（引擎不自動發現 roll）、目標 `BarType` 必須內部聚合、段（segment）調度（請求路徑經引擎正常請求處理派發：已註冊的資料目錄（data catalog）先服務、缺口由 client 補齊）與 `BarBuilder.set_adjustment` 的入口調整、bar 中段轉倉邊界行為與精度限制。與 instruments/futures_contract.md（真實合約模型）、data/index.md（bar 聚合）互補。
 
 ## 正文
 
-> A continuous future is a derived series that splices consecutive futures contracts into one adjusted price stream.
+> A **continuous future** is a derived series that splices consecutive futures contracts into one adjusted price stream.
 
-連續期貨是一種衍生序列，把連續的期貨合約拼接成單一調整後的價格流。每個標的合約都會到期，因此連續序列會在轉換點轉倉到下一張合約。每一段都被調整到共同的價格框架，使合約切換不會引入人工的價格跳空。
+**連續期貨**是一種衍生序列，把連續的期貨合約拼接成單一調整後的價格流。每個標的合約都會到期，因此連續序列會在轉換點轉倉到下一張合約。每一段都被調整到共同的價格框架，使合約切換不會引入人工的價格跳空。
 
-Nautilus 將連續期貨建模為一個目標 `BarType`，加上在請求或訂閱參數中明確供給的轉倉轉換（transition）清單。資料引擎（data engine）為每個時段選取真實合約、計算其累計價格調整，並讓調整後的來源資料流經正常的 bar 聚合路徑。
+Nautilus 將連續期貨建模為一個目標 `BarType`，加上在請求或訂閱參數中明確供給的轉倉轉換（transition）清單。資料引擎（data engine）為每個時段選取真實合約並計算其累計價格調整，再把調整後的來源資料餵進正常的 bar 聚合路徑。
 
 ## 調整模式
 
@@ -73,8 +74,8 @@ params = {
 
 兩個可選邊界限制哪些轉換參與累計調整。它們不會從請求或訂閱中移除合約段：
 
-- `last_post_instrument_id` 把上端封頂在第一個 `post_instrument_id` 相符的轉換。回溯模式以相符的 post 合約作為零調整錨點；前推模式把較晚的轉換排除在累計調整之外。
-- `first_pre_instrument_id` 把下端封底在第一個 `pre_instrument_id` 相符的轉換。前推模式以相符的 pre 合約作為零調整錨點；回溯模式把較早的轉換排除在累計調整之外。
+- `last_post_instrument_id` 把上端封頂在第一個 `post_instrument_id` 相符的轉換。回溯模式以相符的 post 合約作為零調整錨點。前推模式把較晚的轉換排除在累計調整之外。
+- `first_pre_instrument_id` 把下端封底在第一個 `pre_instrument_id` 相符的轉換。前推模式以相符的 pre 合約作為零調整錨點。回溯模式把較早的轉換排除在累計調整之外。
 
 這些邊界讓呼叫端可以傳入更寬的轉換表，同時選定調整範圍。
 
@@ -96,7 +97,7 @@ params = {
 
 ## 目標金融商品（instrument）自動合成
 
-連續根（例如 `ES.XCME`）是一個自身沒有市場資料的合成 id，但下游消費者（聚合器、快查找詞、序列化）仍預期快取中有一個 `Instrument`。驗證之後，請求與訂閱兩條路徑都會確保目標金融商品（instrument）存在：
+連續根（例如 `ES.XCME`）是一個自身沒有市場資料的合成 id，但下游消費者（聚合器、快取查詢、序列化）仍預期快取中有一個 `Instrument`。驗證之後，請求與訂閱兩條路徑都會確保目標金融商品（instrument）存在：
 
 - 若目標 id 已在快取中，目標設置是無操作。呼叫端可以預先註冊自訂的連續金融商品（instrument），引擎會予以尊重。
 - 否則目標設置會從快取取第一段的金融商品（instrument）並複製之，僅覆寫 `id`、`raw_symbol`，並把 `activation_ns` 與 `expiration_ns` 清為 `0`。其餘每個欄位（currency、precision、increment、multiplier、lot size、underlying、fees、margins、exchange、tick scheme、info）都從該段沿用。
@@ -124,9 +125,9 @@ flowchart TD
     Agg2 -->|adjusted bars| MsgBus[(msgbus: data.bars.*)]
 ```
 
-請求路徑的 bar 落入快取；訂閱路徑的 bar 發布到訊息匯流排（message bus）。
+請求路徑的 bar 落入快取。訂閱路徑的 bar 發布到訊息匯流排（message bus）。
 
-兩條路徑使用同樣的分段、來源解析與調整計算。請求路徑依序處理各段；訂閱路徑保持單一活躍來源，並在下一個轉換的時間警示（time alert）觸發時切換。
+兩條路徑使用同樣的分段、來源解析與調整計算。請求路徑依序處理各段。訂閱路徑保持單一活躍來源，並在下一個轉換的時間警示（time alert）觸發時切換。
 
 ## 段
 
@@ -140,14 +141,14 @@ flowchart TD
 
 ## 請求流程
 
-請求路徑一次派發一個子請求。子回應到達時，引擎聚合其資料並推進到下一段。
+請求路徑經由引擎的正常請求處理，一次派發一個子請求。因此，已註冊的資料目錄（data catalog）會先供應某段的資料，缺口再由 client 補齊。子回應到達時，引擎聚合其資料並推進到下一段。一段的資料若分別來自資料目錄（data catalog）與 client，必須等每一部分都到達後才會推進。
 
 ```mermaid
 sequenceDiagram
     participant User
     participant Engine as DataEngine
     participant Agg as Primary aggregator
-    participant Client as DataClient
+    participant Client as Catalog or DataClient
 
     User->>Engine: RequestBars with transitions
     Engine->>Agg: initialize aggregators and cursor
@@ -161,11 +162,13 @@ sequenceDiagram
     Engine->>User: completion response
 ```
 
-每個子回應被處理時，調整後的 bar 會寫入快取。完成回應標誌請求已結束並回報來源記錄數；它不含調整後 bar 的合併向量。
+:::info
+每個子回應被處理時，調整後的 bar 會寫入快取。完成回應標誌請求已結束並回報來源記錄數。它不含調整後 bar 的合併向量。
+:::
 
 ### 鏈式聚合器
 
-若請求為多級內部聚合設 `bar_types = (bar_type_1, bar_type_2)`，引擎會為每級建立隔離的請求範圍聚合器。段來源回應進入主連續目標，其產出的 bar 餵給相符的下游聚合器。只有主 builder 收到調整；更高層級是對已調整資料重新聚合。
+若請求為多級內部聚合設 `bar_types = (bar_type_1, bar_type_2)`，引擎會為每級建立隔離的請求範圍聚合器。段來源回應進入主連續目標，其產出的 bar 餵給相符的下游聚合器。只有主 builder 收到調整。更高層級是對已調整資料重新聚合。
 
 ## 訂閱流程
 
@@ -178,7 +181,12 @@ stateDiagram-v2
     Active --> [*]: unsubscribe(cancel timer, deactivate segment)
 ```
 
-轉換觸發時，引擎停用當前段（退訂來源）、套用下一段的調整、訂閱新來源，並為下一個轉換設好計時器。
+轉換觸發時，引擎會：
+
+1. 退訂來源以停用當前段。
+1. 套用下一段的調整。
+1. 訂閱新來源。
+1. 為下一個轉換設好計時器。
 
 ## 來源解析
 
@@ -201,7 +209,7 @@ flowchart TD
 
 ## BarBuilder 調整
 
-> The builder applies the adjustment **at ingress** on every `update(price, ...)` and `update_bar(bar, ...)` call.
+> The builder applies the adjustment **at ingress** on each `update(price, ...)` and `update_bar(bar, ...)` call.
 
 builder 在每次 `update(price, ...)` 與 `update_bar(bar, ...)` 呼叫的入口（ingress）套用調整。因此運行中的 OHLC 狀態恆處於調整後的共同框架。在 bar 進行中更改調整只影響後續輸入。
 
@@ -232,7 +240,7 @@ flowchart LR
 
 ## 譯註
 
-- 「轉倉」（roll）沿用 corpus 既有用法（instruments/futures_contract.md 與 futures_spread.md 的「涵蓋轉倉調整的連續期貨序列」；afml ch2 同譯）。「轉換」（transition）、「段」（segment）、「回溯／前推」（backward/forward）為本頁新詞，未登錄 glossary（見翻譯報告建議）。
+- 「轉倉」（roll）沿用 corpus 既有用法（instruments/futures_contract.md 與 futures_spread.md 的「涵蓋轉倉調整的連續期貨序列」；afml ch2 同譯）。「轉換」（transition）、「段」（segment）、「回溯／前推」（backward/forward）已入 glossary C 表。
 - 功能面性質：引擎不做 roll 發現、不選合約、不算轉倉價——`pre_price`／`post_price` 須由呼叫端從資料（如 Databento 的 continuous futures 產品或自建規則）供給；本頁 Input 範例的 `ESH26`→`ESM26` 即手工轉換表。
 - 對回測可重現性敏感的場景注意：原文明示比率模式經 `f64` 重建 `Price`，可能偏離等效 `Decimal` 乘法；價差模式直接加到 `PriceRaw`、在定點表示中精確。
 - 四張 mermaid 圖（架構總覽、請求 sequence、訂閱狀態機、來源解析 flowchart）與程式碼塊依「原樣不譯」原則保留。

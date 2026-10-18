@@ -1,6 +1,6 @@
 # 測試（Testing）
 
-> 原文：[docs/developer_guide/testing.md](../../../docs/developer_guide/testing.md) · 最後對齊 `709d414aa8`
+> 原文：[docs/developer_guide/testing.md](../../../docs/developer_guide/testing.md) · 最後對齊 `55c0e82053` · EN blob: `eac2fdeca8f3039c98646622792f13d1cb541d24`
 > 譯名依據：[glossary](../../glossary.md) · [目錄](../../README.md)
 
 ## 導讀
@@ -9,9 +9,9 @@
 
 ## 正文
 
-我們的自動化測試是這個交易平台的可執行規格。健康的測試套件記錄預期行為、給貢獻者重構的信心，並在回歸到達 production 之前攔截。測試同時是活的範例，能釐清複雜流程並提供快速的 CI 回饋，讓問題提早浮現。
+自動化測試是這個交易平台的可執行規格：記錄預期行為、支撐有信心的重構，並在回歸到達 production 之前攔截。測試同時提供複雜流程的範例與快速的 CI 回饋，讓問題提早浮現。
 
-> A healthy suite documents intended behaviour, gives contributors confidence to refactor, and catches regressions before they reach production.
+> They document intended behavior, support confident refactoring, and catch regressions before production.
 
 套件涵蓋以下類別：
 
@@ -31,9 +31,14 @@
 
 ### 機制階梯（Mechanism ladder）
 
-runtime 合約在 [Rust 指南](../../../docs/developer_guide/rust.md#design-by-contract)說明：優先用型別系統，其次在 API 邊界用 `nautilus_core::correctness` 的 `check_*`，再來對內部不變量（invariant）用 `debug_assert!`，最後對健全性（soundness）關鍵或常開的檢查用 `assert!`。
+runtime 合約在 [Rust 指南](../../../docs/developer_guide/rust.md#design-by-contract)說明。偏好順序如下：
 
-測試層級遵循平行的升階。從能證明重點的最低層開始；只有當下一層不再能偵測回歸、或輸入空間成長到超過人工挑選的案例時，才往上爬。
+1. 型別系統。
+1. API 邊界用 `nautilus_core::correctness` 的 `check_*`。
+1. 內部不變量（invariant）用 `debug_assert!`。
+1. 健全性（soundness）關鍵或常開的檢查用 `assert!`。
+
+測試層級遵循平行的升階。從能證明重點的最低層開始；只有當該層不再能偵測回歸、或輸入空間成長到超過人工挑選的案例時，才往上爬。
 
 | 層級                       | 觸發條件                                                        |
 | -------------------------- | --------------------------------------------------------------- |
@@ -102,7 +107,7 @@ adapter 的 fuzz binary 註冊在各 adapter 套件內，由其 `fuzz` feature �
 scripts/fuzz-adapter.sh derive
 ```
 
-workspace 釘住 `libfuzzer-sys`，共享的 libFuzzer 整合由 `nautilus-live` 持有。另有一個獨立的 `publish = false` 套件，保留給需要「不得進入已發布 adapter 依賴圖」之依賴的 fuzz target，例如 Lighter 以 git 釘住的 Pornin 差分 oracle。
+workspace 釘住 `libfuzzer-sys`，共享的 libFuzzer 整合由 `nautilus-live` 持有。另有一個獨立的 `publish = false` 套件，僅保留給「其依賴不得進入已發布 adapter 依賴圖」的 fuzz target。Lighter 以 git 釘住的 Pornin 差分 oracle 就是這樣一個依賴。
 
 建構或修改核心型別時，撰寫屬性測試（property test）涵蓋數學邊界。
 
@@ -111,6 +116,10 @@ workspace 釘住 `libfuzzer-sys`，共享的 libFuzzer 整合由 `nautilus-live`
 以 [pytest](https://docs.pytest.org) 執行測試，這是我們的主要測試執行器。使用參數化測試與夾具（fixture）（如 `@pytest.mark.parametrize`）避免重複程式碼並增進清晰度。
 
 ## 執行測試（Running tests）
+
+CI 透過 `make test-scripts` 執行 `scripts/ci/check_test_network.py`，標記使用非本地字面位址的直接網路呼叫、明確的 live 測試開關，以及 fork-RPC 選項。它檢查測試目錄，以及 Rust 檔案中自具名測試模組起的內容。回送（loopback）位址與保留的夾具（fixture）網域是允許的。
+
+**檢查限制**：此啟發式不解析變數目的地、不跟進對其他程式碼的呼叫，也不強制網路隔離。
 
 ### Python 測試
 
@@ -122,9 +131,11 @@ make pytest
 
 該 Makefile target 會把某些測試模組隔離在個別的 pytest 行程中，避免全域 Rust 狀態衝突。請使用 `make pytest`，而不要直接叫用 pytest。
 
+`make pytest` 以 pytest-xdist 平行執行測試，每 CPU 一個 worker、上限 32。設定 `PYTEST_XDIST_AUTO_NUM_WORKERS` 可改變 worker 數，例如 `make pytest PYTEST_XDIST_AUTO_NUM_WORKERS=8`。
+
 本地 `make pytest` 使用來自 `make build-debug` 的 debug extension；CI 測的是 release wheel。不要在 `python/tests/` 寫用 `pytest.raises(BaseException)` 或類似寬捕捉、在行程內探測 Rust panic 路徑的案例。
 
-> Those tests can appear to pass against the debug build and abort the interpreter against the release wheel.
+> These tests can appear to pass against the debug build and abort the interpreter against the release wheel.
 
 對容易 abort 的 PyO3 或 FFI 方法，驗證 Python 簽名與參數名，或把呼叫隔離在子行程中。
 
@@ -138,14 +149,18 @@ CI 未接入任何標準的 Python 效能套件。聚焦的 Criterion 與 iai �
 
 ### Rust 測試
 
+執行完整套件前，先[準備大型測試夾具（fixture）](../../../docs/developer_guide/test_datasets.md#dataset-categories)。
+
 ```bash
 make cargo-test
 # or
-cargo nextest run --workspace --features "arrow,ffi,python,high-precision,streaming,defi" --cargo-profile nextest --lib --tests
+cargo nextest run --workspace --features "$(bash scripts/cargo-features.bash)" --cargo-profile nextest --lib --tests
 ```
 
 :::info
-`cargo nextest` 是完整 Rust 單元與整合套件受支援的執行器。套件依賴 nextest 的每測試行程隔離，來處理行程全域與執行緒區域（thread-local）狀態，包括日誌、訊息匯流排（message bus）與確定性測試狀態。純 `cargo test --workspace` 會在共享行程中執行一個測試 binary 的各案例，因此不是受支援的全套件閘門（gate），也不保證通過。純 `cargo test` 對 doctest 與已知能與 libtest 執行器搭配的聚焦測試仍然合適。
+`cargo nextest` 是完整 Rust 單元與整合套件受支援的執行器。套件依賴每測試行程隔離，來處理行程全域與執行緒區域（thread-local）狀態，包括日誌、訊息匯流排（message bus）與確定性測試狀態。
+
+純 `cargo test --workspace` 會在共享行程中執行一個測試 binary 的各案例，因此不是受支援的全套件閘門（gate），也不保證通過。純 `cargo test` 對 doctest 與已知能與 libtest 執行器搭配的聚焦測試仍然合適。
 :::
 
 #### Rust doctests
@@ -155,10 +170,10 @@ cargo nextest run --workspace --features "arrow,ffi,python,high-precision,stream
 ```bash
 make cargo-test-doc
 # or
-cargo test --doc --workspace --features "arrow,ffi,python,high-precision,streaming,defi" --profile nextest
+cargo test --doc --workspace --features "$(bash scripts/cargo-features.bash)" --profile nextest
 ```
 
-文件範例是受維護的測試面：CI 會在觸及 Rust 程式碼的 pull request 上執行該 target，`pre-flight` target 也包含它。如何為 fence 加註讓它編譯，見 [Rust 指南](../../../docs/developer_guide/rust.md#doc-examples)。
+文件範例是受維護的測試面。排程的 `nightly-tests` workflow 會以 Python 3.13 與 3.14 執行該 target。如何為 fence 加註讓它編譯，見 [Rust 指南](../../../docs/developer_guide/rust.md#doc-examples)。
 
 #### 以可選 feature 測試
 
@@ -191,11 +206,8 @@ make cargo-test-crate-nautilus-serialization FEATURES="capnp"
 - 當 docstring 能釐清 setup、情境或預期時才加上。
 - 儘可能**群組斷言**：先完成所有 setup／act 步驟，再一起斷言，避免 act-assert-act 壞味道。
 - 測試內使用 `unwrap`、`expect` 或直接的 `panic!`／`assert` 呼叫；此處清晰與簡潔比防禦性錯誤處理更重要。
-- 不要擷取日誌輸出來對日誌訊息做斷言。
-
-> Log capture in tests is fragile because loggers are global state, test execution order is non-deterministic, and the assertions break when log wording changes.
-
-改為驗證日誌訊息所反映的可觀察行為（回傳值、狀態變化、副作用）。
+- 行為測試請對回傳值、狀態變化或副作用做斷言，而不是日誌訊息。擷取日誌涉及全域狀態、依賴測試執行順序，且會在措辭變動時失效。
+- 只有當日誌本身是合約時才擷取日誌，例如排除機密與保留公開的診斷脈絡。釋放擷取前，先將存取序列化並 join 所有發射 task。對相關記錄與「機密不存在」做斷言；避免對整份 transcript 的斷言。
 
 ### Python 測試（`python/tests/`）
 
@@ -214,7 +226,12 @@ Rust 專屬的測試慣例（模組結構、`#[rstest]`、參數化）見 [Rust 
 
 ## 等待非同步效果
 
-Rust 測試中，優先使用 `nautilus_common::testing` 的 `wait_until_async(...)` 而非任意 sleep。它會在條件成立時立即停止，並套用有界逾時。
+Rust 測試中，優先使用通知 channel 或其他由測試擁有的事件，而非反覆求值條件：
+
+1. 先訂閱，再讀取權威狀態。
+1. 每次收到通知後重新檢查，才不會錯過讀取與等待之間發生的轉移。
+
+沒有合適訊號時，改用 `nautilus_common::testing` 的 `wait_until_async(...)`。它會在條件成立時立即停止，並套用有界逾時。只有當時間窗口本身是被測對象時，才使用固定 sleep。
 
 ## mock
 
@@ -222,11 +239,7 @@ Rust 測試中，優先使用 `nautilus_common::testing` 的 `wait_until_async(.
 
 ## 程式碼覆蓋率（Code coverage）
 
-我們用 `coverage` 產生覆蓋率報告，並發布到 [codecov](https://about.codecov.io/)。
-
-追求高覆蓋率，但不要犧牲恰當的錯誤處理，也不要對架構造成「測試誘發的傷害（test induced damage）」。
-
-有些分支在不修改 production 行為的前提下無法測試。例如防禦性 if-else 區塊的最後條件可能只在非預期值出現時觸發；保留這些檢查，讓未來的變更需要時能執行到它們。
+追求高覆蓋率，但不要犧牲錯誤處理，也不要只為了測試而改變架構。有些分支在不修改 production 行為的前提下無法測試。例如防禦性 if-else 區塊的最後條件可能只在非預期值出現時觸發；保留這些檢查，讓未來的變更需要時能執行到它們。
 
 設計期的例外同樣可能難以測試，因此 100% 覆蓋率不是目標。
 
@@ -257,13 +270,15 @@ Rust 測試中，優先使用 `nautilus_common::testing` 的 `wait_until_async(.
 make sync
 (
   cd python
-  UV_PROJECT_ENVIRONMENT=../.venv \
-    CARGO_TARGET_DIR=../target \
+  CARGO_TARGET_DIR=../target \
     uv run --no-sync maturin develop --profile debug-pyo3
 )
 ```
 
-以 Python 除錯器啟動 Python 程式或 notebook，再將 LLDB 或 GDB 附接到該 Python 行程以設定 Rust 中斷點。本 repo 不產生編輯器啟動配置，請在你使用的編輯器中配置兩個除錯 session。
+1. 以 Python 除錯器啟動 Python 程式或 notebook。
+1. 將 LLDB 或 GDB 附接到該 Python 行程以設定 Rust 中斷點。
+
+本 repo 不產生編輯器啟動配置，請在你使用的編輯器中配置兩個除錯 session。
 
 ## 資料型別測試（Data type testing）
 
@@ -273,8 +288,8 @@ make sync
 
 | 層                    | 位置                                        | 涵蓋內容                                       |
 | --------------------- | ------------------------------------------- | ---------------------------------------------- |
-| DataEngine 訂閱       | `crates/data/tests/engine.rs`               | 引擎正確處理訂閱／退訂指令。                   |
-| DataEngine 發布       | `crates/data/tests/engine.rs`               | 引擎將發布的資料路由到訊息匯流排（message bus）。|
+| DataEngine 訂閱       | `crates/data/tests/integration/engine/`     | 引擎正確處理訂閱／退訂指令。                   |
+| DataEngine 發布       | `crates/data/tests/integration/engine/`     | 引擎將發布的資料路由到訊息匯流排（message bus）。|
 | DataActor 訂閱        | `crates/common/src/actor/tests.rs`          | actor 訂閱並透過型別化發布（typed publish）接收資料。 |
 | DataActor 退訂        | `crates/common/src/actor/tests.rs`          | actor 退訂後不再收到資料。                     |
 | PyO3 actor 派發       | `crates/common/src/python/actor.rs`         | Rust 處理器（handler）派發到 Python `on_*` 方法。 |
@@ -309,7 +324,7 @@ make sync
 
 引入新資料型別時，在每一層加上測試：
 
-1. **DataEngine**（`crates/data/tests/engine.rs`）：加上 `test_execute_subscribe_<type>` 與 `test_execute_unsubscribe_<type>` 測試。依既有訂閱測試的模式：註冊 client、建構指令、呼叫 `engine.execute`、斷言訂閱清單。
+1. **DataEngine**（`crates/data/tests/integration/engine/`）：加上 `test_execute_subscribe_<type>` 與 `test_execute_unsubscribe_<type>` 測試。依既有訂閱測試的模式：註冊 client、建構指令、呼叫 `engine.execute`、斷言訂閱清單。
 
 1. **DataActor Rust**（`crates/common/src/actor/tests.rs`）：
    - 在 `TestDataActor` 加上 `received_<type>: Vec<Type>` 欄位。
@@ -336,6 +351,6 @@ make sync
 
 ## 譯註
 
-1. 原文「Adding a new data type」清單五個項目皆以 `1.` 起頭（靠 markdown 渲染自動編號），譯文照原文保留 `1.` 標記。
+1. 原文「Adding a new data type」清單五個項目、「Mechanism ladder」偏好順序、「Waiting for asynchronous effects」兩步驟與「Debugging Python and Rust」兩步驟皆以 `1.` 起頭（靠 markdown 渲染自動編號），譯文照原文保留 `1.` 標記。
 2. 本頁為 v2 原生頁面，無 v1 殘留（rg `nautilus_trader\.(model|common)\.` 深 import：文中的 `nautilus_trader.model`／`nautilus_trader._libnautilus` 為正確的頂層 import 指引，非深 import）。
-3. 未登錄 glossary 的詞依以下方式處理（建議已列於翻譯報告，待裁決）：harness、fuzz target、fence、codec、feed、oracle、doctest、bench／profile（Cargo profile 語境）等保留英文，理由是與 Cargo／Rust／pytest 生態詞或指令直接綁定；fuzzing（模糊測試（fuzzing / differential fuzzing））、memory leak（記憶體洩漏（memory leak））、mock（模擬）、wall-clock（掛鐘（wall-clock））、typed publish（型別化發布（typed publish））、limit order（限價委託（limit order））、teardown（清理）、gate（閘門（gate））、ambient non-determinism（環境性非確定性（ambient non-determinism））、test induced damage（測試誘發的傷害）採中譯加括注（每次）；regression（回歸）、benchmark（效能基準）採自然化中譯不括注。
+3. 未登錄 glossary 的詞依以下方式處理（建議已列於翻譯報告，待裁決）：harness、fuzz target、fence、codec、feed、oracle、doctest、bench／profile（Cargo profile 語境）、worker／pytest-xdist、channel（通知 channel 語境）、transcript（日誌逐字記錄語境）等保留英文，理由是與 Cargo／Rust／pytest 生態詞或指令直接綁定；fuzzing（模糊測試（fuzzing / differential fuzzing））、memory leak（記憶體洩漏（memory leak））、mock（模擬）、wall-clock（掛鐘（wall-clock））、typed publish（型別化發布（typed publish））、teardown（清理）、gate（閘門（gate））、ambient non-determinism（環境性非確定性（ambient non-determinism））採中譯加括注（每次）；regression（回歸）、benchmark（效能基準）採自然化中譯不括注。

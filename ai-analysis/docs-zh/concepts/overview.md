@@ -1,6 +1,6 @@
 # 總覽（Overview）
 
-> 原文：[docs/concepts/overview.md](../../../docs/concepts/overview.md) · 最後對齊 `e0493f10cd`
+> 原文：[docs/concepts/overview.md](../../../docs/concepts/overview.md) · 最後對齊 `55c0e82053` · EN blob: `4ef802223453d700f003b837fab831990dd8f4ee`
 > 譯名依據：[glossary](../../glossary.md) · [目錄](../../README.md)
 
 ## 導讀
@@ -13,13 +13,13 @@
 
 NautilusTrader 是一個開源、生產級、Rust 原生的引擎，用於多資產、多 venue（交易場所）的交易系統。
 
-系統在單一事件驅動（event-driven）架構內橫跨研究（research）、確定性模擬與 live 執行，Python 作為控制平面（control plane），承載策略邏輯、配置與編排。
+系統在單一事件驅動（event-driven）架構內橫跨研究（research）、確定性模擬與 live 執行。Python 作為控制平面（control plane），承載策略邏輯、配置與編排。
 
 這種分離既提供編譯式交易引擎的效能與安全性，又保留 Python 在系統組裝與策略開發上的彈性。任務關鍵（mission-critical）的工作負載也可以完全用 Rust 撰寫交易系統。
 
-同一套執行語意與確定性時間模型同時運作在研究與 live 系統中。策略從研究部署到生產**無需改 code**，提供 research-to-live 一致性，降低那種通常會引入部署風險的分歧。
+同一套 strategy 與執行演算法（execution algorithm）code 可以橫跨 backtest 與 live 系統運行，降低部署分歧。live 執行仍會引入 venue、傳輸、時序、持久化、外部活動與對帳（reconciliation）等模擬未必能重現的行為。見[回測與 live 差異](../../../docs/concepts/live.md#backtest-and-live-differences)。
 
-> The same execution semantics and deterministic time model operate in both research and live systems. Strategies deploy from research to production with no code changes, providing research-to-live parity and reducing the divergence that typically introduces deployment risk.
+> The same strategy and execution-algorithm code can run across backtest and live systems, reducing deployment divergence. Live execution still introduces venue, transport, timing, persistence, external-activity, and reconciliation behavior that a simulation may not reproduce. See Backtest and live differences.
 
 NautilusTrader 不限定資產類別。任何有 REST API 或 WebSocket feed 的 venue 都能透過模組化 adapter 整合。整合範圍涵蓋中心化與去中心化加密貨幣交易所（CEX 與 DEX）、外匯（FX）、股票、期貨、選擇權與博弈交易所。
 
@@ -34,7 +34,7 @@ NautilusTrader 不限定資產類別。任何有 REST API 或 WebSocket feed 的
 - **回測**：以奈秒解析度同時運行多個 venue、金融商品（instrument）與策略，使用歷史報價、成交（fill）、bar、訂簿與自訂資料。
 - **Live**：研究與 live 部署使用完全相同的策略實作。
 - **多 venue**：同時跨多個 venue 運行造市（market making）與跨 venue 策略。
-- **AI 訓練**：高吞吐模擬支援以強化（hardening）學習（RL）或演化策略（ES）訓練 AI 交易代理之類的工作負載。
+- **AI 訓練**：高吞吐模擬支援以強化學習（RL）或演化策略（ES）訓練 AI 交易代理之類的工作負載。
 
 ## 為什麼選 NautilusTrader？
 
@@ -44,7 +44,7 @@ NautilusTrader 消除了這種分離。
 
 Rust 原生核心為研究與 live 執行提供確定性的事件驅動（event-driven） runtime，Python 作為控制平面（control plane）。同一套架構、執行語意與時間模型橫跨兩種環境運作，讓策略從研究走向生產無需重新實作。
 
-Rust 原生 runtime 的 Python 綁定透過 [PyO3](https://pyo3.rs) 提供。安裝官方預建 Python wheel 不需要 Rust toolchain。
+Rust 原生 runtime 透過 [PyO3](https://pyo3.rs) 提供 Python 繫結（binding）。安裝官方預建 Python wheel 不需要 Rust toolchain。
 
 ## 使用情境
 
@@ -65,7 +65,12 @@ NautilusTrader 為 Python 與 Rust 都提供回測與 live 節點實作。sandbo
 
 ## 分散式
 
-平台可整合進更大的分散式系統。[外部訊息匯流排（message bus）](../../../docs/concepts/message_bus.md#encoding)支援 JSON 與 MessagePack payload，對 schema 涵蓋的市場數據另支援 Cap'n Proto 與 Simple Binary Encoding（SBE）。Apache Arrow 與 Parquet 透過[資料目錄（data catalog）](../../../docs/concepts/data/index.md#data-catalog)提供列式交換與持久化。格式支援依 payload 類型而定。
+平台可整合進更大的分散式系統：
+
+- [外部訊息匯流排（message bus）](../../../docs/concepts/message_bus.md#encoding)支援 JSON 與 MessagePack payload，對 schema 涵蓋的市場資料另支援 Cap'n Proto 與 Simple Binary Encoding（SBE）。
+- Apache Arrow 與 Parquet 透過[資料目錄（data catalog）](../../../docs/concepts/data/catalog.md)提供列式交換與持久化。
+
+格式支援依 payload 類型而定。
 
 ## 共通核心
 
@@ -77,7 +82,9 @@ NautilusTrader 為 Python 與 Rust 都提供回測與 live 節點實作。sandbo
 
 ## Live 交易
 
-`LiveNode` 從多個資料與執行 client 攝取資料與事件，支援 demo、paper 與真實帳戶。Rust 原生節點（含其 PyO3 介面）在呼叫執行緒上運行 kernel 事件迴圈，非同步 I/O 與背景工作則使用共享的多執行緒 Tokio runtime。節點生命週期與風險考量見 [Live trading](../../../docs/concepts/live.md)，狀態恢復見[執行 對帳（reconciliation）](../../../docs/concepts/execution/reconciliation.md)。
+`LiveNode` 從多個資料與執行 client 攝取資料與事件，支援 demo、paper 與真實帳戶。Rust 原生節點（含其 PyO3 介面）在呼叫執行緒上運行 kernel 事件迴圈。非同步 I/O 與背景工作則使用共享的多執行緒 Tokio runtime。
+
+節點生命週期與風險考量見 [Live trading](../../../docs/concepts/live.md)，狀態恢復見[執行對帳（reconciliation）](../../../docs/concepts/execution/reconciliation.md)。
 
 ## 領域模型
 
@@ -85,7 +92,7 @@ NautilusTrader 為 Python 與 Rust 都提供回測與 live 節點實作。sandbo
 
 ## 時間戳
 
-NautilusTrader 以 UNIX 奈秒表示系統時間戳。標準 ISO 8601（RFC 3339）格式化器使用 UTC 並保留全部九位小數。毫秒格式化器為特定顯示（如 good-till-date（GTD）到期時間）保留三位小數。
+NautilusTrader 以 **UNIX 奈秒** 表示系統時間戳。標準 ISO 8601（RFC 3339）格式化器使用 UTC 並保留全部九位小數。毫秒格式化器為特定顯示（如 good-till-date（GTD）到期時間）保留三位小數。
 
 時間戳字串由以下部分組成：
 
@@ -119,7 +126,7 @@ NautilusTrader 定義以下內建市場與參考資料型別。歷史請求與 l
 
 - `OrderBookDelta`（單筆訂簿變更）
 - `OrderBookDeltas`（容器型別）
-- `OrderBookDepth10`（每邊固定 10 檔深度）
+- `OrderBookDepth`（可變深度快照（depth snapshot），行內容量十檔）
 - `QuoteTick`
 - `TradeTick`
 - `Bar`
@@ -173,11 +180,12 @@ NautilusTrader 定義以下內建市場與參考資料型別。歷史請求與 l
 
 [會計引擎](../../../docs/concepts/accounting.md#account-types)在 live 與回測環境支援以下配置：
 
-- `Cash` 單一貨幣（基準貨幣（base / quote / cost currency））
+- `Cash` 單一貨幣（基準貨幣（base currency））
 - `Cash` 多貨幣
-- `Margin` 單一貨幣（基準貨幣（base / quote / cost currency））
+- `Margin` 單一貨幣（基準貨幣（base currency））
 - `Margin` 多貨幣
 - `Betting` 單一貨幣
+- `Wallet` 多貨幣（區塊鏈錢包；執行客戶端開發中）
 
 ## 委託（order）類型
 
@@ -225,6 +233,6 @@ NautilusTrader 定義以下內建市場與參考資料型別。歷史請求與 l
 
 ## 譯註
 
-- 「research-to-live 一致性」是 v2 的核心價值主張——對 mosaic 的意義：研究端（Polars batch）與引擎端（streaming）的等價正是 mosaic indicator 四端等價約束的背景（見 mosaic `ai-analysis/v2/v2-system-architecture.md` §4.2）。
+- 本輪 EN 把「無需改 code、research-to-live 一致性」的舊命述改寫為「同一套 strategy 與執行演算法（execution algorithm）code 可橫跨 backtest 與 live」＋live 六個差異面但書（venue／傳輸／時序／持久化／外部活動／對帳（reconciliation））——宣稱從「完全等價」降為「同 code 可跑」。對 mosaic 的意義：indicator 四端等價約束的背景仍在（見 mosaic `ai-analysis/_projects/v2/v2-system-architecture.md` §4.2），但研究端（Polars batch）與引擎端（streaming）的「完全等價」不再是本頁背書的主張——引用本頁支撐等價宣稱時，應以 live 頁[差異節](../../../docs/concepts/live.md#backtest-and-live-differences)的六面清單界定邊界。
 - 值型別（value type）精度：官方 wheel 恆為 128 位元高精度——回測數值對照（golden fixture）時的容差（tolerance）與序列化位數須以此為準。
 - 本頁 bar 聚合清單即 NT 內建聚合的權威清單；mosaic feed 決策（自建 tick→bar 聚合 vs 使用 NT 內建）應先對照此清單與 `crates/data` 的實作（`BarAggregation` 的 `TICK_IMBALANCE`／`VALUE` 等資訊驅動聚合 NT 已內建——afml ch2 的 bars 家族在引擎層有直接對應）。

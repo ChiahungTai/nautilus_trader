@@ -5,7 +5,7 @@
 
 ## 導讀
 
-events 群的釋出（release）事件頁——emulated 委託（order）結束本地等待、交回正常執行路徑的節點（`EMULATED` -> `RELEASED`）：`OrderEmulator` 在觸發條件滿足後釋出（release）委託（order），再走一次風控與提交。與 [Events 索引](../../../../docs/concepts/events/index.md)（事件總覽與共通欄位）、[Emulated 委託（order）](../../../../docs/concepts/orders/emulated.md)（emulation 生命週期）互補。
+events 群的釋出（release）事件頁——emulated 委託（order）結束本地等待、交回正常執行路徑的節點（`EMULATED` -> `RELEASED`）：`OrderEmulator` 在觸發條件滿足後釋出（release）委託（order），路由至執行演算法（execution algorithm）或 `ExecutionEngine`，不重經風控引擎（risk engine）。與 [Events 索引](../../../../docs/concepts/events/index.md)（事件總覽與共通欄位）、[Emulated 委託（order）](../../../../docs/concepts/orders/emulated.md)（emulation 生命週期）互補。
 
 ## 正文
 
@@ -39,5 +39,5 @@ def on_order_released(self, event: OrderReleased) -> None:
 
 ## 譯註
 
-- 「釋出（release）」指 emulator 把委託（order）交回正常執行路徑（再風控 -> `ExecutionClient`），與資源釋放的「釋放」（如 `on_dispose`）無關——corpus 先例見 emulated 委託（order）頁譯註。
+- 「釋出（release）」指 emulator 把委託（order）交回正常執行路徑（路由至執行演算法（execution algorithm）或 `ExecutionEngine`，不重經風控引擎（risk engine）），與資源釋放的「釋放」（如 `on_dispose`）無關——corpus 先例見 emulated 委託（order）頁譯註。
 - `released_price` 是讓觸發條件成立的市場價格；轉換後的 `MARKET`／`LIMIT` 委託（order）另經一個新的 `OrderInitialized` 種子事件建立（見 emulated 委託（order）頁）。

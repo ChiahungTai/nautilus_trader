@@ -33,5 +33,5 @@ def on_order_emulated(self, event: OrderEmulated) -> None:
 
 ## 譯註
 
-- emulation／emulated 依 glossary A 類保留英文（`OrderEmulator` 語境）；完整生命週期（本地持有 -> 釋出（release） -> 再風控）見已譯的 [emulated 委託（order）頁](../../../../docs/concepts/orders/emulated.md)。
+- emulation／emulated 依 glossary A 類保留英文（`OrderEmulator` 語境）；完整生命週期（本地持有 -> 釋出（release））見已譯的 [emulated 委託（order）頁](../../../../docs/concepts/orders/emulated.md)——釋出（release）後不重經風控引擎（risk engine），路由至執行演算法（execution algorithm）或 `ExecutionEngine`；交易前風控不保證。
 - 本事件只標記「納入本地 emulation」這一刻；後續出口是 `OrderReleased`（觸發條件滿足、釋出（release））或取消。

@@ -1,11 +1,11 @@
 # 快取（Cache）
 
-> 原文：[docs/concepts/cache.md](../../../docs/concepts/cache.md) · 最後對齊 `77ca77bd8d`
+> 原文：[docs/concepts/cache.md](../../../docs/concepts/cache.md) · 最後對齊 `55c0e82053` · EN blob: `a27a9b1867f05d8f8daada3206edf3e53efc4caa`
 > 譯名依據：[glossary](../../glossary.md) · [目錄](../../README.md)
 
 ## 導讀
 
-本頁深掘 common crate 的 `Cache`：交易狀態（委託（order）、部位（position）、帳戶、金融商品（instrument）、幣別）與有界市場資料歷史（quote、trade、bar、order book）的記憶體內儲存，是引擎與 actor/strategy 之間的單一讀取面。內容依序涵蓋：寫入時機（引擎先寫快取再發布，live adapter 非同步饋入的語義）、`CacheConfig` 容量與資料庫後備儲存（backing）配置（Redis/Postgres、啟動恢復與 `load_cache`/`flush_on_start` 的對比）、市場資料與交易物件的查詢 API、清除（purge）策略（定點、批次、live 引擎的自動排程），以及以應用程式鍵共享原始位元組的自訂資料儲存；末段以 `Cache` vs `Portfolio`、快取 vs strategy 變數兩組對比收尾。與 [architecture](../../../docs/concepts/architecture.md) 的資料流追蹤（「先存快取再發布」的完整序列）、[message_bus](../../../docs/concepts/message_bus.md)（發布側）互補，`Portfolio` 細節見 portfolio 頁。
+本頁深掘 common crate 的 `Cache`：交易狀態（委託（order）、部位（position）、帳戶、金融商品（instrument）、幣別）與有界市場資料歷史（quote、trade、bar、order book）的記憶體內儲存，是引擎與 actor/strategy 之間的單一讀取面。內容依序涵蓋：寫入時機（引擎先寫快取再發布，live adapter 非同步饋入的語義）、`CacheConfig` 容量（`[1, 1_000_000]` 範圍、每序列獨立）與資料庫後備儲存（backing）配置（Redis/Postgres、啟動恢復與 `load_cache`/`flush_on_start` 的對比、Postgres 以 trader ID 為範圍共用資料庫與 `assign-account` 遷移）、市場資料與交易物件的查詢 API（bar 依 `ts_event` 的去重語義、venue 帳戶的唯一查找）、清除（purge）策略（定點、批次、live 引擎的自動排程，HEDGING 虛擬翻轉（virtual flip）來源部位（position）的保留），以及以應用程式鍵共享原始位元組的自訂資料儲存；末段以 `Cache` vs `Portfolio`、快取 vs strategy 變數兩組對比收尾。與 [architecture](../../../docs/concepts/architecture.md) 的資料流追蹤（「先存快取再發布」的完整序列）、[message_bus](../../../docs/concepts/message_bus.md)（發布側）互補，`Portfolio` 細節見 portfolio 頁。
 
 ## 正文
 
@@ -19,12 +19,12 @@
 
 ## 快取的運作方式
 
-引擎會隨著事件流經系統，把內建資料加進 `Cache`。live adapter 以非同步方式把事件饋給引擎，因此快取是在引擎處理事件時變動，而不是在 adapter 首次收到事件時。
+引擎會隨著事件流經系統，把內建資料加進 `Cache`。live adapter 以非同步方式把事件饋給引擎，因此快取是在**引擎處理事件時**變動，而不是在 adapter 首次收到事件時。
 
-> Live adapters feed events to the engine asynchronously, so the cache changes when the engine
-> processes an event, not when the adapter first receives it.
+> Live adapters feed events to the engine asynchronously, so the cache changes **when the engine
+> processes an event**, not when the adapter first receives it.
 
-對 quote、trade 與 bar，`DataEngine` 會先嘗試寫入 `Cache`，再發布給訂閱者。寫入成功後，strategy 處理器（handler）執行時最新值已經可用。order book delta 與深度快照（depth snapshot）則直接發布；`BookUpdater` 訂閱另行維護當前 book 狀態：
+對 quote、trade 與 bar，`DataEngine` 會先嘗試寫入 `Cache`，再發布給訂閱者。寫入成功後，strategy 處理器（handler）執行時最新值已經可用。order book delta 與深度快照（depth snapshot）則直接發布。`BookUpdater` 訂閱另行維護當前 book 狀態：
 
 ```mermaid
 flowchart LR
@@ -88,7 +88,7 @@ node_config = LiveNodeConfig(
 ```
 
 :::tip
-預設下，`Cache` 在每個金融商品（instrument）的 tick 序列中保留至多 10,000 筆值，並為每個 bar 型別保留 10,000 個 bar。這是各自獨立的上限，不是合併總量。當 strategy 需要更長的記憶體內回看、且額外記憶體用量可接受時，再提高它們。
+預設下，`Cache` 在每個金融商品（instrument）的 tick 序列中保留至多 10,000 筆值，並為每個 bar 型別保留 10,000 個 bar。這是各自獨立的上限，不是合併總量。將每個容量設為 `[1, 1_000_000]` 範圍內的值。當 strategy 需要更長的記憶體內回看、且額外記憶體用量可接受時，再提高它們。
 :::
 
 ### 配置選項
@@ -120,17 +120,19 @@ let config = CacheConfig {
 
 ### 資料庫配置
 
-配置資料庫後備儲存（backing），以便重啟後恢復已成功持久化且受支援的快取紀錄。可恢復的紀錄包括一般資料、幣別、金融商品（instrument）、帳戶、委託（order）與部位（position）。啟動不會恢復有界的市場資料歷史，也不會恢復執行中的行程。
+配置資料庫後備儲存（backing），以便重啟後恢復已成功持久化且受支援的快取紀錄。可恢復的紀錄包括一般資料、幣別、金融商品（instrument）、金融商品（instrument）收盤、帳戶、委託（order）與部位（position）。啟動不會恢復有界的市場資料歷史，也不會恢復執行中的行程。
 
-> Startup does not restore bounded market‑data histories or the running process.
+> Startup does not restore bounded market-data histories or the running process.
+
+只要配置了後備儲存（backing）資料庫，金融商品（instrument）收盤就會持久化；`save_market_data` 不會約束它們，因為它們是恢復用的快照，而不是有界的市場資料歷史。
 
 `CacheConfig` 控制快取行為；連線設定屬於具體的後備儲存（backing）配置，例如 `RedisCacheConfig` 或 `PostgresCacheConfig`。
 
-後備儲存（backing）是一種恢復機制，不是完整的事件封存，也不是同步化的分散式快取。每個節點擁有自己的記憶體內快取；讓多個節點指向同一個資料庫命名空間，並不會讓這些快取保持一致。
+後備儲存（backing）是一種恢復機制，不是完整的事件封存，也不是同步化的分散式快取。每個節點擁有自己的記憶體內快取。讓多個節點指向同一個資料庫命名空間，並不會讓這些快取保持一致。
 
-> A backing is a recovery mechanism, not a complete event archive or a synchronized distributed
-> cache. Each node owns its in-memory cache; pointing multiple nodes at the same database namespace
-> does not keep those caches coherent.
+> A backing is a recovery mechanism, not a complete event archive or a synchronized distributed cache. Each node
+> owns its in-memory cache. Pointing multiple nodes at the same database namespace does not keep those caches
+> coherent.
 
 Rust 原生呼叫端建構具體的資料庫配置，並用 `CacheDatabaseFactory` trait 建構要傳入系統 builder 的 adapter：
 
@@ -173,7 +175,9 @@ node.set_cache_database(cache_database)?;
 node.run().await?;
 ```
 
-在預設的 `LiveExecEngineConfig.load_cache = true` 下，節點會在連線客戶端或對執行狀態進行對帳（reconciliation）之前，恢復持久化的快取狀態並重建衍生索引。改設 `CacheConfig.flush_on_start = true` 則會改為清空後備儲存（backing）。
+:::warning
+在預設的 `LiveExecutionEngineConfig.load_cache = true` 下，節點會在連線客戶端或對執行狀態進行對帳（reconciliation）之前，恢復持久化的快取狀態並重建衍生索引。改設 `CacheConfig.flush_on_start = true` 則會改為清空後備儲存（backing）；Postgres 後備儲存（backing）只會清除該節點 trader 名下的資料列（見下文）。
+:::
 
 Python 把同樣的資料庫配置傳給 `LiveNodeBuilder.with_cache_database_factory`。節點在啟動時才建構並擁有 adapter，因此連線只在節點運行時開啟：
 
@@ -197,6 +201,21 @@ finally:
 
 改傳 `PostgresCacheConfig` 即可以 Postgres 作為快取資料的後備儲存（backing）。Postgres 不支援 actor 或 strategy 狀態的持久化，因此不要與 `load_state` 或 `save_state` 混用。兩個配置都來自 `nautilus_trader.infrastructure`。
 
+Postgres 後備儲存（backing）以節點的 trader ID 為範圍，因此多個節點可以共用同一個資料庫：
+
+- 節點只會載入與寫入以 trader 為鍵、屬於自己的委託（order）、部位（position）、快照與帳戶，因此兩個 trader 可以重用相同的 client order 或 position ID。
+- `flush_on_start` 只刪除該 trader 的資料列。
+- 幣別、金融商品（instrument）、金融商品（instrument）收盤、市場資料與一般資料則在所有 trader 之間保持共用。
+
+:::warning
+升級既有資料庫是必要的遷移步驟。在以 trader 為範圍的快取（trader-scoped caching）之前持久化的帳戶事件沒有所屬 trader，也沒有任何機制能認定它們屬於哪個 trader，因此只要仍有這類事件，連線就會失敗。這會阻擋每一個使用該資料庫的節點。錯誤訊息會列出受影響的帳戶。先執行 `nautilus database init`，再將每個帳戶指派給其所屬的 trader：
+
+```bash
+nautilus database assign-account --account-id <ACCOUNT_ID> --trader-id <TRADER_ID>
+```
+
+:::
+
 :::warning
 永遠要 dispose 節點。`dispose()` 會關閉後備儲存（backing）；當 `CacheConfig.buffer_interval_ms` 有設定時，它會沖刷仍留在緩衝中的寫入。直接從 `run()` 返回可能丟失這些寫入。
 :::
@@ -205,9 +224,9 @@ finally:
 
 ### 存取市場資料
 
-`Cache` 提供對 order book、quote、trade、bar 與其他市場資料的存取。有界的市場資料序列使用反向索引，最新的條目位於索引 0。
+`Cache` 提供對 order book、quote、trade、bar 與其他市場資料的存取。有界的市場資料序列使用反向索引，**最新的條目位於索引 0**。
 
-> Bounded market‑data sequences use reverse indexing, so the most recent entry sits at index 0.
+> Bounded market-data sequences use reverse indexing, so the **most recent entry sits at index 0**.
 
 #### bar 存取
 
@@ -225,6 +244,14 @@ second_last_bar = self.cache.bar(bar_type, index=1)  # Returns Bar or None.
 bar_count = self.cache.bar_count(bar_type)
 has_bars = self.cache.has_bars(bar_type)
 ```
+
+bar 以**每個 bar 型別內最新在前**的順序保存。較新的 bar 會被加入。較舊的 bar 會被跳過，但仍會在回應中交付。
+
+- **時間 bar**：`ts_event` 相同的 bar 會取代快取中的那一筆（較晚的資料勝出），因此重疊的歷史請求所產生的重複不會累積。
+- **非時間 bar**：由單一次更新發出的 Renko 磚或成交量 bar，本就可能合法共用同一個 `ts_event`。同一時間戳上的所有 bar 都會保留，包括重疊請求重新交付者在內。
+- **內部請求聚合**：快取會把請求產生的 bar 插入到其有序位置，而不是跳過它們。快取是這些 bar 唯一的交付路徑。
+
+quote 與 trade 同樣會累積所有 tick，包括共用同一時間戳者在內。
 
 #### quote tick
 
@@ -474,6 +501,8 @@ account = self.cache.account_for_venue(venue)  # Retrieve account for a specific
 account_id = self.cache.account_id(venue)  # Retrieve account ID for a venue
 ```
 
+venue 查找只有在該 venue 之下恰好發行一個帳戶時（即帳戶 ID 前綴，如 `BINANCE-001` 中的 `BINANCE`）才會解析成功。當多個帳戶共用同一個 venue 時，`account_for_venue` 與 `account_id` 會回傳 `None`。請改用 ID 取得這些帳戶。
+
 #### 金融商品（instrument）
 
 ```python
@@ -501,7 +530,7 @@ venue_instrument_ids = self.cache.instrument_ids(
 
 - `cache.purge_order(client_order_id)`：移除該委託（order）及每個以委託（order）為鍵的索引項。會跳過 open 委託（order）。
 - `cache.purge_position(position_id)`：移除該部位（position）、其快照與以部位（position）為鍵的索引項。會跳過 open 部位（position）。
-- `cache.purge_instrument(instrument_id)`：移除該金融商品（instrument）及每個 per-instrument map（order book、quote、trade、標記/指數/資金費率（funding / funding rate）價格、金融商品（instrument）狀態、greeks，以及引用該商品的 bar）。當任何關聯委託（order）處於非終態（尚未到達關閉狀態者，包括 initialized、submitted、accepted、emulated、released 與 inflight 委託（order）），或任何關聯部位（position）未關閉時，會跳過。
+- `cache.purge_instrument(instrument_id)`：移除該金融商品（instrument）及其暫態 per-instrument map（order book、quote、trade、標記/指數/資金費率（funding / funding rate）價格、金融商品（instrument）狀態與收盤、greeks，以及引用該商品的 bar）。當任何關聯委託（order）處於非終態（尚未到達關閉狀態者，包括 initialized、submitted、accepted、emulated、released 與 inflight 委託（order）），或任何關聯部位（position）未關閉時，會跳過。已快取的委託（order）與部位（position）會保持索引，直到被另行清除（purge），以保留歷史查詢與已實現損益（PnL）。
 
 :::warning
 `purge_instrument` 適用於對「何時不再需要某個金融商品（instrument）」自有一套生命週期邏輯的 actor 與 strategy。清除（purge）另一個元件仍依賴的金融商品（instrument），會造成商品查找失敗並丟失市場資料歷史。活躍的訂閱屬於資料引擎（data engine），因此若不再需要更新，請先退訂再清除（purge）。
@@ -515,14 +544,18 @@ venue_instrument_ids = self.cache.instrument_ids(
 - `cache.purge_closed_positions(ts_now, buffer_secs)`：關閉時間早於 `buffer_secs` 的已關閉部位（position）。
 - `cache.purge_account_events(ts_now, lookback_secs)`：早於 `lookback_secs` 的帳戶狀態事件。值為 `0` 時清除（purge）全部事件。
 
+:::warning
+在 `HEDGING` 虛擬翻轉（virtual flip）的委託（order）仍可能收到成交（fill）期間，請保留該翻轉已關閉的來源部位（position）。清除（purge）它會移除後續成交（fill）路由所需的歷史，並可能使引擎拒絕這些成交（fill）。
+:::
+
 #### 即時交易（live trading）中的自動清除（purge）
 
-`LiveExecEngineConfig` 以計時器排程批次清除（purge）。所有清除（purge）間隔預設為 `None`，即停用對應的迴圈。設定一個間隔即可啟用迴圈；再設定其緩衝或回看，控制多新的條目仍受保護。本範例使用即時交易（live trading）配置指南建議的起始值：
+`LiveExecutionEngineConfig` 以計時器排程批次清除（purge）。所有清除（purge）間隔預設為 `None`，即停用對應的迴圈。設定一個間隔即可啟用迴圈；再設定其緩衝或回看，控制多新的條目仍受保護。本範例使用即時交易（live trading）配置指南建議的起始值：
 
 ```python
-from nautilus_trader.config import LiveExecEngineConfig
+from nautilus_trader.config import LiveExecutionEngineConfig
 
-exec_engine = LiveExecEngineConfig(
+exec_engine = LiveExecutionEngineConfig(
     purge_closed_orders_interval_mins=15,
     purge_closed_orders_buffer_mins=60,
     purge_closed_positions_interval_mins=15,
@@ -642,9 +675,11 @@ class AnotherStrategy(Strategy):
 
 ## 譯註
 
-- 容量是「每序列」而非全域：`tick_capacity` 是每個金融商品（instrument）一個上限、`bar_capacity` 是每個 bar 型別一個上限（`:::note` 明說「各自獨立，不是合併總量」）——多商品、多 bar 型別的總記憶體用量是相乘的，調容量時要意識到這點。
-- 資料庫後備儲存（backing）恢復的是「可恢復紀錄」（一般資料/幣別/商品/帳戶/委託（order）/部位（position））；有界的市場資料歷史不會恢復——需要更長回看應調高容量，而不是依賴 backing。且每節點各有獨立快取，多節點共用同一資料庫命名空間不保證一致。
-- `purge_instrument` 的刪除範圍比名稱暗示的更大：連同該商品的所有 per-instrument map（訂簿、quote、trade、bar 歷史等）一併移除，且何時清除（purge）取決於 strategy 生命週期而非時間——這是唯一沒有自動排程的清除（purge）。
+- 容量是「每序列」而非全域：`tick_capacity` 是每個金融商品（instrument）一個上限、`bar_capacity` 是每個 bar 型別一個上限（`:::note` 明說「各自獨立，不是合併總量」），且每個容量只能設在 `[1, 1_000_000]` 內——多商品、多 bar 型別的總記憶體用量是相乘的，調容量時要意識到這點。
+- 資料庫後備儲存（backing）恢復的是「可恢復紀錄」（一般資料/幣別/商品/商品收盤/帳戶/委託（order）/部位（position））；有界的市場資料歷史不會恢復——需要更長回看應調高容量，而不是依賴 backing。商品收盤只要配置 backing 就會持久化，不受 `save_market_data` 約束（它是恢復快照，不是市場資料歷史）。每節點各有獨立快取，多節點共用同一資料庫命名空間不保證一致；Postgres 再進一步以 trader ID 為範圍——委託（order）/部位（position）/快照/帳戶按 trader 隔離（兩個 trader 可重用相同 client order/position ID），幣別/商品/商品收盤/市場資料/一般資料跨 trader 共用，既有資料庫升級須先 `nautilus database init`、再以 `assign-account` 指派舊帳戶事件，否則連線失敗。
+- bar 去重語義：時間 bar 以 `ts_event` 去重（同戳取代、較晚資料勝出）；非時間 bar（Renko、成交量 bar）同戳全部保留；內部請求聚合產生的 bar 會插入有序位置，且快取是其唯一交付路徑——依賴 `bars()` 順序的 strategy 要意識到「較舊的 bar 被跳過但仍會交付」。
+- venue 帳戶查找（`account_for_venue`/`account_id`）只在該 venue 恰好發行一個帳戶時解析；多帳戶共用 venue 時回傳 `None`，須改用 ID 查詢。
+- `purge_instrument` 的刪除範圍比名稱暗示的更大：連同該商品的暫態 per-instrument map（訂簿、quote、trade、bar 歷史、商品狀態與收盤等）一併移除，但已快取的委託（order）與部位（position）會保持索引直到另行清除（purge）——歷史查詢與已實現損益（PnL）不受影響；且何時清除（purge）取決於 strategy 生命週期而非時間——這是唯一沒有自動排程的清除（purge）。另外批次清除（purge）前須保留 `HEDGING` 虛擬翻轉（virtual flip）已關閉的來源部位（position），否則後續成交（fill）可能被引擎拒絕。
 - v1 殘留檢查：本頁範例 import 皆為 v2 淺層樣式（`from nautilus_trader.config import ...` 等），無 `nautilus_trader.(model|common).<深層>` import 殘留。
 
 ## 相關指南

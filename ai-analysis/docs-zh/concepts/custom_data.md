@@ -1,11 +1,11 @@
 # 自訂資料（Custom Data）
 
-> 原文：[docs/concepts/custom_data.md](../../../docs/concepts/custom_data.md) · 最後對齊 `a369dfd5b2`
+> 原文：[docs/concepts/custom_data.md](../../../docs/concepts/custom_data.md) · 最後對齊 `55c0e82053` · EN blob: `5fa74a9912744c97f120819ec6e981e73e1e3543`
 > 譯名依據：[glossary](../../glossary.md) · [目錄](../../README.md)
 
 ## 導讀
 
-自訂資料架構頁：兩種撰寫模式（純 Python class 與同 binary Rust `#[custom_data]`）收斂到同一個 PyO3 `CustomData` 包裝器（wrapper）與 `DataType` 識別模型；核心在 `crates/model` 的全行程登錄表（registry）（JSON／Arrow 處理器（handler）與 Python 抽取器（extractor））。內容涵蓋註冊架構與優先順序、Parquet catalog 動態持久化（路徑 `data/custom/<type_name>/<identifier...>`）、Arrow C FFI 橋接、runtime 路由整合，以及 PostgreSQL／Redis 快取整合。互補頁：data/（資料型別總覽）、message_bus（主題（topic）路由）。
+自訂資料架構頁：兩種撰寫模式（純 Python class 與同 binary Rust `#[custom_data]`）收斂到同一個 PyO3 `CustomData` 包裝器（wrapper）與 `DataType` 識別模型；核心在 `crates/model` 的全行程登錄表（registry）（JSON／Arrow 處理器（handler）與 Python 抽取器（extractor））。內容涵蓋註冊架構與優先順序、Parquet catalog 動態持久化（寫入路徑 `data/custom/<type_name>/<identifier...>`、讀取只認 `data/custom/{TypeName}`；catalog 寫入會驗證 Arrow schema 的 `ts_init` 與時間戳型別，Feather 暫存串流可轉換為 Parquet，舊版 `data/custom_<snake_case>` 布局以 `nautilus catalog migrate-parquet` 遷移）、Arrow C FFI 橋接、runtime 路由整合，以及 PostgreSQL／Redis 快取整合。互補頁：data/（資料型別總覽）、message_bus（主題（topic）路由）。
 
 ## 正文
 
@@ -34,7 +34,7 @@ NautilusTrader 支援以 Python 或 Rust 撰寫的自訂資料。
 
 ## 高階模型
 
-支援兩種撰寫模式：
+NautilusTrader 支援兩種撰寫模式：
 
 | 模式             | 撰寫形式                        | 註冊路徑                        | 編碼／解碼路徑               | 包裝器（wrapper）後端     |
 | ---------------- | ------------------------------- | ------------------------------- | ---------------------------- | ------------------------- |
@@ -86,8 +86,8 @@ sequenceDiagram
 - 將 Python 物件轉換為 `Arc<dyn CustomDataTrait>` 的 Python 抽取器（extractor）。
 - 為同 binary 型別產生 Python 抽取器（extractor）的 Rust 抽取器（extractor） factory。
 
-> Instead of hardcoding every type into the main binary, NautilusTrader resolves handlers at
-> runtime using the `type_name` stored in `DataType` and Parquet metadata.
+> Instead of hardcoding each type into the main binary, NautilusTrader resolves handlers at runtime using the
+> `type_name` stored in `DataType` and Parquet metadata.
 
 NautilusTrader 不把每個型別寫死進主 binary，而是在 runtime 使用儲存於 `DataType` 與 Parquet 詮釋資料（metadata）中的 `type_name` 解析處理器（handler）。
 
@@ -135,7 +135,9 @@ NautilusTrader 不把每個型別寫死進主 binary，而是在 runtime 使用�
 - 可選的 `metadata`。
 - 可選的 `identifier`，用於持久化路徑與快取資料庫查找。它不影響路由、相等性或雜湊。
 
-相等性、雜湊與主題（topic）路由僅由 `type_name` 與 `metadata` 推導。兩個 `DataType` 值若型別名稱與 metadata 相同但 identifier 不同，比較結果相等，並發布到相同的訊息匯流排（message bus）主題（topic）。`identifier` 選擇 `data/custom/<type_name>/<identifier...>` 之下的 catalog 路徑，並參與 PostgreSQL 與 Redis 的篩選。
+**相等性、雜湊與主題（topic）路由**僅由 `type_name` 與 `metadata` 推導。兩個 `DataType` 值若型別名稱與 metadata 相同但 identifier 不同，比較結果相等，並發布到相同的訊息匯流排（message bus）主題（topic）。
+
+`identifier` 選擇 `data/custom/<type_name>/<identifier...>` 之下的 catalog 路徑，並參與 PostgreSQL 與 Redis 的篩選。
 
 持久化會隨每個 `CustomData` 值儲存完整 `DataType` 並在查詢時還原，而處理器（handler）查找使用 `type_name`。因此同一個邏輯型別可帶不同的 metadata 或 identifier，仍透過同一個已註冊的處理器（handler）解碼。
 
@@ -168,6 +170,8 @@ flowchart TD
 1. 建構 `CustomData` 時，若有已註冊的原生抽取器（extractor）接受該物件，Rust 會使用之；否則將物件
    包裝進 `PythonCustomDataWrapper`。
 
+供 catalog 使用時，請在註冊前透過 `_schema` 或 `arrow_schema_py()` 提供 Arrow schema，或使用 `@customdataclass`。註冊也接受不帶 schema 的 class，供 JSON 與訊息匯流排（message bus）用途；catalog 寫入則強制執行 [catalog schema 要求](../../../docs/concepts/custom_data.md#catalog-write-flow)。
+
 此路徑上的 JSON 與 Arrow 回呼（callback）在 Python GIL 下執行。
 
 ### 同 binary Rust 註冊
@@ -191,7 +195,7 @@ flowchart TD
 1. 已註冊原生抽取器（extractor）與既有原生 JSON／Arrow 處理器（handler）時，使用之。
 1. 否則，使用 Python 包裝器（wrapper）與回呼（callback）處理器（handler）。
 
-冪等的 `ensure_*` 註冊不會覆寫既有的原生處理器（handler）。
+冪等的 `ensure_*` 註冊不會覆寫既有的處理器（handler）。對每個型別名稱，第一個 Arrow 註冊會保留其 schema、編碼器與解碼器。在 PyO3 暴露之 Rust 型別（如 `YieldCurve`）的型別名稱下註冊不同的 class，會引發 `ValueError`。修正已註冊 Python class 的 Arrow schema 之後，須先重新啟動行程，才能再次註冊。
 
 ## 包裝器（wrapper）後端
 
@@ -228,6 +232,8 @@ flowchart TD
 
 1. 從內部 payload 取 `type_name`，並從第一個值的 `DataType` 取 `metadata` 與
    `identifier`。
+1. 驗證已註冊的 Arrow schema 含有 `ts_init`，且任何 `ts_event` 或 `ts_init` 欄位皆使用
+   `timestamp("ns", tz="UTC")`。
 1. 在全行程登錄表（registry）查找 Arrow 編碼器。
 1. 將值編碼為 `RecordBatch`。
 1. 附加一個含有被持久化 `DataType` 的 `data_type` 欄。
@@ -248,11 +254,18 @@ identifier 成為路徑段之前會先正規化。
 1. 將 `RecordBatch` 解碼為 `Vec<Data>`。
 1. 以原始 `DataType` 重建 `CustomData`。
 
-這使自訂資料的查詢解析與寫入時的註冊對稱。將 Feather 串流轉換為 Parquet 時（例如回測後），自訂資料分支的設計是轉換 Arrow batch 並將結果直接寫入相符的自訂資料路徑。
+這使自訂資料的查詢解析與寫入時的註冊對稱。
 
-:::warning
-自訂資料的 Feather 串流持久化目前尚不可用。Python 的 `StreamingFeatherWriter` 以 `OSError` 拒絕 `CustomData`，且 `convert_stream_to_data` 不會將自訂資料 Feather 串流轉換為 Parquet。未來版本將可支援。在此之前，請以 `ParquetDataCatalog.write_custom_data` 將自訂資料直接寫入 catalog。
+Feather 轉 Parquet 期間（例如回測後），自訂資料分支會轉換 Arrow batch，並將結果直接寫入相符的自訂資料路徑：
+
+- 將資料 class 以 `custom/{TypeName}` 傳入，型別名稱逐字使用已註冊的名稱。Feather session 會把自訂資料儲存在 `data/custom/{TypeName}` 之下，而非 snake_case 目錄之下。
+- 若打算手動轉換，請設 `promote_on_close=False`。關閉時升級（promotion on close）是預設行為；轉換已升級的 session 會以不同檔名重寫相同的 `ts_init` 區間，catalog 會以非不相交（non-disjoint）為由拒絕。
+
+:::info
+Python 的 `StreamingFeatherWriter.write()` 接受已註冊且具 Arrow 能力之型別的 `CustomData` 包裝器（wrapper），且 `convert_stream_to_data` 會將這些暫存的 Feather 串流轉換為 Parquet。若要略過暫存，請以 `ParquetDataCatalog.write_custom_data` 將自訂資料直接寫入 catalog。
 :::
+
+讀取只使用 `data/custom/{TypeName}`。仍在使用舊版（Python 寫入）`data/custom_<snake_case>` 布局（例如 `data/custom_binance_bar`）的 catalog，請以 [nautilus catalog migrate-parquet](../../../docs/how_to/migrate_parquet_catalog.md) 轉換。
 
 ## Arrow C FFI 橋接
 
@@ -310,7 +323,7 @@ Arrow C FFI 橋接不用於同 binary 的 Rust 自訂資料。這些型別使用
 
 相關整合包括：
 
-- `crates/data/src/engine/mod.rs` 透過訊息匯流排（message bus）發布 `CustomData`。
+- `crates/data/src/engine/dispatch.rs` 透過訊息匯流排（message bus）發布 `CustomData`。
 - `crates/common/src/msgbus/switchboard.rs` 從 `DataType` 推導自訂主題（topic）。
 - `crates/common/src/actor/*` 將自訂資料路由進 actor 訂閱。
 - `crates/trading/src/python/strategy.rs` 將自訂資料暴露給 Python strategy 的 `on_data`。
@@ -342,7 +355,8 @@ PostgreSQL 與 Redis 快取資料庫實作支援 `CustomData`。
 ## 譯註
 
 - 「信封（envelope）」為 B 詞，語境源頭正是本頁（`CustomData` JSON 外殼），glossary 已收錄。
-- schema 依資料工程生態慣例保留英文（Arrow schema／hardcoded schemas），與 docs-zh corpus 既有 12 檔的用法一致。
-- 「抽取器（extractor）」為本頁新引入詞，尚未登錄 glossary（建議見翻譯報告）；「同 binary（same-binary）」指編譯進主執行檔的 Rust 型別，binary 保留原文。
-- 「後備（fallback）」沿 corpus 既有用法自然化（9 檔 40 行既有裸用）；「持久化（persistence）」為既有自然化用語，與 B 詞「持久（durable）」的交付語義不同。
+- schema 依資料工程生態慣例保留英文（Arrow schema／hardcoded schemas），與 docs-zh corpus 既有用法一致。
+- 「抽取器（extractor）」最初由本頁引入，現已收錄 glossary；「同 binary（same-binary）」指編譯進主執行檔的 Rust 型別，binary 保留原文。
+- 「後備（fallback）」沿 corpus 既有用法自然化（多檔既有裸用）；「持久化（persistence）」為既有自然化用語，與 B 詞「持久（durable）」的交付語義不同。
+- 本次對齊新引入：「關閉時升級（promotion on close）」（指 Feather session 於關閉之際升級為 Parquet 的預設行為）與「非不相交（non-disjoint）」（catalog 對 `ts_init` 區間重疊的拒絕理由，與 data/index.md「重疊保護 `OSError`」同族語義）皆已入 glossary B 表（2026-10-18 批次六收編）；「暫存（staging）」自然化；Feather session 的 session 依 corpus 慣例保留原文。
 - 本頁無 Python import 範例，無 v1 深 import 殘留。

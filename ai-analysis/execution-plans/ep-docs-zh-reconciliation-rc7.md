@@ -63,11 +63,22 @@ rc7 merge（`ca61072532`）後 docs-zh 語料 drift 盤點：5 clean / 120 drift
 - [ ] W2a/W1/W2b：137 頁全部 coverage receipt 齊；execution family 4 頁有獨立 reviewer 簽核
 - [ ] Final：`0 drift / 0 manual / 0 missing / 0 orphan` @ `55c0e82053`；跨頁術語抽查 10 頁
 
-## 進度 checkpoint（2026-10-17 22:05，/at 結算）
+## 進度 checkpoint（2026-10-18 清晨，/at 03:00 resume 結算）
 
-- **已收線 commits**：G0 `6803934d5b`｜W0 `ef668b0b17`｜Pilot `5b6529245a`｜W2a 批次一 execution family `d5ee2b8da6`｜批次二五大頁 `1c4ed111e8`。
-- **Gate 現態**：`114 drifted / 0 manual / 7 missing / 0 orphan` @ `55c0e82053`、clean 16／137（`link_check.py --drift --en-ref 55c0e82053`）；term_gate 275 pairs 0 bare；link_check 1753 全解析。
-- **在飛**：W2a 批次三五頁（spec_data_testing／architecture／live／dst／strategies）impl-lite 平行中——落地後照既有驗收節奏（每頁 consistency＋風險頁 R5→fix 批→glossary 批→gates→commit）。
-- **剩餘地圖**：W2a 還有 ~14 頁（>150 行：message_bus 339 起）；W1（≤50 行 ~68 頁）＋W2b（51-150 行 ~27 頁＋7 新頁——`concepts/data/catalog.md` 須吸收 data/index 頁尾待分流 11 節，見其 banner 分歧清單）→ Final。派工底冊＝`reports/docs-zh-reconciliation/wave-plan.md`；單頁模板＝同目錄 `per-page-workorder.md`；receipt/consistency 報告同目錄 `receipts/`、`consistency/`。
-- **執行指令（user 已裁定）**：全部派 flash（impl-lite）；每頁 gate 第 7 項 consistency 必跑；高風險 C 類 R5 獨立對照；每批 commit（授權基礎＝「更新doc zh OK，codex討論後開卡實作」＋「context夠你全跑完」——resume session 依 outward rule 重新驗證後續用）。
-- **順手清清單**：glossary 6 詞 C 表標「補注後升 B」（lead-in／建構間距／流量控制視窗／事件段／進場均價／重述——各 1-9 處補注即可升）；`proxy` 與 `process-local` 未入表待裁決。
+- **⚠️ commit 全數 PENDING**：本 resume session 依 outward rule 不執行 commit/push（前卷授權已失效）；下列所有已完成工作停留在 working tree，等待 user 逐批授權 commit。**建議 commit 切分**：①批次五收線（12 頁＋glossary B 表新詞＋term_gate 空白/換行豁免＋events-index 表格欄寬債修復＋fix 批五處）；②批次六（releases／custom_data／order_book／cache／trade-execution＋receipts/consistency）；③批次七（visualization／continuous_futures／orders-emulated／concepts-adapters／reports＋fix 批四處）。每批 commit 後跑 `link_check.py --drift --en-ref 55c0e82053` 取機械 gate 數（dirty-tree fail-closed 設計，commit 前不可跑）。
+- **已收線 commits（前卷）**：G0 `6803934d5b`｜W0 `ef668b0b17`｜Pilot `5b6529245a`｜W2a 批次一 `d5ee2b8da6`｜批次二 `1c4ed111e8`｜批次三 `5ceada854b`｜批次四 `4fad4c6609`。
+- **本 session 完成（全部未提交）**：
+  - **批次五驗收閉環**（12 頁，checkpoint 時在飛）：12 receipts 齊；consistency 補齊三份（bt-execution-flow 97/0/0、events-index 92/0/1黃＝v1 表寬債→已修、architecture-recheck 9.4/0/0）；R5 三頁 18/18 pass（r5-orders-options.md）；fix 批五處（orders/index×3、orders/advanced passive resting、**glossary release 條目 single-source drift 反向修正**——OTO 語境回寫釋出）；term_gate.py 空白/換行括注豁免＋test 5 測例。
+  - **批次六**（W2a 收尾＋W2b 前四）：releases（A7/B3/C1）、custom_data（C3 含 Feather→StreamingFeatherWriter 語義反轉）、order_book（C6 含 OrderBookDepth 改名合約）、cache（C2）、trade-execution（C5 L1/L2-L3 分支）。consistency 五份全過（96-98 分、R5 全 pass、黃燈僅 releases L146→已派修）。
+  - **批次七**（W2b）：visualization（C8）、continuous_futures（C1）、orders/emulated（C5 釋出後風控語義重寫）、concepts/adapters（B4/C2 含 reduce-only 執行合約）、reports（C8 含 HEDGING 快照反轉＋統計類別唯一性反轉）。consistency：adapters 97/0/0、orders-emulated 96/0/1黃（events/order_emulated+order_released 兩鄰頁 stale 譯註→已派修）、reports 96/0/0；visualization＋continuous_futures 在飛。
+  - **批次八**（W2b）：overview（C1＝EN 撤回 research-to-live 等價宣稱＋Wallet 列＋OrderBookDepth 順手改）、fill-prices-and-matching（C2＝L1 殘量三條件＋FIXED_PRECISION 兩層規則）、logging（C1＋B4 含 Python callback exceptions 新節）、value_types（C4 含 Money 貨幣精度/float 16-18 界線）。consistency 四份：overview 90/3黃→已修（hardening 誤植/三詞組越源/mosaic 路徑）、fill-prices 96/1黃→已修（顯示量詞形）、logging 97/0、value_types 97/0；R5 全 pass。
+  - **批次九**（W2b 尾段）：dg/shell（A3/B2/C3）、concepts/configuration（C1＝LiveExecutionEngineConfig×3＋[0,86400] 約束）、dg/coding_standards（A4/B1/C5＝keep-thin 封閉清單＋typos 強制化＋命名規則 4-6）。consistency 三份：dg-shell 95/0、configuration 95/1黃（跨頁詞形）、dg-coding-standards 95/1黃（跨頁詞形）。
+  - **Glossary 批二**（批次六/七/八/九新詞）：+7 B（annotated tag／promotion on close／non-disjoint／trade budget／rebase／admission order／send-or-reject）+1 C（matching core）；close-all、唯讀快取視圖、啟動模式、portfolio equity snapshot 裁定不入表（flooding/描述性理由）；三處譯註狀態刷新（custom_data/releases/adapters）。exact precision（fill-prices）、標註/解析器族（coding_standards）等批次八/九新詞**尚未收編**——下輪 glossary 批。
+  - **term_gate 兩筆強化**：①B 詞與括注間空白/換行豁免（批次五收線）；②STRIP_WORDS＋「強化學習」（C 複合詞含 B 詞「強化」子字串碰撞——RED→GREEN TDD，測例 5→7）；corpus 終態 319 pairs 0 bare。
+  - **彙總 fix 批兩輪**：前述批次五五處＋批次六/七七項（releases 施事方向、adapters live 反引號、events/order_emulated＋order_released 兩頁 stale「再風控」譯註改述——順帶修掉錯誤路由目標 ExecutionClient、overview 三項、continuous_futures 兩項、rust.md:759＋execution-flow.md:239 stale 譯註）＋fill-prices 顯示量一詞。
+- **Gate 現態（dirty tree 可跑面，session 終態）**：term_gate 319 pairs 0 bare（test 7/7）；link_check 1835 all resolve；drift gate deferred 至 commit 後（預期：批次五 commit 後 clean 26→38、批次六→43、批次七→48、批次八→52、批次九→55；drifted 104→92→87→82→78→75；missing 7 不變至新頁批次）。
+- **剩餘地圖（本 session 交班）**：W2b 尚餘 11 頁（apis-and-runs 95、test_datasets 85、markdown_style 82、bar-execution 79、fill-models 75、order_fill_voided 74、concepts/index 70、benchmarking 64、synthetics 62、data-and-venues 59、dg/python 55——按此序）＋**7 新頁**（simulation-modules、behavioral_models、data/catalog 須吸收 data/index 頁尾待分流 11 節、concepts/python、callback_dispatch、python_adapters、runtime_conformance）；W1 ~70 頁；Final 全集閉合。
+- **家族調和待裁決清單（跨頁 🟡，非單頁缺失）**：①層級 vs glossary C「檔位（book level）」（回測群用「層級」）；②archive 動詞兩譯（歸檔 vs 封存）；③closed position（已平倉 vs 已關閉）；④未成交（fill）委託 vs glossary 形「未成交委託（open order）」（configuration/strategies 分裂，strategies 譯註誤標 B 詞）；⑤執行客戶端（配置）vs 執行 client 配置（coding_standards vs adapters.md:601，glossary 支持前者）；⑥caller 兩譯（shell 頁內）。均記於各 consistency 報告，Final 前統一裁決。
+- **派工底冊**＝`reports/docs-zh-reconciliation/wave-plan.md`；單頁模板＝`per-page-workorder.md`（模板反饋累積：blockquote/mermaid「原樣保留仍需逐字檢查」、譯註引用 glossary 釋義需改述禁照抄 B 詞中文形、殘留原文 blockquote 隨輪清除規則——下次改版模板時吸收）。
+- **執行指令（沿用）**：全部派 impl-lite；每頁 consistency＋風險頁 R5＋fix 批＋glossary 批（批次六/七詞已收編；批次八/九新詞 exact precision／標註 tag 變體／限定詞族待下輪收編）；每批 commit 須 user 重新授權。
+- **順手清清單（更新）**：glossary C 表「檔位（book level）」vs 回測群「層級」分歧待裁決（trade-execution receipt 提出）；「archive 動詞」跨頁兩譯（歸檔 vs 封存）、「closed position」（已平倉 vs 已關閉）家族調和項（reports consistency 提出）；paper trading A 表補條建議累積兩頁。

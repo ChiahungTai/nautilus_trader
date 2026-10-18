@@ -40,4 +40,4 @@
 - 高風險頁：C 類「重譯要點」欄位實渠有效（accounting 9 節 C 類全數落地、獨立對照待 R5 收線）。
 - 搬移頁：跨路徑 diff 會把拆走節整段當刪除——必須配 w0-mapping 列號消歧，否則分類失真。
 - consistency（gate 第 7 項）與 R5 獨立對照由主 session 驗收段派發，不進單頁工單（writer 不自評）。
-- term_gate HTML 註釋豁免已落地（test_term_gate.py 3 測例）；錨點 URL 豁免未做——以工單約定代。
+- term_gate HTML 註釋豁免、跨行括注容錯（至多單一換行）、強化學習碰撞詞 strip 皆已落地（test_term_gate.py 10 測例）；錨點 URL 豁免未做——以工單約定代。

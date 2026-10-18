@@ -1,30 +1,30 @@
 # 日誌（Logging）
 
-> 原文：[docs/concepts/logging.md](../../../docs/concepts/logging.md) · 最後對齊 `1c9513641e`
+> 原文：[docs/concepts/logging.md](../../../docs/concepts/logging.md) · 最後對齊 `55c0e82053` · EN blob: `e38c47cbbd38caa1ad326b7c100b6b22ef8bdb1d`
 > 譯名依據：[glossary](../../glossary.md) · [目錄](../../README.md)
 
 ## 導讀
 
-本頁是 NautilusTrader 日誌體系的完整指南：以 Rust 實作、經 `log` crate 門面（facade）標準化的日誌子系統——核心 logger 在獨立執行緒運行，經 MPSC channel 接收訊息，使主執行緒不受日誌格式化與檔案 I/O 拖累。內容依序涵蓋架構與輸出路徑、`LoggerConfig` 配置面（stdout／檔案等級、日誌檔輪替與命名慣例、元件過濾）、`NAUTILUS_LOG` 環境變數與模組路徑過濾（僅 Rust）、直接使用 logger 與 `LogGuard` 的參考計數生命週期，以及外部 Rust 程式庫的 tracing subscriber 與 Windows 關閉行為。系統全貌見 [Architecture](../../../docs/concepts/architecture.md)。
+本頁是 NautilusTrader 日誌體系的完整指南：以 Rust 實作、經 `log` crate 門面（facade）標準化的日誌子系統——核心 logger 在獨立執行緒運行，經 MPSC channel 接收訊息，讓日誌輸出 I/O 離開呼叫執行緒（訊息引數仍在事件排入佇列前於呼叫執行緒格式化）。內容依序涵蓋架構與輸出路徑、`LoggerConfig` 配置面（stdout／檔案等級、日誌檔輪替與命名慣例、元件過濾）、`NAUTILUS_LOG` 環境變數與模組路徑過濾（僅 Rust）、Python 回呼（callback）例外的記錄行為與錯誤後關閉（`shutdown_on_error`）、直接使用 logger 與 `LogGuard` 的參考計數生命週期，以及外部 Rust 程式庫的 tracing subscriber 與 Windows 關閉行為。系統全貌見 [Architecture](../../../docs/concepts/architecture.md)。
 
 ## 正文
 
-平台為回測（backtesting）與即時交易（live trading）提供日誌，底層是以 Rust 實作的高效能日誌子系統，
-並透過 `log` crate 的標準化門面（facade）。
+平台為回測（backtesting）與即時交易（live trading）提供以 Rust 實作的日誌，經由標準 `log` crate
+門面（facade）。
 
-核心 logger 在獨立執行緒中運行，使用多生產者單消費者（MPSC）channel 接收日誌訊息。此設計確保主
-執行緒保持高效能，避免日誌字串格式化或檔案 I/O 操作造成的潛在瓶頸。
+核心 logger 在獨立執行緒中運行，使用多生產者單消費者（MPSC）channel 接收日誌訊息。這讓日誌輸出的
+I/O 離開呼叫執行緒；但訊息引數在事件排入佇列前，仍在呼叫執行緒上格式化。
 
 > The core logger operates in a separate thread and uses a multi-producer single-consumer (MPSC)
-> channel to receive log messages. This design ensures that the main thread remains performant,
-> avoiding potential bottlenecks caused by log string formatting or file I/O operations.
+> channel to receive log messages. This moves log output I/O off the calling thread. Message
+> arguments are still formatted on the calling thread before the event is queued.
 
 日誌輸出可配置，支援：
 
 - **stdout/stderr 寫入器**——輸出到主控台
 - **檔案寫入器**——日誌的持久儲存
 
-:::info
+:::tip
 可以整合 [Vector](https://github.com/vectordotdev/vector) 這類基礎設施，收集並聚合系統內的事件。
 :::
 
@@ -82,7 +82,7 @@ flowchart TB
 - **Python 與 Nautilus 元件**：直接透過 Nautilus Logger 記錄。
 - **外部 `log` crate 使用者**：由 `LoggerConfig` 中的 `stdout_level`／`fileout_level` 過濾。
 - **外部 `tracing` crate 使用者**：啟用後，輸出直接走 stdout（與 Nautilus 日誌分離），由 `RUST_LOG` 環境變數過濾。
-- **日誌執行緒**：所有 Nautilus 日誌事件都經由 MPSC channel 送往專屬執行緒，確保主執行緒不會被 I/O 操作阻塞。
+- **日誌執行緒**：NautilusTrader 將所有日誌事件經由 MPSC channel 送往專屬執行緒，因此日誌的 I/O 操作不會阻塞主執行緒。
 
 ## 配置
 
@@ -121,11 +121,20 @@ stdout/stderr。
 
 ### 檔案日誌
 
-日誌檔預設寫入當前工作目錄。命名慣例與輪替行為皆可配置，並依你的設定遵循特定模式。
+日誌檔預設寫入當前工作目錄。命名與輪替行為由配置控制。
 
 以 `FileWriterConfig.directory` 與 `FileWriterConfig.file_name` 設定日誌目錄與自訂檔案主檔名。
 
-**日誌檔格式：**
+:::warning
+啟用檔案日誌時，若日誌目錄無法建立或日誌檔無法開啟，日誌初始化會失敗。因此，日誌路徑無法使用的
+節點不會啟動。從 `NAUTILUS_LOG` 惰性（lazy）初始化日誌的純 Rust 執行檔，則會回報該錯誤並僅以主控台
+日誌繼續運行。
+:::
+
+日誌執行緒大約每 100 毫秒會把檔案緩衝沖刷到作業系統，但不同步到磁碟。因此，以 `tail` 追蹤的日誌檔
+能保持最新。阻斷的主控台輸出可能延後沖刷，而行程突然結束仍可能遺失已緩衝或已排入日誌執行緒佇列的行。
+
+**日誌檔格式**：
 
 - `None`（預設）——副檔名 `.log` 的純文字格式。
 - `"json"`——副檔名 `.jsonl` 的 JSON 格式，適合日誌聚合工具。
@@ -143,13 +152,16 @@ stdout/stderr。
   - 輪替檔名具有毫秒解析度。若輪替解析出的路徑與作用中路徑相同，日誌會繼續寫入該檔，可能短暫超過配置的大小上限。
 - **日期輪替（僅預設命名）**：
   - 適用於 `file_rotate` 與 `file_name` 皆未設定的情況。
-  - 在每次 UTC 日期變更（午夜）後的首次寫入時，關閉當前日誌檔並開始新檔，即每個 UTC 日一個檔案。
+  - 在每次 UTC 日期變更（午夜）後的首次寫入時，logger 會關閉當前日誌檔並開始新檔。如此即每個 UTC 日一個檔案。
 - **不輪替**：
   - 當 `file_name` 已設定而 `file_rotate` 未設定時，日誌持續附加到同一檔案。
   - 注意：大小輪替優先——若自訂名稱與大小上限同時提供，仍會輪替。
 - **備份檔管理**：
   - `file_rotate` 的第二個值限制保留的輪替檔總數。
   - 超過此上限時，最舊的備份檔會被自動刪除。
+  - 此上限僅適用於當前行程輪替所產生的檔案；早前執行輪替出的檔案不會被刪除。跨重啟的保留請使用 `logrotate` 這類外部工具。
+- **輪替失敗**：
+  - 若輪替失敗（例如無法開啟新檔），日誌會繼續寫入當前檔案，並在下一個大小或日期邊界重試輪替。
 
 #### 日誌檔案命名慣例
 
@@ -182,6 +194,7 @@ stdout/stderr。
 
 - 停用輪替：檔名會與所提供的一字不差（如 `my_custom_log.log`）。
 - 啟用輪替：檔名會包含自訂名稱與時間戳（如 `my_custom_log_2025-04-09_210721-521.log`）。
+- `file_name` 中的副檔名會被格式後綴取代，因此 `my_custom_log.log` 產生的檔名與 `my_custom_log` 相同。
 
 ### 元件日誌過濾
 
@@ -219,7 +232,7 @@ config_node = LiveNodeConfig(
 export NAUTILUS_LOG="stdout=Info;fileout=Debug;RiskEngine=Error;is_colored"
 ```
 
-**支援的鍵：**
+**支援的鍵**：
 
 | 鍵                   | 型別       | 說明                                    |
 | -------------------- | ---------- | --------------------------------------- |
@@ -303,12 +316,29 @@ ANSI 顏色代碼可提升日誌在終端機的可讀性。在不支援 ANSI 顏
 
 這類環境請設定 `LoggerConfig.is_colored=False`。
 
+## Python 回呼（callback）例外
+
+Python 回呼（callback）的錯誤會附上 traceback 與鏈結的例外（chained exceptions）。若 traceback
+格式化失敗，回報會退回為例外型別與訊息。
+
+Python strategy 與執行演算法（execution algorithm）的委託（order）與部位（position）回呼（callback）
+以 `ERROR` 等級記錄失敗，並附上元件識別與回呼（callback）名稱。strategy 的市場退出（market exit）
+回呼（callback）採用相同的回報方式。Python 的資料與計時器回呼（callback）錯誤同樣會以 `ERROR` 記錄；
+這些記錄以發出事件的 Rust 模組作為其元件。
+
+對這些事件回呼（callback）而言，例外會中斷該次 Python 呼叫。預設情況下，runtime 會繼續派發事件，且
+不會回滾回呼（callback）在拋出例外前已完成的工作。
+
+若想在錯誤後請求正常關閉，請在[回測引擎](../../../docs/concepts/backtesting/apis-and-runs.md#shutdown-on-error)
+或 [live 節點](../../../docs/concepts/live.md#shutdown-on-error)配置中啟用 `shutdown_on_error`。該請求
+會在 runtime 下一次檢查關閉時生效，而非中斷當前的事件派發。
+
 ## 直接使用 logger
 
 可以直接使用 `Logger` 物件，且可在任何地方初始化（與 Python 內建 `logging` API 非常相似）。
 
-如果你***不是***使用已會初始化 `NautilusKernel`（與日誌）的物件（如 `BacktestEngine` 或
-`LiveNode`），可以用以下方式啟用日誌：
+若沒有會初始化 `NautilusKernel`（與日誌）的物件（如 `BacktestEngine` 或 `LiveNode`），可以用以下
+方式啟用日誌：
 
 ```python
 from nautilus_trader.common import init_logging
@@ -327,9 +357,9 @@ logger = Logger("MyLogger")
 
 進一步細節見 [`init_logging` API Reference](https://nautilustrader.io/docs/python-api-latest/common.html)。
 
-只要仍需直接記錄日誌，就讓回傳的 `LogGuard` 保持存活。日誌子系統最多支援 255 個並行 guard。
+只要仍需直接記錄日誌，就**讓回傳的 `LogGuard` 保持存活**。日誌子系統最多支援 255 個並行 guard。
 
-> Keep the returned `LogGuard` alive for as long as direct logging is needed. The logging
+> **Keep the returned `LogGuard` alive** for as long as direct logging is needed. The logging
 > subsystem supports up to 255 concurrent guards.
 
 ## LogGuard：管理日誌生命週期
@@ -351,8 +381,8 @@ logger = Logger("MyLogger")
 突然終止仍可能遺失緩衝中的日誌。請正常處置引擎與節點，並保留直接呼叫 `init_logging`
 所回傳的 guard，直到應用程式不再需要日誌為止。
 
-> Abrupt termination can still lose buffered logs. Dispose engines and nodes normally, and retain
-> the guard returned by direct `init_logging` calls until the application no longer needs logging.
+> Abrupt termination can still lose buffered logs. Dispose engines and nodes normally, and keep the
+> guard returned by direct `init_logging` calls until the application no longer needs logging.
 
 ## 外部 Rust 程式庫的 tracing subscriber
 
@@ -394,7 +424,7 @@ tracing 輸出範例：
 2026-01-24T05:51:42.810543000Z [DEBUG] hyper_util::client::legacy::pool: pooling idle connection for ("https", api.example.com)
 ```
 
-**與 Nautilus 日誌的差異：**
+**與 Nautilus 日誌的差異**：
 
 - tracing 輸出直接走 stdout，不經過 Nautilus 日誌執行緒。
 - tracing 事件不會寫入 Nautilus 日誌檔。
@@ -424,6 +454,7 @@ drop，直到直譯器清理（teardown）已開始之後。drop 最後一個 gu
 
 - 站內絕對連結 `/docs/python-api-latest/...`（`LoggerConfig` 與 `init_logging` 的 API Reference）已改寫為完整 `https://nautilustrader.io/docs/...` URL（站內相對前綴在譯文位置無法解析；同 order_book_delta 等頁慣例）。
 - 原文同頁錨點 `[Log file rotation](#log-file-rotation)` 與 `[Log file naming convention](#log-file-naming-convention)` 已改指原文路徑＋錨點（譯文標題為中文、GitHub 式錨點不匹配；同 event_sourcing 頁慣例）。
+- 「Python 回呼（callback）例外」節的跨頁錨點連結（`backtesting/apis-and-runs.md#shutdown-on-error`、`live.md#shutdown-on-error`）同上改指原文路徑＋錨點（同 execution-flow 頁慣例）。
 - guard、channel、tracing subscriber、drop、stdout/stderr 等日誌與 Rust 併發生態詞依 glossary A 類精神保留原文；「沖刷」（flush）、「輪替」（rotation）、「參考計數」（reference counting）、「直譯器」（interpreter）採自然化中譯（corpus 既有慣例）。
 - 架構圖（mermaid）與所有程式碼區塊原樣保留，未譯。
 

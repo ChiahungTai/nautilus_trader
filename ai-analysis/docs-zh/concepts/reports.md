@@ -1,15 +1,16 @@
 # 報表（Reports）
 
-> 原文：[docs/concepts/reports.md](../../../docs/concepts/reports.md) · 最後對齊 `1c9513641e`
+> 原文：[docs/concepts/reports.md](../../../docs/concepts/reports.md) · 最後對齊 `55c0e82053`
+> EN blob: `cc6e611baca2bf9353ede39fca940a432bd560da`
 > 譯名依據：[glossary](../../glossary.md) · [目錄](../../README.md)
 
 ## 導讀
 
-本頁是 NautilusTrader 報表體系的完整指南：`ReportProvider` 將快取中的委託（order）、成交（fill）、部位（position）與帳戶狀態轉為 pandas DataFrame，供績效評估、執行品質分析與損益（PnL）會計驗證。內容依序涵蓋五種報表（委託（order）／委託（order）成交（fill）／成交（fill）／部位（position）／帳戶）的欄位定義、多幣別與快照的損益（PnL）會計考量（`NETTING`／`HEDGING` OMS 的差異）、回測執行後分析（結果統計與 tearsheet 視覺化）、即時交易（live trading）定期產報的模式，以及與其他元件的整合。tearsheet 的視覺化呈現見 [Visualization](../../../docs/concepts/visualization.md)，統計量本身的定義見 [Portfolio](../../../docs/concepts/portfolio.md)。
+本頁是 NautilusTrader 報表體系的完整指南：`ReportProvider` 將快取中的委託（order）、成交（fill）、部位（position）與帳戶狀態轉為 pandas DataFrame，供績效評估、執行品質分析與損益（PnL）會計驗證。內容依序涵蓋五種報表（委託（order）／委託（order）成交（fill）／成交（fill）／部位（position）／帳戶）的欄位定義、多幣別與快照的損益（PnL）會計考量（同一 ID 重開（reopen）時快照保留歷史損益（PnL），兩種 OMS 皆適用）、回測執行後分析（結果統計與 tearsheet 視覺化）、即時交易（live trading）定期產報的模式，以及與其他元件的整合。tearsheet 的視覺化呈現見 [Visualization](../../../docs/concepts/visualization.md)，統計量本身的定義見 [Portfolio](../../../docs/concepts/portfolio.md)。
 
 ## 正文
 
-本指南說明 `ReportProvider` 類別提供的投資組合（portfolio）分析與報表功能，以及這些報表如何用於損益（PnL）會計與回測執行後分析。
+本指南說明 `ReportProvider` 報表如何支援投資組合（portfolio）分析、損益（PnL）會計與回測執行後分析。
 
 ## 總覽
 
@@ -23,15 +24,15 @@ DataFrame，供分析與視覺化。這些報表協助你評估策略績效、�
 
 沒有符合資料時，每個方法都回傳空 DataFrame。
 
-> Every method returns an empty DataFrame when no matching data exists.
+> Each method returns an empty DataFrame when no matching data exists.
 
 報表產生需要 pandas，`nautilus_trader.analysis` 會惰性（lazy）import 它：未安裝 pandas 時模組仍可
 import，`ImportError` 會延遲到你產生報表時才浮現。`visualization` extra 會一併安裝。
 
 ## 可用報表
 
-`ReportProvider` 類別提供數個靜態方法，從交易資料產生報表。每份報表回傳具有特定欄位與索引的 pandas
-DataFrame，便於分析。
+`ReportProvider` 提供靜態方法，從交易資料回傳 pandas DataFrame。每份報表各有自己的欄位與索引供分析
+使用。
 
 ### 委託（order）報表
 
@@ -47,7 +48,7 @@ orders_report = engine.generate_orders_report()
 orders_report = ReportProvider.generate_orders_report(cache.orders())
 ```
 
-**回傳 `pd.DataFrame`。欄位包括：**
+回傳 `pd.DataFrame`。欄位包括：
 
 | 欄位              | 說明                                                 |
 | ----------------- | ---------------------------------------------------- |
@@ -73,7 +74,7 @@ orders_report = ReportProvider.generate_orders_report(cache.orders())
 
 ### 委託（order）成交（fill）報表
 
-提供已成交（fill）委託（order）的摘要（每筆委託（order）一列）：
+提供已成交（fill）委託（order）的摘要（**每筆委託（order）一列**）：
 
 ```python
 # From a completed backtest run
@@ -83,12 +84,12 @@ fills_report = engine.generate_order_fills_report()
 fills_report = ReportProvider.generate_order_fills_report(cache.orders())
 ```
 
-此報表僅包含 `filled_qty > 0` 的委託（order），欄位與委託（order）報表相同，但過濾為僅已執行的
-委託（order）。注意在此報表中，`ts_init` 與 `ts_last` 會轉為 datetime 物件，便於分析。
+此報表僅包含 `filled_qty > 0` 的委託（order）；欄位與委託（order）報表相同、過濾為已執行的
+委託（order），且會將 `ts_init` 與 `ts_last` 轉為 datetime 物件以便分析。
 
 ### 成交（fill）報表
 
-詳列個別成交（fill）事件（每筆成交（fill）一列）：
+詳列個別成交（fill）事件（**每筆成交（fill）一列**）：
 
 ```python
 # From a completed backtest run
@@ -98,7 +99,7 @@ fills_report = engine.generate_fills_report()
 fills_report = ReportProvider.generate_fills_report(cache.orders())
 ```
 
-**回傳 `pd.DataFrame`。欄位包括：**
+回傳 `pd.DataFrame`。欄位包括：
 
 | 欄位              | 說明                                  |
 | ----------------- | ------------------------------------- |
@@ -119,7 +120,7 @@ fills_report = ReportProvider.generate_fills_report(cache.orders())
 | `ts_event`        | 成交（fill）時間戳（datetime）。      |
 | `ts_init`         | 初始化時間戳（datetime）。            |
 
-完整欄位清單見 `OrderFilled.to_dict()`；此報表會丟棄其 `type` 欄。
+完整欄位清單見 `OrderFilled.to_dict()`。此報表會丟棄其 `type` 欄。
 
 ### 部位（position）報表
 
@@ -136,7 +137,7 @@ positions_report = ReportProvider.generate_positions_report(
 )
 ```
 
-**回傳 `pd.DataFrame`。欄位包括：**
+回傳 `pd.DataFrame`。欄位包括：
 
 | 欄位                | 說明                                                |
 | ------------------- | --------------------------------------------------- |
@@ -163,12 +164,12 @@ positions_report = ReportProvider.generate_positions_report(
 | `duration_ns`       | 部位（position）持續時間（奈秒）。                  |
 | `is_snapshot`       | 是否為歷史快照。                                    |
 
-快照列以從原始部位（position）ID 衍生出的生成 ID 索引，因此請用 `is_snapshot`
-而非索引來區分歸檔週期與 live 部位（position）。完整欄位清單見 `Position.to_dict()`；此報表會丟棄
-`signed_qty`、`base_currency`、`quote_currency` 與 `settlement_currency`。
+快照列以從原始部位（position）ID 衍生出的生成 ID 索引。請用 `is_snapshot` 而非索引來區分歸檔週期與
+live 部位（position）。完整欄位清單見 `Position.to_dict()`。此報表會丟棄 `signed_qty`、
+`base_currency`、`quote_currency` 與 `settlement_currency`。
 
-> Snapshot rows are indexed by a generated ID derived from the original position ID, so use
-> `is_snapshot` rather than the index to separate archived cycles from live positions.
+> Snapshot rows are indexed by a generated ID derived from the original position ID. Use `is_snapshot` rather
+> than the index to separate archived cycles from live positions.
 
 ### 帳戶報表
 
@@ -189,13 +190,13 @@ account_report = ReportProvider.generate_account_report(cache.account_for_venue(
 `BacktestEngine.generate_account_report()` 需要 `venue` 或 `account_id`，兩者皆省略時拋出
 `ValueError`。兩者同時提供時 `account_id` 優先；未知帳戶則回傳空 DataFrame。
 
-**回傳 `pd.DataFrame`。欄位包括：**
+回傳 `pd.DataFrame`。欄位包括：
 
 | 欄位             | 說明                                   |
 | ---------------- | -------------------------------------- |
 | `ts_event`       | 索引——帳戶狀態變更的時間戳。           |
 | `account_id`     | 帳戶識別碼。                           |
-| `account_type`   | 帳戶類型（如 SPOT、MARGIN）。          |
+| `account_type`   | 帳戶類型（例如 CASH、MARGIN）。        |
 | `base_currency`  | 帳戶的基準貨幣（base currency）。      |
 | `total`          | 總餘額金額（字串）。                   |
 | `free`           | 可用餘額（字串）。                     |
@@ -205,11 +206,11 @@ account_report = ReportProvider.generate_account_report(cache.account_for_venue(
 | `margins`        | 保證金資訊（list，若適用）。           |
 | `info`           | 額外的 venue 專屬資訊。                |
 
-每列代表一筆餘額條目；多幣別帳戶在每個帳戶狀態事件會產生多列。
+每列代表一筆餘額條目。多幣別帳戶在每個帳戶狀態事件會產生多列。
 
 ## 損益（PnL）會計考量
 
-準確的損益（PnL）會計需要審慎考量多項因素：
+損益（PnL）會計取決於部位（position）計算、幣別與快照。
 
 ### 基於部位（position）的損益（PnL）
 
@@ -221,10 +222,10 @@ account_report = ReportProvider.generate_account_report(cache.account_for_venue(
   [Positions](../../../docs/concepts/positions.md)。
 
 :::warning
-損益（PnL）計算取決於委託（order）管理系統（order management system，OMS）類型。在 `NETTING` OMS
-中，部位（position）快照會在部位（position）重開（reopen）時保留歷史損益（PnL）。務必在報表中納入
-快照，才能準確計算總損益（PnL）。在 `HEDGING` OMS 中，由於每個部位（position）都有唯一 ID 且永不
-重開（reopen），因此不使用快照。
+已平倉的部位（position）以同一 ID 重開（reopen）時，部位（position）快照會保留歷史損益（PnL）——無論
+`NETTING` 或 `HEDGING` 委託（order）管理系統（order management system，OMS）皆適用。**請在報表中納入
+快照**，才能準確計算總損益（PnL）。重開（reopen）與翻轉（flip）行為見
+[Position snapshotting](../../../docs/concepts/positions.md#position-snapshotting)。
 :::
 
 ### 多幣別會計
@@ -234,7 +235,7 @@ account_report = ReportProvider.generate_account_report(cache.account_for_venue(
 - 每個部位（position）以自身的成本貨幣（cost currency）追蹤損益（PnL）：線性合約為計價貨幣（quote
   currency），反向合約為基準貨幣（base currency），quanto 合約為結算貨幣。
 - 投資組合（portfolio）彙總需要幣別轉換。`Portfolio.realized_pnls(target_currency=...)`
-  以快取的匯率做這件事；見
+  以快取的匯率做這件事。見
   [Supported conversions](../../../docs/concepts/portfolio.md#supported-conversions)。
 - 手續費幣別可能不同於部位（position）的成本貨幣（cost currency）。
 
@@ -319,10 +320,11 @@ stats_returns = result.stats_returns  # Keyed by statistic name
 stats_general = result.stats_general  # Keyed by statistic name
 ```
 
-每個統計量恰好歸屬一個類別，由它消費的輸入決定：已實現損益（PnL）、報酬或部位（position）。
+每個統計量會計入所有它有實作計算的類別：已實現損益（PnL）、報酬或部位（position）；自訂統計量可計入
+多個類別。
 
-> Each statistic appears in exactly one category, determined by the input it consumes: realized
-> PnLs, returns, or positions.
+> Each statistic contributes to the categories for which it implements a calculation: realized PnLs,
+> returns, or positions. A custom statistic can contribute to more than one category.
 
 :::info
 預設統計集、各類別的推導方式，以及部位（position）報酬與投資組合（portfolio）報酬的差異，見
@@ -370,7 +372,7 @@ fig.write_image("equity.png")  # Export to PNG (requires kaleido)
 安裝視覺化相依套件：
 
 ```bash
-uv pip install "nautilus_trader[visualization]"
+uv pip install --pre "nautilus_trader[visualization]"
 ```
 
 ## 報表產生模式
@@ -458,7 +460,7 @@ print(results_df.T)  # Transpose for vertical display
 - 原文內部連結（`positions.md`、`portfolio.md`、`cache.md` 等）已改指原文 `docs/` 路徑；[Visualization](../../../docs/concepts/visualization.md) 與 [Backtesting](../../../docs/concepts/backtesting/) 同。
 - 表格中的「Index -」譯為「索引——」，指該欄位為 DataFrame 的索引（`client_order_id`、`position_id`、`ts_event` 分別為各報表的索引欄）。
 - 統計鍵（`"PnL (total)"`、`"Win Rate"`、`"Sharpe Ratio (252 days)"`、`"Profit Factor"`、`"Long Ratio"`）是 `stats_pnls`／`stats_returns`／`stats_general` 字典的實際鍵值，連同程式碼區塊一律保留原文。
-- `NETTING`／`HEDGING`、`GTD`、`MAKER`／`TAKER`、`SPOT`／`MARGIN`、`LONG`／`SHORT`／`FLAT` 等列舉值保留原文；OMS 首現採全稱「委託（order）管理系統（order management system，OMS）」，同 execution 頁慣例。
+- `NETTING`／`HEDGING`、`GTD`、`MAKER`／`TAKER`、`CASH`／`MARGIN`、`LONG`／`SHORT`／`FLAT` 等列舉值保留原文；OMS 首現採全稱「委託（order）管理系統（order management system，OMS）」，同 execution 頁慣例。
 - 本頁程式碼僅使用 v2 頂層 import（`nautilus_trader.analysis`／`.model`／`.common`），無 v1 深層 import 殘留。
 
 ## 相關指南

@@ -1,11 +1,12 @@
 # 值型別（Value Types）
 
-> 原文：[docs/concepts/value_types.md](../../../docs/concepts/value_types.md) · 最後對齊 `a369dfd5b2`
+> 原文：[docs/concepts/value_types.md](../../../docs/concepts/value_types.md) · 最後對齊 `55c0e82053`
+> EN blob: `2dd0c73c9ac21e8aa1c8b402312daa2e6b91d8ae`
 > 譯名依據：[glossary](../../glossary.md) · [目錄](../../README.md)
 
 ## 導讀
 
-overview 值型別（value type）規格表的展開頁：`Price`／`Quantity`／`Money` 三個定點值型別（value type）的完整語義——不可變性、運算結果型別規則（同型別加減保型別、乘除退 `Decimal`、混合運算隨 Python 數值塔拓寬）、精度語義（precision 控制顯示與序列化而非相等比較）、型別專屬約束（`Quantity` 非負、`Money` 貨幣相符）與常見模式。金融商品（instrument）層的精度約束見 instruments/index.md 的 Precision 節。
+overview 值型別（value type）規格表的展開頁：`Price`／`Quantity`／`Money` 三個定點值型別（value type）的完整語義——不可變性、運算結果型別規則（同型別加減保型別、乘除退 `Decimal`、混合運算隨 Python 數值塔拓寬）、精度語義（precision 控制顯示與序列化而非相等比較；`Money` 精度跟隨貨幣；float 轉換精度上限 16 個小數位）、型別專屬約束（`Quantity` 非負、`Money` 貨幣相符）與常見模式。金融商品（instrument）層的精度約束見 instruments/index.md 的 Precision 節。
 
 ## 正文
 
@@ -21,12 +22,12 @@ NautilusTrader 提供專門的值型別（value type）來表達核心交易概�
 
 ## 不可變性
 
-> All value types are **immutable**. Once a value is constructed, it cannot be changed.
+> In Python, all value types are **immutable**. Once a value is constructed, it cannot be changed.
 
-所有值型別（value type）都是**不可變的**。值一旦建構就無法改變。運算不會變動原物件。
+在 Python 中，所有值型別（value type）都是**不可變的**。值一旦建構就無法改變。運算不會變動原物件。
 
 ```python
-from nautilus_trader.model.objects import Quantity
+from nautilus_trader.model import Quantity
 
 qty1 = Quantity(100, precision=0)
 qty2 = Quantity(50, precision=0)
@@ -63,13 +64,13 @@ print(result)  # 150
 | `Money - Money`       | `Money`    |
 
 ```python
-from nautilus_trader.model.objects import Price
+from nautilus_trader.model import Price
 
 price1 = Price(100.50, precision=2)
 price2 = Price(0.25, precision=2)
 
 result = price1 + price2  # Returns Price(100.75, precision=2)
-print(type(result))  # <class 'Price'>
+print(type(result))  # <class 'nautilus_trader.model.Price'>
 ```
 
 兩個同型別值之間的乘法、除法、整除與取模回傳 `Decimal`：
@@ -85,7 +86,12 @@ print(type(result))  # <class 'Price'>
 
 > Multiplying a price by a price produces "price squared", not a price. Dividing a quantity by a quantity produces a dimensionless ratio, not a quantity.
 
-這些運算不回傳原始型別，因為結果具有不同的維度語義。價格乘以價格產生「價格平方」，不是價格；數量除以數量產生無因次比值，不是數量。回傳 `Decimal` 讓單位變化顯式化，防止把結果誤讀為帶原單位的值。
+這些運算回傳 `Decimal`，因為結果具有不同的維度語義：
+
+- 價格乘以價格產生「價格平方」，不是價格。
+- 數量除以數量產生無因次比值，不是數量。
+
+回傳 `Decimal` 讓單位變化顯式化，防止把結果誤讀為帶原單位的值。
 
 ### 一元運算
 
@@ -103,25 +109,26 @@ print(type(result))  # <class 'Price'>
 `Quantity.__neg__` 回傳 `Decimal` 而非 `Quantity`，因為 `Quantity` 是無號型別，無法表示負值。
 
 ```python
-from nautilus_trader.model.objects import Price, Quantity, Money
-from nautilus_trader.model.currencies import USD
+from nautilus_trader.model import Currency, Money, Price, Quantity
+
+USD = Currency.from_str("USD")
 
 price = Price(100.50, precision=2)
 print(-price)  # -100.50
-print(type(-price))  # <class 'Price'>
+print(type(-price))  # <class 'nautilus_trader.model.Price'>
 
 money = Money(-50.00, USD)
 print(abs(money))  # 50.00 USD
-print(type(abs(money)))  # <class 'Money'>
+print(type(abs(money)))  # <class 'nautilus_trader.model.Money'>
 
 qty = Quantity(10, precision=0)
 print(+qty)  # 10
-print(type(+qty))  # <class 'Quantity'>
+print(type(+qty))  # <class 'nautilus_trader.model.Quantity'>
 ```
 
 ### 混合型別運算
 
-與其他數字型別運算時，結果型別遵循 Python [數值塔（numeric tower）](https://docs.python.org/3/library/numbers.html)慣例。一般原則是運算向更通用的型別拓寬：`float` 運算回傳 `float`，而 `int` 與 `Decimal` 運算為保留精度回傳 `Decimal`。
+與其他數字型別運算時，結果型別遵循 Python [數值塔（numeric tower）](https://docs.python.org/3/library/numbers.html)慣例。運算向更通用的型別拓寬。`float` 運算回傳 `float`，而 `int` 與 `Decimal` 運算為保留精度回傳 `Decimal`。
 
 這適用於全部六個二元運算子（`+`、`-`、`*`、`/`、`//`、`%`），且雙向皆可（`value op scalar` 與 `scalar op value`）：
 
@@ -136,7 +143,8 @@ print(type(+qty))  # <class 'Quantity'>
 
 ```python
 from decimal import Decimal
-from nautilus_trader.model.objects import Quantity
+
+from nautilus_trader.model import Quantity
 
 qty = Quantity(100, precision=0)
 
@@ -155,14 +163,14 @@ print(type(result3))  # <class 'decimal.Decimal'>
 
 ## 精度處理
 
-每個值型別（value type）儲存一個精度欄位，指示小數位數。精度在建構時設定且不可變。沒有「未指定」的精度。
+每個值型別（value type）都帶有指示小數位數的精度。`Price` 與 `Quantity` 儲存明確的 `precision` 欄位，`Money` 則使用其貨幣的精度。精度在建構時設定且不可變。這些型別沒有「未指定」的精度。
 
 ### 定點表示
 
-值型別（value type）內部儲存為縮放到全域固定精度的整數（如高精度模式（precision mode）下的 10^16），而非浮點數。`precision` 欄位追蹤建構時使用的小數位數，控制顯示格式化與序列化，但底層原始值恆使用全域標度。
+值型別（value type）內部儲存為縮放到全域固定精度的整數（如高精度模式（precision mode）下的 10^16），而非浮點數。精度追蹤建構時使用的小數位數，控制顯示格式化與序列化；但底層原始值恆使用全域標度。
 
 ```python
-from nautilus_trader.model.objects import Price
+from nautilus_trader.model import Price
 
 p1 = Price(1.23, precision=2)  # displays as "1.23"
 p2 = Price(1.230, precision=3)  # displays as "1.230"
@@ -172,14 +180,14 @@ str(p1)  # "1.23"
 str(p2)  # "1.230"
 ```
 
-> **Precision controls display, not identity.** Two prices with the same decimal value but different precisions are equal.
+> **Precision and identity**: two prices with the same decimal value but different precisions are equal.
 
-**精度控制顯示，而非相等性。** 小數值相同但精度不同的兩個價格相等。`precision` 欄位決定字串格式化與顯示的小數位數，但相等比較基於底層數值。
+**精度與相等性**：小數值相同但精度不同的兩個價格相等。精度控制顯示，而非相等性。`precision` 欄位決定字串格式化與顯示的小數位數；相等比較基於底層數值。
 
-**市場資料序列化使用精度詮釋資料（metadata）。** 當市場資料型別（quote、trade、order book deltas）寫入 Parquet 或 Arrow 格式時，精度會存進檔案的詮釋資料（metadata），讓值能被正確解碼。單一檔案內所有市場資料值必須共享同一精度。
+**市場資料序列化**：市場資料型別（如 quote、trade、order book deltas）寫入 Parquet 或 Arrow 時，檔案的詮釋資料（metadata）會儲存其精度，讓讀取端能正確解碼值。單一檔案內所有市場資料值必須共享同一精度。
 
-:::note
-若 venue 變更某金融商品（instrument）的 tick size（連帶其精度），變更前後寫入的資料檔會有不同的精度詮釋資料（metadata），不應整併成單一檔案。
+:::warning
+若 venue 變更某金融商品（instrument）的 tick size（連帶其精度），變更前後寫入的資料檔會有不同的精度詮釋資料（metadata），不得整併成單一檔案。
 :::
 
 金融商品（instrument）層級精度如何約束有效價格與數量，見 Instruments 指南的[精度](../../../docs/concepts/instruments/index.md#precision)一節。
@@ -189,7 +197,7 @@ str(p2)  # "1.230"
 對不同精度的值做算術時，結果使用運算元中較大的精度。
 
 ```python
-from nautilus_trader.model.objects import Price
+from nautilus_trader.model import Price
 
 price1 = Price(100.5, precision=1)  # 1 decimal place
 price2 = Price(0.125, precision=3)  # 3 decimal places
@@ -206,7 +214,7 @@ print(result.precision)  # 3 (max of 1 and 3)
 `Quantity` 表示非負值。企圖建立負數量、或從較小數量減去較大數量會拋出錯誤：
 
 ```python
-from nautilus_trader.model.objects import Quantity
+from nautilus_trader.model import Quantity
 
 # This raises ValueError: Quantity cannot be negative
 qty = Quantity(-100, precision=0)
@@ -219,11 +227,13 @@ result = qty1 - qty2  # Would be -50, which is invalid
 
 ### Money
 
-`Money` 值帶有貨幣。`Money` 值之間的加減要求貨幣相符：
+`Money` 值帶有貨幣。`Money` 值之間的加減要求**貨幣相符**：
 
 ```python
-from nautilus_trader.model.objects import Money
-from nautilus_trader.model.currencies import USD, EUR
+from nautilus_trader.model import Currency, Money
+
+USD = Currency.from_str("USD")
+EUR = Currency.from_str("EUR")
 
 usd_amount = Money(100.00, USD)
 eur_amount = Money(50.00, EUR)
@@ -242,8 +252,9 @@ result = usd_amount + eur_amount
 值型別（value type）不可變，因此以重新賦值累加：
 
 ```python
-from nautilus_trader.model.objects import Money
-from nautilus_trader.model.currencies import USD
+from nautilus_trader.model import Currency, Money
+
+USD = Currency.from_str("USD")
 
 total = Money(0.00, USD)
 amounts = [Money(100.00, USD), Money(50.00, USD), Money(25.00, USD)]
@@ -259,7 +270,7 @@ print(total)  # 175.00 USD
 值型別（value type）提供轉換方法：
 
 ```python
-from nautilus_trader.model.objects import Price
+from nautilus_trader.model import Price
 
 price = Price(123.456, precision=3)
 
@@ -273,12 +284,14 @@ float_value = price.as_double()
 string_value = str(price)  # "123.456"
 ```
 
+float 轉換支援至多 16 個小數位的精度。精度為 17 或 18 個小數位時，`float()`、`as_double()` 與帶 `float` 運算元的算術會拋出 `ValueError`，而不是把額外位數捨棄。精度 16（含）以下的轉換仍可能捨入，因為 float 約可容納 16 位有效數字。需要精確值時請使用 `as_decimal()`。
+
 ### 從字串建立
 
 從字串表示解析值型別（value type）：
 
 ```python
-from nautilus_trader.model.objects import Quantity, Price, Money
+from nautilus_trader.model import Money, Price, Quantity
 
 qty = Quantity.from_str("100.5")
 price = Price.from_str("99.95")
@@ -287,6 +300,7 @@ money = Money.from_str("1000.00 USD")
 
 ## 譯註
 
-- 原文範例使用 `nautilus_trader.model.objects`／`nautilus_trader.model.currencies` 深層 import；v2 慣例為頂層 `from nautilus_trader.model import Price`（docs/concepts/strategies.md 等 54 處先例；同 instruments/futures_contract.md 譯註先例）。程式碼塊依「原樣不譯」原則保留原文路徑。
+- 原文範例已改用 v2 頂層 import（`from nautilus_trader.model import Price`；docs/concepts/strategies.md 等多處先例），並以 `Currency.from_str("USD")` 取代 `nautilus_trader.model.currencies` 匯入；程式碼塊依「原樣不譯」原則逐字保留原文。
 - 精度＝顯示／序列化語義，而非相等比較語義：兩個顯示字串不同的 `Price` 可以相等（底層原始值相同）；venue 變更 tick size 前後寫出的資料檔精度詮釋資料（metadata）不同，是不可整併的硬邊界——對 golden fixture 對照與資料目錄（data catalog）整併決策直接相關。
+- float 轉換的精度上限（16 個小數位；17 或 18 拋 `ValueError`）與 positions 頁[數值精度](../../../docs/concepts/positions.md#numerical-precision)節的邊界同源——該節記載啟用 `defi` feature 時，17 或 18 個小數位的 `Price`／`Quantity` 轉為 `f64` 會 panic；需要精確值一律走 `as_decimal()`。
 - 精度模式（precision mode）（128／64 位元）的範圍表在 overview.md「值型別（Value types）」節；官方 Python wheel 恆為 128 位元高精度，本頁「10^16 全域標度」即高精度模式（precision mode）的值。

@@ -3,7 +3,7 @@
 
 從 glossary B 表解析（中文, EN）詞對；對 docs-zh 全譯文：
 1. 剝除程式碼塊/行內 code/blockquote/HTML 註釋等非正文區
-2. 依中文長度遞減，先移除「中文（…）」已括注形式（容許括注前空白）
+2. 依中文長度遞減，先移除「中文（…）」已括注形式（容許括注前空白或至多一個換行含 CRLF）
 3. 剩餘裸中譯 = finding（B 類每次出現皆須括注）
 
 **碰撞詞 skip**：B 類詞的中譯若與日常中文/其他詞類同形（配置、回測、證明…），
@@ -44,7 +44,8 @@ SKIP_ZH = {
 }
 
 # 已註冊複合詞/自然化複合（strip 用，不產 finding）
-STRIP_WORDS = ("成交量", "成交價", "委託管理系統", "委託清單", "客戶端委託", "未成交委託", "未成交", "已成交")
+# 「強化學習」（C：reinforcement learning）含 B 詞「強化」子字串——複合詞先行剝除，不影響其餘語境對「強化」的強制括注
+STRIP_WORDS = ("成交量", "成交價", "委託管理系統", "委託清單", "客戶端委託", "未成交委託", "未成交", "已成交", "強化學習")
 
 
 def parse_b_pairs() -> list[tuple[str, str]]:
@@ -75,7 +76,9 @@ def strip_non_prose(text: str) -> str:
 
 def strip_annotated(text: str, pairs: list[tuple[str, str]]) -> str:
     for zh, _en in pairs:
-        text = re.sub(re.escape(zh) + r" ?（[^）]*）", "\x00", text)
+        # B 詞與 `（` 間容至多一個換行＋前後空白/定位/CR（單一硬換行與 CRLF 豁免，多空行不豁免）；
+        # 其他字元（如句號）不匹配，避免誤吞「成交。其他（…」類正文
+        text = re.sub(re.escape(zh) + r"[\t \r]*\n?[\t \r]*（[^）]*）", "\x00", text)
     for w in STRIP_WORDS:
         text = re.sub(re.escape(w), "\x00", text)
     return text

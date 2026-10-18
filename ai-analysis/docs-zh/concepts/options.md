@@ -1,15 +1,16 @@
 # 選擇權（Options）
 
-> 原文：[docs/concepts/options.md](../../../docs/concepts/options.md) · 最後對齊 `a369dfd5b2`
+> 原文：[docs/concepts/options.md](../../../docs/concepts/options.md) · 最後對齊 `55c0e82053`
+> EN blob: `cd0ea0659367284af37b98ca2dfb43994650bfd1`
 > 譯名依據：[glossary](../../glossary.md) · [目錄](../../README.md)
 
 ## 導讀
 
-本頁是選擇權交易總覽：五種選擇權金融商品（instrument）型別（`OptionContract`／`OptionSpread`／`CryptoOption`／`CryptoOptionSpread`／`BinaryOption`）；greeks 的兩級訂閱（逐契約 `subscribe_option_greeks` 與選擇權鏈 `subscribe_option_chain`）、`StrikeRange` 履約價（strike）範圍篩選、快照與原始模式；選擇權鏈回測（backtesting）（Tardis catalog 契約、撮合模型與手續費模型）；以及 `DataEngine`／`OptionChainManager`／`OptionChainAggregator`／`AtmTracker` 的事件驅動（event-driven）架構與啟動程序、再平衡機制。末段附 `OptionGreeks` 與 `OptionChainSlice` 欄位表及 adapter 支援矩陣（Deribit／Bybit／OKX）。互補頁：greeks（本地計算與風險管理）、data/（資料型別總覽）、actors（訂閱與處理器（handler）參考表）。
+本頁是選擇權交易總覽：五種選擇權金融商品（instrument）型別（`OptionContract`／`OptionSpread`／`CryptoOption`／`CryptoOptionSpread`／`BinaryOption`）；選擇權識別碼（`OptionSeriesId` 系列參考、由 spec 計算的契約 ID、CME Globex 與 OSI 兩套代號體系（symbology）規則）與選擇權篩選型別（`OptionSideFilter`、`StrikeSearchProfile`）；greeks 的兩級訂閱（逐契約 `subscribe_option_greeks` 與選擇權鏈 `subscribe_option_chain`）、`StrikeRange` 履約價（strike）範圍篩選與動態範圍的延後啟動、快照與原始模式；選擇權鏈回測（backtesting）（Tardis catalog 契約、撮合模型與手續費模型）；以及 `DataEngine`／`OptionChainManager`／`OptionChainAggregator`／`AtmTracker` 的事件驅動（event-driven）架構、以參考價格為種子的啟動程序與再平衡機制。末段附 `OptionGreeks` 與 `OptionChainSlice` 欄位表及 adapter 支援矩陣（Deribit／Bybit／Derive／Interactive Brokers／OKX）。互補頁：greeks（本地計算與風險管理）、data/（資料型別總覽）、actors（訂閱與處理器（handler）參考表）。
 
 ## 正文
 
-Nautilus 對傳統市場與加密市場的選擇權交易提供第一級支援，包括選擇權專屬的金融商品（instrument）型別、venue（交易場所）提供的 greeks 串流、選擇權鏈彙總，以及用於風險管理的本地 Black-Scholes greeks 計算器。
+Nautilus 支援傳統市場與加密市場的選擇權交易，提供選擇權專屬的金融商品（instrument）型別、venue（交易場所）提供的 greeks 串流、選擇權鏈彙總，以及用於風險管理的本地 Black-Scholes greeks 計算器。
 
 ## 選擇權金融商品（instrument）型別
 
@@ -36,6 +37,66 @@ Nautilus 對傳統市場與加密市場的選擇權交易提供第一級支援�
 - `BinaryOption`：具有 `expiration_ns` 與 `outcome`／`description`，但沒有
   `strike_price`、`option_kind` 或 `underlying`。
 
+## 選擇權識別碼
+
+### 系列參考
+
+`OptionSeriesId` 的相等、雜湊與排序都包含作為參考價格的 `InstrumentId`。Python 建構器將可選的最後一個引數預設為 `<UNDERLYING>.<VENUE>`。
+
+```python
+from nautilus_trader.model import InstrumentId
+from nautilus_trader.model import OptionSeriesId
+
+series_id = OptionSeriesId.from_expiry(
+    "DERIBIT", "BTC", "USDC", "2026-03-20", InstrumentId.from_str("BTCUSDT.BINANCE")
+)
+```
+
+序列化形式：
+
+- **衍生參考**：`VENUE:UNDERLYING:SETTLEMENT:EXPIRY`。
+- **其他參考**：`VENUE:UNDERLYING:UNDERLYING_INSTRUMENT_ID:SETTLEMENT:EXPIRY`。
+
+兩種形式都能透過 `from_str` 往返（round-trip），包括參考 symbol 內含冒號與奈秒到期日的情況。使用其他參考之前，請先更新四欄位讀取器。顯示時，Python 值、訊息匯流排（message bus）主題（topic）與處理器（handler）ID 會保留到期秒的小數部分。
+
+| Rust API                        | 參考                                           |
+| ------------------------------- | ---------------------------------------------- |
+| `new`, `from_crypto_option`     | 必填 `InstrumentId`。                          |
+| `new_derived`                   | 衍生形式，四個引數。                           |
+| `from_expiry`, `from_expiry_ns` | 最後一個引數為 `Option<InstrumentId>`（`None` 時採衍生）。 |
+
+Rust struct 字面值必須提供 `underlying_instrument_id`。衍生過程會拒絕空字串或僅含空白字元的標的。
+
+本地的選擇權鏈探索與 ATM 啟動程序需要衍生參考。本地引擎會拒絕其他參考，且不會訂閱該參考金融商品（instrument）。外部客戶端的命令則會被轉發。
+
+### 計算契約 ID
+
+Rust 的 `compute_option_instrument_id` 結合 `OptionContractSpec` 與 `OptionSymbologyScheme`。契約實際的標的與系列的價格參考無關。
+
+**CME Globex** 接受如期貨代碼 `ESH6`，而非 `ES`：
+
+- **根代碼（root）**：ES、NQ、RTY、MES、MNQ、SR3 SOFR，以及採名目平日排程的 CL WTI 週契約。
+- **到期**：當期貨與季到期月份相符時，股指季契約優先。月末（EOM）契約使用最後一個平日。
+- **位數**：年份後綴依標的的一位或兩位數慣例。履約價（strike）對股指使用整數指數點，SOFR 與 WTI 則使用百分之一。
+
+**選擇權代號體系（symbology）倡議（Options Symbology Initiative，OSI）** 預設使用標的 symbol，可選擇性覆寫根代碼，履約價（strike）為八位數、精確到千分之一。
+
+不支援的根代碼、到期日與履約價（strike）精度會回傳型別化錯誤，包括名目 WTI 月度日期，以及 2026 年 6 月 29 日（含）之後到期的 Micro E-mini（MES、MNQ）。
+
+:::info
+請對照金融商品（instrument）定義驗證候選 ID，以確認實際掛牌與經假期調整的到期日。
+:::
+
+## 選擇權篩選型別
+
+`OptionSideFilter` 選取買權、賣權、兩者，或價外翼（wing），後者包含 ATM 的兩側。Rust `StrikeSearchProfile` 會在建構與反序列化時驗證：
+
+- 增量（increment）須非空、為正且不重複，並按呼叫端偏好順序排列。
+- 網格原點（grid origin）非負。
+- 候選數上限為正。
+
+選擇權鏈訂閱 API 不接受這兩種型別。
+
 ## 訂閱 greeks
 
 Deribit、Bybit 與 OKX 這類 venue 在其選擇權市場旁發布即時 greeks。Nautilus 提供兩種訂閱層級：
@@ -48,7 +109,7 @@ Deribit、Bybit 與 OKX 這類 venue 在其選擇權市場旁發布即時 greeks
 從 actor 或 strategy 訂閱單一選擇權契約由 venue 提供的 greeks：
 
 ```python
-from nautilus_trader.model.identifiers import ClientId
+from nautilus_trader.model import ClientId
 
 client_id = ClientId("DERIBIT")
 self.subscribe_option_greeks(instrument_id, client_id=client_id)
@@ -113,9 +174,15 @@ def on_option_chain(self, chain) -> None:
 | `AtmPercent` | ATM 周圍一定百分比區間內的所有履約價（strike）。 | `StrikeRange.atm_percent(0.10)`  |
 | `Delta`      | 買權或賣權 delta 接近目標值的履約價（strike）。  | `StrikeRange.delta(0.25, 0.05)`  |
 
-對以 ATM 為基準的變體，訂閱會延後至 ATM 價格確定為止。ATM 由 venue 提供之 `OptionGreeks` 更新（`underlying_price` 欄位）中內嵌的遠期價格（forward price）推導，也可由經 HTTP 取得的初始遠期價格（forward price）作為種子，讓 live WebSocket tick 抵達前就能即時啟動程序。當 ATM 移動時，活躍的履約價（strike）集合會自動再平衡。
+對動態履約價（strike）範圍，訂閱會**延後至 ATM 價格確定為止**。ATM 由 `OptionGreeks.underlying_price` 中的 venue 參考價格推導，也可以由經 HTTP 為該選擇權系列取得的參考價格作為種子，讓 live WebSocket tick 抵達之前就能即時啟動程序。當 ATM 移動時，活躍的履約價（strike）集合會自動再平衡。
 
-`Delta` 由 venue 提供的 greeks 解析：當某履約價（strike）的買權或賣權 delta 大小（買權為正、賣權為負，以絕對值比較）落在 `target` 的容差（tolerance）內時，該履約價（strike）為活躍。典型的價外目標如 `0.25` 會在 ATM 兩側各選出一個履約價（strike）。在 ATM／遠期價格（forward price）已知之前，`Delta` 與其他以 ATM 為基準的範圍一樣延後。ATM 已知後，若沒有活躍履約價（strike）的 greeks 落在區間內（包括任何 greeks 抵達之前），`Delta` 會退回 ATM 兩側各五個履約價（strike）的 ATM 相對窗口。從後備窗口切換到選定的 delta 履約價（strike）之前，彙總器會等到後備窗口的每一腿都有 greeks，以免早期的部分更新丟失鄰近的履約價（strike）。
+`Delta` 由 venue 提供的 greeks 解析：當某履約價（strike）的買權或賣權 delta 大小（買權為正、賣權為負，以絕對值比較）落在 `target` 的容差（tolerance）內時，該履約價（strike）為活躍。典型的價外目標如 `0.25` 會在 ATM 兩側各選出一個履約價（strike）。
+
+啟動程序與後備行為取決於可用的資料：
+
+- **ATM 已知之前**：`Delta` 與其他動態範圍一樣延後。
+- **ATM 已知之後**：當沒有活躍履約價（strike）的 greeks 落在區間內（包括任何 greeks 抵達之前），`Delta` 會退回 ATM 相對窗口。該窗口包含 ATM 兩側各五個履約價（strike）。
+- **切換到選定的 delta 履約價（strike）之前**：彙總器會等到後備窗口的每一腿都有 greeks，以免早期的部分更新丟失鄰近的履約價（strike）。
 
 ### 快照模式 vs. 原始模式
 
@@ -125,6 +192,8 @@ def on_option_chain(self, chain) -> None:
   發布為 `OptionChainSlice`。適合週期性投資組合（portfolio）再平衡或 UI 顯示。
 - **原始模式**（`snapshot_interval_ms=None`）：活躍金融商品（instrument）的每筆報價
   或 greeks 更新立即發布一個切片。適合對個別更新快速反應、延遲敏感的 strategy。
+
+引擎會拒絕 `snapshot_interval_ms=0`；原始模式請使用 `None`。
 
 ## 選擇權鏈回測（backtesting）
 
@@ -146,12 +215,12 @@ def on_option_chain(self, chain) -> None:
 ```python
 data = [
     BacktestDataConfig(
-        data_type="QuoteTick",
+        data_type=NautilusDataType.QuoteTick,
         catalog_path="/path/to/catalog",
         instrument_ids=option_instrument_ids,
     ),
     BacktestDataConfig(
-        data_type="OptionGreeks",
+        data_type=NautilusDataType.OptionGreeks,
         catalog_path="/path/to/catalog",
         instrument_ids=option_instrument_ids,
     ),
@@ -231,7 +300,7 @@ flowchart TD
     DE -- "handle_greeks()" --> MGR
     MGR --> AGG
     MGR --> ATM
-    ATM -- "forward price" --> AGG
+    ATM -- "reference price" --> AGG
     TMR -- "timer tick" --> MGR
     MGR -- "OptionChainSlice" --> MB((MessageBus))
     MB -- "on_option_chain" --> S[DataActor / Strategy]
@@ -242,41 +311,46 @@ flowchart TD
 
 #### DataEngine
 
-為每個活躍的 `OptionSeriesId` 持有一個 `OptionChainManager`。收到 `SubscribeOptionChain` 時，它從快取解析金融商品（instrument）、為以 ATM 為基準的範圍請求遠期價格（forward price）、建立 manager、向資料客戶端訂閱活躍金融商品（instrument），並設置快照計時器。每次計時器觸發時，manager 檢查是否需要再平衡、發布快照，並將任何 wire 訂閱變更排入佇列供引擎排出。收到 `UnsubscribeOptionChain` 或所有金融商品（instrument）到期時，它會清理（teardown）manager、取消計時器，並退訂 wire 層級 feed。
+為每個活躍的 `OptionSeriesId` 持有一個 `OptionChainManager`：
+
+- **訂閱**：收到 `SubscribeOptionChain` 時，它從快取解析金融商品（instrument），並為動態履約價（strike）範圍請求系列參考價格。接著建立 manager、向資料客戶端訂閱活躍金融商品（instrument），並設置快照計時器。
+- **計時器觸發**：manager 檢查是否需要再平衡、發布快照，並將任何 wire 訂閱變更排入佇列供引擎排出。
+- **清理（teardown）**：收到 `UnsubscribeOptionChain` 或所有金融商品（instrument）到期時，它會清理（teardown）manager、取消計時器，並退訂 wire 層級 feed。
 
 #### OptionChainManager
 
-圍繞 `OptionChainAggregator` 與 `AtmTracker` 的每系列 Rust manager。`DataEngine` 透過 `handle_quote()` 與 `handle_greeks()` 餵入市場資料。快照模式下，計時器回呼（callback）呼叫 `publish_slice()`；原始模式下，活躍金融商品（instrument）的每筆報價或 greeks 更新立即呼叫 `publish_slice()`。manager 會在第一個 ATM 價格出現時，於內部完成活躍金融商品（instrument）集合的啟動程序。
+圍繞 `OptionChainAggregator` 與 `AtmTracker` 的每系列 Rust manager。`DataEngine` 透過 `handle_quote()` 與 `handle_greeks()` 餵入市場資料。manager 會在第一個 ATM 價格出現時，於內部完成活躍金融商品（instrument）集合的啟動程序。
+
+- **快照模式**：計時器回呼（callback）呼叫 `publish_slice()`。
+- **原始模式**：活躍金融商品（instrument）的每筆報價或 greeks 更新立即呼叫 `publish_slice()`。
 
 #### OptionChainAggregator
 
-使用 keep-latest 語意將報價與 greeks 累積到買權／賣權緩衝區。自上次快照以來未更新的金融商品（instrument）仍會納入。在某金融商品（instrument）任何報價之前抵達的 greeks 會先保存在 `pending_greeks` 緩衝區，待第一筆報價抵達時附上。每次呼叫 `snapshot()` 時，彙總器產生一個不可變的 `OptionChainSlice`。
+使用 **keep-latest 語意**將報價與 greeks 累積到買權／賣權緩衝區。自上次快照以來未更新的金融商品（instrument）仍會納入。
+
+在某金融商品（instrument）任何報價之前抵達的 greeks 會先保存在 `pending_greeks` 緩衝區，待第一筆報價抵達時附上。每次呼叫 `snapshot()` 時，彙總器產生一個不可變的 `OptionChainSlice`。
 
 #### AtmTracker
 
-從送入之 `OptionGreeks` 事件（該到期日的 venue 端遠期價格（forward price））的 `underlying_price` 欄位，以響應式方式推導 ATM 價格。它可由 HTTP 遠期價格（forward price）回應預先播種，不必等待 WebSocket tick 即可即時啟動程序。
+從送入之 `OptionGreeks` 事件的 `underlying_price` 欄位，以響應式方式推導 ATM 價格。它可由為該選擇權系列經 HTTP 取得的參考價格預先播種，不必等待 WebSocket tick 即可即時啟動程序。
 
 ### 啟動程序與再平衡
 
-對以 ATM 為基準的履約價（strike）範圍（`AtmRelative`、`AtmPercent`），活躍金融商品（instrument）集合在 ATM 價格已知之前無法確定。啟動程序有兩條路徑：
+對動態履約價（strike）範圍（`AtmRelative`、`AtmPercent` 與 `Delta`），活躍金融商品（instrument）集合在 ATM 價格已知之前無法確定。啟動程序有兩條路徑：
 
-**即時啟動程序（遠期價格（forward price）可用）：**
+**即時啟動程序（參考價格可用）：**
 
 1. `DataEngine` 收到 `SubscribeOptionChain`，從快取解析該系列的所有金融商品（instrument），
-   並向資料客戶端請求遠期價格（forward price）。
-2. 遠期價格（forward price）回應抵達時，引擎建立 manager 並預先播種 ATM 價格。manager
+   並向資料客戶端請求參考價格。
+2. 參考價格回應抵達時，引擎建立 manager 並預先播種 ATM 價格。manager
    在建構期間計算活躍履約價（strike）集合。
 3. 引擎立即訂閱活躍金融商品（instrument）。
 
-**延後啟動程序（無遠期價格（forward price））：**
+**延後啟動程序（無參考價格）：**
 
-1. 同上，但回應中找不到相符的遠期價格（forward price）。
-2. 引擎建立 manager 時沒有初始 ATM 價格。活躍集合為空，且不為鏈建立任何 wire 訂閱。
-3. 啟動程序依賴已從其他訂閱流入的相關 greeks 資料（例如逐金融商品（instrument）的
-   `subscribe_option_greeks` 呼叫）。當引擎透過 `handle_greeks()` 餵入帶有
-   `underlying_price` 的 `OptionGreeks` 事件時，manager 會啟動活躍金融商品（instrument）
-   集合、註冊訊息匯流排（message bus）處理器（handler），並將新的 wire 訂閱排入佇列
-   供引擎排出。
+1. 引擎沒有相符的資料客戶端或快取的選擇權金融商品（instrument），或客戶端回報沒有參考價格。請求也可能失敗，或在 30 秒後逾時。
+2. 引擎建立 manager 時沒有初始 ATM 價格。活躍集合為空。當請求有送達某個持有快取樣本選擇權的客戶端時，引擎會訂閱該樣本的 greeks 作為啟動來源。沒有客戶端或樣本時，啟動程序仍依賴已從其他訂閱流入的相關 greeks 資料。
+3. 當引擎透過 `handle_greeks()` 餵入帶有 `underlying_price` 的 `OptionGreeks` 事件時，manager 會啟動活躍金融商品（instrument）集合、註冊訊息匯流排（message bus）處理器（handler），並將新的 wire 訂閱排入佇列供引擎排出。樣本訂閱會成為活躍集合的一部分，或被釋放。
 
 啟動完成後，彙總器會監控 ATM 漂移（drift）。每次快照計時器觸發時，manager 呼叫彙總器的 `check_rebalance()`，由它回傳要新增或移除的金融商品（instrument）。
 
@@ -331,13 +405,15 @@ flowchart TD
 
 ## adapter 支援
 
-下列 adapter 目前支援選擇權 greeks 訂閱：
+下列 adapter 支援選擇權 greeks 訂閱：
 
-| adapter   | 逐金融商品（instrument）greeks | 選擇權鏈  |
-| --------- | :----------------------------: | :-------: |
-| Deribit   | ✓                              | ✓         |
-| Bybit     | ✓                              | ✓         |
-| OKX       | ✓                              | -         |
+| adapter              | 逐金融商品（instrument）greeks | 選擇權鏈  |
+| -------------------- | ------------------------------ | --------- |
+| Deribit              | 是                             | 是        |
+| Bybit                | 是                             | 是        |
+| Derive               | 是                             | 是        |
+| Interactive Brokers  | 是                             | 是        |
+| OKX                  | 是                             | 是        |
 
 ## 相關指南
 
@@ -347,7 +423,8 @@ flowchart TD
 
 ## 譯註
 
-- 本頁 Python 範例含一處 v1 風格深 import（`from nautilus_trader.model.identifiers import ClientId`）；程式碼塊依慣例原樣保留，v2 對應的頂層寫法為 `from nautilus_trader.model import ClientId`。其餘範例皆為 `nautilus_trader.<module>` 頂層 import。
+- EN 已全頁將「forward price」改稱「reference price」（選擇權鏈訂閱的價格錨點語義隨之調整）：譯文收斂為「參考價格」（corpus 既有自然化譯名，見 data/index.md、data/mark_price_update.md；「選擇權鏈參考價格（option-chain reference price）」完整詞對已登錄 glossary B，event_sourcing 頁 EN 使用完整詞處採完整詞對）。「遠期價格（forward price）」一詞自本頁消失。
+- EN「延後啟動程序」清單第三項的原始標號誤植為「1.」（markdown 渲染會自動重編號），譯文逕按 1／2／3 標示，渲染結果與 EN 一致。
 - ATM 依微結構慣例保留英文（at-the-money，價平）；「價內／價外（in-/out-of-the-money）」與「價內外（moneyness）」自然化，其中 moneyness 首現括注一次。
-- 「遲滯（hysteresis）」為本頁新引入詞，尚未登錄 glossary（建議見翻譯報告）。
-- greeks 為 A 類保留英文；delta／gamma／vega／theta／rho 等單一 greek 名與 `vanna`／`volga`／`charm` 同為社群慣用英文，不另中譯。
+- 「遲滯（hysteresis）」已登錄 glossary B 表，每次括注。
+- greeks 為 A 類保留英文；delta／gamma／vega／theta／rho 等單一 greek 名與 `vanna`／`volga`／`charm` 同為社群慣用英文，不另中譯（rho 譯法與 greeks.md 一致：保留英文、不譯「係數」）。
