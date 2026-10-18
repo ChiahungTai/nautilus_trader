@@ -47,6 +47,7 @@
 | GitHub alert / blockquote | Markdown 樣式生態詞（GitHub 告警語法與引用塊，保留英文；markdown_style 與 docs 譯註先例） |
 | sentence case / Title Case / PascalCase | 排版與命名大小寫風格詞（保留英文；docs、releases、coding_standards、rust 多頁先例） |
 | migration tables | v2 migration 文檔語境保留英文（coding_standards 先例；adapters「遷移記錄」為 tracking record 不同語境，不混用） |
+| CodSpeed | 效能基準 OSS 平台專名（benchmarking 語境；Criterion／iai／Cachegrind 同族先例保留英文） |
 
 ## B. 中譯＋每次括注
 
@@ -285,7 +286,7 @@
 | host / guest | 宿主（host）／客端（guest）（插件語境） |
 | order list | 委託清單（order list） |
 | void | 作廢（void）（fill voided 家族） |
-| Tutorial / How-to guide / Explanation / Reference | Divio 文件四類型：教學（Tutorial）／操作指南（How-to guide）／解說（Explanation）／參考（Reference） |
+| Tutorial / How-to guide / Explanation / Reference | Divio 文件四類型：教學（Tutorial）／操作指南（How-to guide）／解說（Explanation）／參考（Reference）——「解說」子字串會誤中「註解說明」類日常複合（「參考」已入 SKIP_ZH 而「解說」未入），此類複合以句式改寫避開（python 頁先例），人工把關 |
 | curate / curated | 編整（curate） |
 | admonition | 提示區塊（admonition） |
 | companion test | 配套測試（companion test） |
@@ -372,6 +373,12 @@
 | unrestricted settlement | 不受限結算（unrestricted settlement）（回測命令結算時序語境，與結算點（settlement point）同族；bar-execution 頁） |
 | hard line break | 硬換行（hard line break）（Markdown 規格詞；markdown_style 頁） |
 | exact precision | 精確精度（exact precision）（DeFi 建置委託欄位驗證語境，與精度模式（precision mode）家族相鄰；fill-prices-and-matching 頁） |
+| behavioral models | 行為模型（Behavioral models）（模型表示與派發頁域；concepts 索引與 architecture 及 design_principles 三處成稿先例） |
+| gross | 毛額（gross）（`OrderUpdated.quantity` 申報與部位價值查詢語境；order_fill_voided 起用譯法） |
+| modulo | 模除（modulo）（synthetics 運算子語境） |
+| imperative mood | 祈使語氣（imperative mood）（docstring 與 commit 主旨的語氣規範語境；「祈使句」為自然化同族形） |
+| indicative mood | 陳述語氣（indicative mood）（Rust 文件註解語氣規範語境，與祈使語氣（imperative mood）對舉） |
+| fee model | 手續費模型（fee model）（v2 費率歸屬語境——回測與沙箱由模型計算；live 來自 venue 成交（fill）） |
 
 
 ## C. 自然化中譯（不括注）
@@ -440,7 +447,7 @@
 | churn | 攪動（訂閱輪替壓力技術；spec_data_testing 兩處裸用——待補注後升 B） |
 | in-band / in-band verification | 帶內／帶內驗證（spec_data_testing 導讀一處裸用——待補注後升 B） |
 | deregistered | 除籍（actor 生命週期語境；spec_data_testing 一處裸用——待補注後升 B） |
-| retirement | 退役（元件／actor／session 生命週期語境；已對帳頁多處自然化，benchmarking.md 未對帳頁亦有裸用） |
+| retirement | 退役（元件／actor／session 生命週期語境；已對帳頁多處自然化——retired instructions 家族隨 benchmarking 對帳一併自然化） |
 | claim / active claim | 認領／作用中認領（外部委託認領語境，reconciliation／strategies 先例自然化；spec_exec_testing 一處「活躍認領」為分歧詞形，後續對帳統一） |
 | execution client | 執行客戶端（泛指語境自然化；與 B 詞「執行客戶端來源（execution-client origin）」區分，`ExecutionClient` 型別依機械規則保留） |
 | hosted（node／loop 形容詞） | 託管（與 B 詞「託管執行（hosted runs）」同源家族；host 名詞為 B 詞「宿主（host）」） |
@@ -486,5 +493,8 @@
 | canonical path | 標準路徑（shell 頁系統工具表列名，一處裸用——待補注後升 B） |
 | suppression | 抑制（ShellCheck 與 lint 名詞語境，shell 頁首現括注；一般動詞語境全 corpus 自然化不括注，不入機械 gate） |
 | volume（bar 與 trade tick 資料語境） | 成交量（市場資料語境；fill quantity＝成交（fill）數量為不同概念——codex F1 裁定 2026-10-18） |
+| tier | 層（tier）（tick scheme 價格層語境——instruments 頁首現括注、後續自然化；「層」單字與底層／層級等日常複合同形，不入機械 gate；betting 賠率語境沿「級距／檔位」變體，與 book level「檔位」不同義） |
+| price grid | 價格網格（tick scheme 語境，instruments 頁直譯先例） |
+| price navigation | 價格導覽（`tick_scheme` 欄位用途語境，instruments 頁直譯先例） |
 
 **拼法註記**：原文 `in-flight`／`acknowledgement`（英式）與本表 `inflight`／`acknowledgment` 為同一詞，譯文括注跟隨原文拼法。

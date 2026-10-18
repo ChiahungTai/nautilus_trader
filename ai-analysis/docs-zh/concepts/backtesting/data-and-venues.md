@@ -1,11 +1,11 @@
 # 回測資料與 venue（Backtest Data and Venues）
 
-> 原文：[docs/concepts/backtesting/data-and-venues.md](../../../../docs/concepts/backtesting/data-and-venues.md) · 最後對齊 `77ca77bd8d`
+> 原文：[docs/concepts/backtesting/data-and-venues.md](../../../../docs/concepts/backtesting/data-and-venues.md) · 最後對齊 `55c0e82053` · EN blob: `358c28d4b2716ad7374524fc79867065ece8bfbb`
 > 譯名依據：[glossary](../../../glossary.md) · [目錄](../../../README.md)
 
 ## 導讀
 
-本頁回答回測配置的第一個對齊問題：資料粒度必須與 venue（交易場所）的 `book_type`（`L1_MBP`／`L2_MBP`／`L3_MBO`）匹配——L1 用 quote tick 與 bar 餵簿、L2/L3 只認 order book deltas，兩者錯配是「委託（order）看起來永遠不成交（fill）」的常見根因。頁首的粒度階梯（L3 → L2 → L1 → trades → bars）同時給出成本與精確度的取捨方向。對應 `crates/backtest` 的撮合路徑：`book_type` 決定哪些資料能更新訂簿並驅動撮合。
+本頁回答回測配置的第一個對齊問題：資料粒度必須與 venue（交易場所）的 `book_type`（`L1_MBP`／`L2_MBP`／`L3_MBO`）匹配——L1 主要以 quote tick/bar 更新 book；L2/L3 以 order book delta 或適用的 depth 資料更新 book；trade tick 可另外觸發撮合，兩者錯配是「委託（order）看起來永遠不成交（fill）」的常見根因。頁首的粒度階梯（L3 → L2 → L1 → trades → bars）同時給出成本與精確度的取捨方向。對應 `crates/backtest` 的撮合路徑：`book_type` 決定哪些資料能更新訂簿並驅動撮合。
 
 ## 正文
 
@@ -45,7 +45,7 @@ flowchart LR
 - **L3 order book 資料（market-by-order）**：每個錄製價位上的個別委託（order）。
 - **L2 order book 資料（market-by-price）**：每個錄製價位上的聚合量。
 - **L1 quote tick（market-by-price）**：最佳買價、賣價與其數量。
-- **Trade tick**：錄製到的成交（fill）。
+- **Trade tick**：錄製到的市場成交（execution）紀錄。
 - **Bar**：固定區間內聚合的價格與成交量。
 
 ### 資料選擇：成本 vs. 精確度
@@ -61,15 +61,19 @@ Bar 資料對早期策略開發可能已經足夠，而且通常比 tick 或 ord
 
 ## Venue
 
-為回測初始化 venue 時，必須從以下選項為執行處理指定其內部委託（order）`book_type`：
+初始化回測 venue 時，為執行處理指定其內部委託（order）`book_type`：
 
 - `L1_MBP`：Level 1 market-by-price（預設）。只維護 order book 的最上層。
 - `L2_MBP`：Level 2 market-by-price。維護訂簿深度，每個價位以單一聚合委託（order）表示。
 - `L3_MBO`：Level 3 market-by-order。維護訂簿深度，依資料所提供的樣貌追蹤所有個別委託（order）。
 
-`book_type` 決定哪些資料會更新 book 狀態並驅動撮合。不適用於所選 book 的資料，在 book 與價格更新
-上會被忽略，但外層回測時鐘仍會前進。Strategy 仍會透過資料引擎（data engine）收到訂閱的資料。精度
-驗證取決於撮合路徑；例如被 L2 或 L3 venue 忽略的 bar，會在可執行 bar 的精度檢查之前就返回。
+`book_type` 決定哪些資料會更新 book 狀態並驅動撮合。至於不適用於所選 book 的資料：
+
+- 撮合引擎（matching engine）在 book 與價格更新上會將其忽略。
+- 外層回測時鐘仍會前進。
+- Strategy 仍會透過資料引擎（data engine）收到訂閱的資料。
+
+精度驗證取決於撮合路徑。例如，被 L2 或 L3 venue 忽略的 bar，會在可執行 bar 的精度檢查之前就返回。
 
 | 資料型別 | L1_MBP | L2_MBP | L3_MBO |
 | ------------------ | --------- | --------- | --------- |
@@ -78,19 +82,17 @@ Bar 資料對早期策略開發可能已經足夠，而且通常比 tick 或 ord
 | `Bar` | 更新 book | *忽略* | *忽略* |
 | `OrderBookDelta` | *忽略* | 更新 book | 更新 book |
 | `OrderBookDeltas` | *忽略* | 更新 book | 更新 book |
-| `OrderBookDepth10` | 更新 book | 更新 book | 更新 book |
+| `OrderBookDepth` | 更新 book | 更新 book | 更新 book |
 
-:::note
-資料粒度必須與指定的 `book_type` 匹配。Nautilus 無法從 quote、trade 或 bar 這類較低層級的資料，
-生成更高粒度的（L2 或 L3）資料。
-:::
+資料粒度必須與 order `book_type` 匹配。Nautilus **無法從 quote、trade 或 bar 這類較低層級的資料
+生成更高粒度的資料**（L2 或 L3）。
 
-:::warning
+:::warning[L2 與 L3 book 資料]
 若將 venue 的 `book_type` 指定為 `L2_MBP` 或 `L3_MBO`，quote 與 bar 將不會更新 book。請確認有
 提供 order book delta 資料，否則委託（order）可能看起來永遠不會成交（fill）。
 :::
 
-:::warning
+:::warning[L1 忽略 order book deltas]
 使用 `L1_MBP`（預設值）時，order book deltas 會被撮合引擎（matching engine）忽略。若你訂閱了
 order book deltas，請將 venue `book_type` 設為 `L2_MBP` 或 `L3_MBO`。這也適用於 sandbox 執行——
 其撮合引擎（matching engine）使用同一份 `book_type` 配置。
@@ -98,5 +100,5 @@ order book deltas，請將 venue `book_type` 設為 `L2_MBP` 或 `L3_MBO`。這�
 
 ## 譯註
 
-- 表中的「*忽略*」是對 book 與價格更新而言：資料仍會推進回測時鐘、strategy 仍會收到（見表格前段落）——不是資料被整體丟棄。
-- 兩個 warning 是同一類錯誤的兩面：`book_type` 高於資料粒度（L2/L3 venue 餵 quote/bar）或資料高於 `book_type`（L1 venue 卻訂閱 deltas）都會使 book 停止更新、委託（order）不成交（fill）；sandbox 執行與回測共用同一份配置。
+- 表中的「*忽略*」是對 book 與價格更新而言：資料仍會推進回測時鐘、strategy 仍會收到（見表格前列點）——不是資料被整體丟棄。
+- 兩個 warning 是同一類錯誤的兩面：`book_type` 高於資料粒度（L2/L3 venue 餵 quote/bar）或資料高於 `book_type`（L1 venue 卻訂閱 deltas 且缺乏其他適用的 book 更新資料）都會使 book 停止更新、委託（order）不成交（fill）；sandbox 執行與回測共用同一份配置。

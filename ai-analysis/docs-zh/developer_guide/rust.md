@@ -505,7 +505,7 @@ NautilusTrader 接受這個有界成本，以在整個金融商品（instrument�
 
 - 為公開項目加上文件註解。私有行為只有在不明顯的脈絡可能導致誤讀時，才以一般註解記錄。
 - 為公開模組與具有不明顯合約的模組加上模組文件。不要對私有的葉模組添加樣板。
-- 使用陳述語氣："Returns the account ID"，而不是 "Return the account ID"。
+- 使用陳述語氣（indicative mood）："Returns the account ID"，而不是 "Return the account ID"。
 - 公開欄位與列舉變體的文件以句號結尾。
 - 文件密度與鄰近項目一致。不要為了讓裸區塊看起來整齊而添加充數註解。
 - 私有欄位的重要脈絡放在型別層級文件中，而不是逐一記錄每個欄位。
@@ -753,7 +753,7 @@ schema 檔案位於 `crates/serialization/schemas/capnp/`，產生的 Rust 位�
 
 ## 譯註
 
-1. 「涵蓋範圍與語氣」中「使用陳述語氣」（"Returns the account ID" 而非 "Return the account ID"）與「公開欄位與列舉變體文件以句號結尾」等規則，規範的對象是 repo 內以英文撰寫的 rustdoc 文件註解；中文貢獻者撰寫 doc comment 時仍依英文規則。
+1. 「涵蓋範圍與語氣」中「使用陳述語氣（indicative mood）」（"Returns the account ID" 而非 "Return the account ID"）與「公開欄位與列舉變體文件以句號結尾」等規則，規範的對象是 repo 內以英文撰寫的 rustdoc 文件註解；中文貢獻者撰寫 doc comment 時仍依英文規則。
 2. 本頁多處慣例的機械強制來源是「權威依據」表中的 `.pre-commit-hooks/` 檢查腳本與 `scripts/ci/check-workspace-test-coverage.sh`——對應區域的修改若違反慣例，pre-commit 會直接擋下，可將本頁當作那些腳本的說明書。
 3. wire（venue 線路表示的列舉／模型／值）、spec（`*Spec` 的 bon builder 產物）、builder、stub（`.pyi` 型別 stub）、client（adapter 的協定 client）、metadata、payload、production、fence、typestate 等已群組登錄於 [glossary](../../glossary.md)「A. 保留英文」的框架與生態詞行（glossary.md:34，保留英文）；soundness／provenance／design by contract／seam／fixture／hash-flooding／discriminant 等採中譯加括注。
 4. 本次對齊（`55c0e82053`）新增的詞均已入 glossary：字串駐留（string interning）、常駐集（resident set）、靜默點（quiescent point）、行外（out-of-line）、模組根（module root）為 B 表（每次括注）；引導語（lead-in）、建構間距（construction spacing）為 C 表。

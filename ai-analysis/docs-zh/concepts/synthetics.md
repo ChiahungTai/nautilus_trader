@@ -1,15 +1,16 @@
 # 合成商品（Synthetics）
 
-> 原文：[docs/concepts/synthetics.md](../../../docs/concepts/synthetics.md) · 最後對齊 `a369dfd5b2`
+> 原文：[docs/concepts/synthetics.md](../../../docs/concepts/synthetics.md) · 最後對齊 `55c0e82053`
+> EN blob: `ecffa6dbf82a02c14b1f3716499f8a8bc3f1b66b`
 > 譯名依據：[glossary](../../glossary.md) · [目錄](../../README.md)
 
 ## 導讀
 
-本頁是合成商品的公式語言與生命週期總覽：合成金融商品（instrument）是在本地定義、價格由成分金融商品（instrument）價格代入數值運算式推導的金融商品（instrument），掛在固定 venue 代號（symbol）`SYNTH` 下。內容主軸是公式語言（語法、運算子優先順序、內建函式、型別規則與編譯期限制）與實務流程（建立、更新公式、以合成價格觸發 emulated 委託（order）），末段附量測數據（求值 12-28 ns、編譯 675 ns-1.4 us）與每個邊界的錯誤處理。與 [SyntheticInstrument](../../../docs/concepts/instruments/synthetic_instrument.md)（欄位結構）互補；合成商品不可直接交易。
+本頁是合成商品的公式語言與生命週期總覽：合成金融商品（instrument）是在本地定義、價格由成分金融商品（instrument）價格代入數值運算式推導的金融商品（instrument），掛在固定 venue 代號（symbol）`SYNTH` 下。內容主軸是公式語言（語法、運算子優先順序、內建函式、型別規則與編譯期限制）與實務流程（建立與成分訂閱、更新公式、以合成價格觸發 emulated 委託（order）），末段附量測數據（求值 12-28 ns、編譯 675 ns-1.4 us）與每個邊界的錯誤處理。與 [SyntheticInstrument](../../../docs/concepts/instruments/synthetic_instrument.md)（欄位結構）互補；合成商品不可直接交易。
 
 ## 正文
 
-合成金融商品（instrument）是在本地定義、價格由其他金融商品（instrument）推導而來的金融商品（instrument）。它們可以結合單一或多個 venue（交易場所）的成分，並以標準 Nautilus 金融商品（instrument）的形式暴露結果，帶有合成的 venue 代號（symbol）`SYNTH`。
+**合成金融商品（instrument）**是在本地定義、價格由其他金融商品（instrument）推導而來的金融商品（instrument）。它們可以結合單一或多個 venue（交易場所）的成分，並以標準 Nautilus 金融商品（instrument）的形式暴露結果，帶有合成的 venue 代號（symbol）`SYNTH`。
 
 合成金融商品（instrument）適合用於：
 
@@ -17,10 +18,9 @@
 - 從推導價格觸發 emulated 委託（order）。
 - 從合成 quote 或 trade 構建 bar。
 
+:::info
 合成金融商品（instrument）不能直接交易。它們只存在於平台本地，作為分析工具。未來 Nautilus 可能支援根據合成金融商品（instrument）的行為，交易其成分金融商品（instrument）。
-
-> Synthetic instruments cannot be traded directly. They exist locally within the platform and serve
-> as analytical tools.
+:::
 
 ## 公式語言
 
@@ -55,7 +55,7 @@
 | ------- | -------------------- | ------------------------------------------------------------ |
 | 最高 | `^` | 指數運算。右結合。 |
 | | 一元 `-`、一元 `!` | `-2 ^ 2` 求值為 `-(2 ^ 2)`。 |
-| | `*`、`/`、`%` | 乘法、除法與模除。 |
+| | `*`、`/`、`%` | 乘法、除法與模除（modulo）。 |
 | | `+`、`-` | 加法與減法。 |
 | | `<`、`<=`、`>`、`>=` | 數值比較。 |
 | | `==`、`!=` | 相等與不相等。兩側型別必須相同。 |
@@ -84,7 +84,7 @@
 - `&&`、`||` 與一元 `!` 要求布林運算元。
 - `&&` 與 `||` 短路：只有需要時才求值右側。
 - 區域變數必須先賦值再使用。
-- 區域變數名稱必須以字母或 `_` 開頭，其後使用字母、數字或 `_`。
+- 區域變數名稱必須以 ASCII 字母或 `_` 開頭，其後使用 ASCII 字母、數字或 `_`。
 - 公式的最終結果必須是數值。以賦值結尾或產生布林結果的公式，對合成金融商品（instrument）而言無效。
 
 ### 限制
@@ -117,12 +117,14 @@ formula = "if(BTCUSDT.BINANCE > ETHUSDT.BINANCE, BTCUSDT.BINANCE, ETHUSDT.BINANC
 
 ## 建立合成金融商品（instrument）
 
-定義新的合成金融商品（instrument）之前，先確認所有成分金融商品（instrument）都已存在於快取。
+建立合成金融商品（instrument）之前，先確認所有成分金融商品（instrument）都已存在於快取。訂閱每個成分的 quote 或 trade feed，以及合成商品本身的。合成 quote 僅由成分 quote 推導，合成 trade 僅由成分 trade 推導。
+
+成分 tick 抵達時，引擎將它與其他成分在快取中的最新價格結合，計算出合成價格。在**每個成分都產生至少一個 tick** 之前，合成商品不會發布任何內容。
 
 以下範例以 actor 或 strategy 建立一個合成金融商品（instrument）。這個合成商品代表 Binance 上 Bitcoin 與 Ethereum 現貨價格的簡單價差，並假設 `BTCUSDT.BINANCE` 與 `ETHUSDT.BINANCE` 已存在於快取。
 
 ```python
-from nautilus_trader.model.instruments import SyntheticInstrument
+from nautilus_trader.model import SyntheticInstrument
 
 btcusdt_binance_id = InstrumentId.from_str("BTCUSDT.BINANCE")
 ethusdt_binance_id = InstrumentId.from_str("ETHUSDT.BINANCE")
@@ -166,8 +168,8 @@ self.update_synthetic(synthetic)
 你可以從合成價格觸發 emulated 委託（order）。以下範例中，一旦合成價格到達觸發條件，合成金融商品（instrument）就會釋出（release）一筆 emulated 委託（order）。
 
 ```python
-order = self.strategy.order_factory.limit(
-    instrument_id=ETHUSDT_BINANCE.id,
+order = self.order_factory.limit(
+    instrument_id=InstrumentId.from_str("ETHUSDT.BINANCE"),
     order_side=OrderSide.BUY,
     quantity=Quantity.from_str("1.5"),
     price=Price.from_str("30000.00000000"),
@@ -175,15 +177,14 @@ order = self.strategy.order_factory.limit(
     trigger_instrument_id=self._synthetic_id,
 )
 
-self.strategy.submit_order(order)
+self.submit_order(order)
 ```
 
 ## 效能
 
-公式在建構時編譯一次，之後在每個傳入的成分價格 tick 上求值。運算式引擎採用「編譯一次、求值多次」的架構與零配置（zero-allocation）的 f64 堆疊，因此求值對 tick 處理路徑增加的開銷可以忽略。
+公式在建構時編譯一次，之後在每個傳入的成分價格 tick 上求值。運算式引擎以零配置（zero-allocation）的 `f64` 堆疊求值，對 tick 處理路徑增加的開銷可以忽略。
 
-> Formulas compile once at construction time and evaluate on every incoming component
-> price tick.
+> Formulas compile once at construction time and evaluate on each incoming component price tick.
 
 量測環境：Apple M4 Pro、rustc 1.94.1、release profile（opt-level 3）。
 
@@ -219,17 +220,16 @@ self.strategy.submit_order(order)
 
 Nautilus 在每個邊界驗證合成金融商品（instrument）。公式編譯會拒絕未知的 symbol、型別錯誤與容量溢位；求值則會在錯誤的輸入數量與非有限價格（NaN、Infinity）到達公式之前予以拒絕。
 
-> Nautilus validates synthetic instruments at every boundary.
+> Nautilus validates synthetic instruments at each boundary.
 
-輸入要求與例外見 [`SyntheticInstrument` API 參考](https://nautilustrader.io/docs/python-api-latest/model/instruments.html#nautilus_trader.model.instruments.synthetic.SyntheticInstrument)。
+輸入要求與例外見 [`SyntheticInstrument` API 參考](https://nautilustrader.io/docs/python-api-latest/model/instruments.html#nautilus_trader.model.SyntheticInstrument)。
 
 ## 譯註
 
 - 原文對 API 參考站的站內絕對連結（`/docs/python-api-latest/model/instruments.html#...SyntheticInstrument`）在譯文中改寫為完整的 `https://nautilustrader.io/docs/...` URL，連結目標相同（站內相對前綴在譯文位置無法解析；同 execution.md／strategies.md 慣例）。
 - 「運算式」採 zh-TW 慣用譯法（同 developer_guide/rust.md 先例）；instruments/synthetic_instrument.md 曾用「數值表達式」一次，屬同義用法不一致，建議後續統一為「運算式」。
-- 「零配置（zero-allocation）」的「配置」是 zh-TW 記憶體配置語義（allocation），與 config 的「配置」（C 類）同形——靠語境與括注區分，glossary 可考慮登錄。
-- 本頁引入、glossary 尚未登錄的暫譯：數值運算式引擎（numeric expression engine）、模除（modulo）、冷路徑（cold path，對稱熱路徑（hot path）條目）——建議列入 glossary（見翻譯報告）。
-- 「建立合成金融商品（instrument）」範例的 `from nautilus_trader.model.instruments import SyntheticInstrument` 為原文即有的深層子模組路徑，依「程式碼塊原樣不譯」規則保留；非譯文引入的 v1 殘留。
+- 「零配置（zero-allocation）」的「配置」是 zh-TW 記憶體配置語義（allocation），與 config 的「配置」（C 類）同形——glossary 已登錄詞條並附消歧註記。
+- 本頁引入的暫譯已全數登錄 glossary B 表：模除（modulo）、數值運算式引擎（expression engine）、冷路徑（cold path）、零配置（zero-allocation）——本頁譯法與之一致。
 
 ## 相關指南
 

@@ -1,11 +1,11 @@
 # 效能基準（Benchmarking）
 
-> 原文：[docs/developer_guide/benchmarking.md](../../../docs/developer_guide/benchmarking.md) · 最後對齊 `709d414aa8`
+> 原文：[docs/developer_guide/benchmarking.md](../../../docs/developer_guide/benchmarking.md) · 最後對齊 `55c0e82053` · EN blob: `6db6b5157ba6946e5eaf470451d918585a9d585b`
 > 譯名依據：[glossary](../../glossary.md) · [目錄](../../README.md)
 
 ## 導讀
 
-本頁是 NautilusTrader 效能基準的撰寫、執行與剖析指南：工具選型（Criterion 量掛鐘（wall-clock）時間、iai 量指令數、flamegraph 做呼叫堆疊剖析）、目錄佈局與註冊方式、本地執行指令、發布級量測程序（`bench-lto` profile、主機靜置、ASLR），以及入門範本。效能基準的範圍、證據要求與 CI 政策屬 repo 根目錄的 `BENCHMARKING.md`。
+本頁是 NautilusTrader 效能基準的撰寫、執行與剖析指南：工具選型（Criterion 量掛鐘（wall-clock）時間、iai 量指令數、CodSpeed 以 CPU 模擬做穩定比較、flamegraph 做呼叫堆疊剖析）、目錄佈局與註冊方式（含 nightly CI 效能工作流與 CodSpeed 子集）、本地執行指令、發布級量測程序（`bench-lto` profile、主機靜置、ASLR），以及入門範本。效能基準的範圍、證據要求與 CI 政策屬 repo 根目錄的 `BENCHMARKING.md`。
 
 ## 正文
 
@@ -21,9 +21,10 @@
 
 | 工具                                                       | 測量什麼                            | 用於                                    |
 | ---------------------------------------------------------- | ----------------------------------- | --------------------------------------- |
-| [Criterion](https://docs.rs/criterion/latest/criterion/)   | 帶信賴區間的掛鐘（wall-clock）時間（wall-clock time） | 約 100 ns 以上的操作與經過時間       |
-| [iai](https://docs.rs/iai/latest/iai/)                     | Cachegrind 下的退役 CPU 指令（retired instructions） | 小型、確定性的操作與變更偵測 |
-| [flamegraph](https://github.com/flamegraph-rs/flamegraph)  | 取樣的呼叫堆疊剖析                  | 在具代表性的慢路徑中定位工作           |
+| [Criterion](https://docs.rs/criterion/latest/criterion/)   | 帶信賴區間的掛鐘（wall-clock）時間 | 約 100 ns 以上的操作與經過時間          |
+| [iai](https://docs.rs/iai/latest/iai/)                     | Cachegrind 下的退役 CPU 指令        | 小型、確定性的操作與變更偵測            |
+| [CodSpeed](https://codspeed.io/docs/instruments/cpu)       | 模擬的 CPU 成本與快取行為           | 確定性 CPU 工作的穩定 pull request 比較 |
+| [flamegraph](https://github.com/flamegraph-rs/flamegraph)  | 取樣的呼叫堆疊剖析                  | 在具代表性的慢路徑中定位工作            |
 
 Criterion 報告的是使用者可見的經過時間。iai 對相同的 binary、toolchain 與輸入產生穩定計數，且不需要主機噪音控制。
 
@@ -58,17 +59,17 @@ path = "benches/foo_iai.rs"
 harness = false
 ```
 
-要加入 nightly CI 效能工作流，先註冊該效能基準，並在 workspace `Makefile` 的 `CI_BENCH_CRATES` 尚未包含該 crate 時，把它加進清單。
+要使用 nightly CI 效能工作流，先註冊該效能基準。若 workspace `Makefile` 的 `CI_BENCH_CRATES` 未包含所屬 crate，把它加進清單。在 CPU 模擬能保留該效能基準想量測的內容時，把確定性的 Criterion 目標加入 `CODSPEED_BENCH_TARGETS`。不要把 iai、Criterion 的 `iter_custom` 或 `with_filter` API、依賴作業系統的工作，或並行的掛鐘（wall-clock）時間效能基準加入 CodSpeed 子集。
 
 ---
 
 ## 撰寫 Criterion 效能基準（Writing Criterion benchmarks）
 
-1. **把 setup 放在計時迴圈之外。** 迭代之間不會改變的所有工作，都屬於外圍程式碼或 `iter_batched_ref` 的 setup 閉包，而不屬於傳給 `iter` 的主體。
-2. **把輸入包進 `black_box`**，讓最佳化器無法把它們折疊掉。
-3. **有變動的 bench 用 `iter_batched_ref`。** 它把輸入的 `Drop` 排除在計時區之外——在持有大型結構的 bench 上，`Drop` 否則會主宰量測結果。
-4. **為尺寸參數化的群組加上 `Throughput::Elements(n)`**，讓 Criterion 報告每元素吞吐量。
-5. **註明意圖。** 說明該效能基準在量什麼（熱路徑（hot path）、最壞情況、冷快取（cache-cold）情況），讓未來的讀者明白它的退化意味著什麼。
+- **設置**：把迭代之間保持不變的所有工作，放在外圍程式碼或 `iter_batched_ref` 的 setup 閉包，置於傳給 `iter` 的主體之外。
+- **輸入**：把輸入包進 `black_box`，讓最佳化器無法把它們折疊掉。
+- **有變動的 bench**：用 `iter_batched_ref` 把輸入的 `Drop` 排除在計時區之外；否則捨棄大型擁有結構會主宰量測結果。
+- **吞吐量**：為尺寸參數化的群組加上 `Throughput::Elements(n)`，讓 Criterion 報告每元素吞吐量。
+- **意圖**：註明該效能基準在量什麼（熱路徑（hot path）、最壞情況或冷快取（cache-cold）情況），讓讀者明白它的退化意味著什麼。
 
 ```rust
 use std::hint::black_box;
@@ -131,18 +132,22 @@ iai::main!(bench_add);
 | 單一引擎 bench 名稱樣式         | `cargo bench -p nautilus-execution --bench matching_engine -- submit`|
 | 快速煙霧測試（smoke run，低取樣數）| `cargo bench ... -- --quick`                                      |
 | nightly 已註冊的所有 bench      | `make cargo-ci-benches`                                              |
+| 建置 CodSpeed 子集              | `make cargo-codspeed-build`                                           |
+| 檢查已建置的 CodSpeed 子集      | `make cargo-codspeed-run`                                             |
 
 Criterion 把 HTML 報告寫到 `target/criterion/`。開啟 `target/criterion/report/index.html`。報告包含每個 bench 的小提琴圖、信賴區間，以及與前次執行保存基準線的比較。
 
+`make install-tools` 會安裝釘選版本的 `cargo-codspeed`。本地執行 CodSpeed 可確認選定的效能基準目標能建置並註冊，但不會上傳量測結果；量測與上傳結果由 `.github/workflows/performance.yml` 的 `codspeed-benchmarks` job 負責。
+
 ### 標準回測工作負載（Canonical backtest workloads）
 
-標準的 v2 回測案例使用入庫檔案 `test_data/btc-perp-20211231-20220201_1m.csv` 的前 10,000 列。一份共享的夾具（fixture）驅動純重放（replay-only）、排程市價委託（market order）、被動限價委託（limit order）與 bar-EMA 四種情境。正確性測試與兩條計時路徑使用相同的夾具（fixture）載入器與精確的結果指紋（fingerprint）。
+標準的回測案例使用入庫檔案 `test_data/btc-perp-20211231-20220201_1m.csv` 的前 10,000 列。一份共享的夾具（fixture）驅動純重放（replay-only）、排程市價委託（market order）、被動限價委託（limit order）與 bar-EMA 四種情境。正確性測試與兩條計時路徑使用相同的夾具（fixture）載入器與精確的結果指紋（fingerprint）。
 
 先執行語意檢查：
 
 ```bash
 CARGO_BUILD_JOBS=16 cargo test --locked -p nautilus-backtest \
-    --test canonical_backtest_workloads
+    --test integration canonical_backtest_workloads::
 ```
 
 接著以測試模式執行 Criterion，確認每個受影響的效能基準案例都能執行而不收集樣本：
@@ -155,6 +160,8 @@ CARGO_BUILD_JOBS=16 cargo bench --locked -p nautilus-backtest \
 `run_preloaded` 案例在回傳的 `iter_custom` 期間之外載入 CSV 並建置引擎。`load_build_run` 案例則包含 CSV 載入、引擎設置、資料註冊與 `BacktestEngine::run`。兩者都把結果投影與指紋（fingerprint）驗證排除在回報的期間之外，同時仍在每次量測迭代之後檢查結果。
 
 已發布的基準線、量測記錄與目前的剖析（profile）目標，見 [`crates/backtest/benches/BENCHMARKS.md`](../../../crates/backtest/benches/BENCHMARKS.md)。
+
+跨版本的回測比較程序，見 [v2 遷移指南](../../../MIGRATION_V2.md#compare-backtest-performance)。
 
 ---
 
@@ -253,7 +260,7 @@ sudo cargo flamegraph --bench matching -p nautilus-common --profile bench
 
 ## 譯註
 
-1. 「Retired CPU instructions under Cachegrind」的 retired 為 CPU 體系術語（指令退役＝已完成執行的指令），譯作「退役 CPU 指令（retired instructions）」。
+1. 「Retired CPU instructions under Cachegrind」的 retired 為 CPU 體系術語（指令退役＝已完成執行的指令），譯作「退役 CPU 指令」——retirement 詞族依 glossary C 表自然化，不加括注。
 2. 原文以 `---` 水平線分隔各大節，譯文照原文保留。
 3. 「Measure Criterion for publication」清單沿用原文全部以 `1.` 起頭的寫法（markdown 渲染自動編號）。
-4. 未登錄 glossary 的詞依以下方式處理（建議已列於翻譯報告，待裁決）：bench、profile（Cargo profile 語境）、toolchain、governor 等 Cargo／量測生態詞（Criterion、iai、Cachegrind、ASLR、LTO 為專名）保留英文；wall-clock（掛鐘（wall-clock））、flamegraph（火焰圖（flamegraph））、fingerprint（指紋（fingerprint））、quiesce（靜置）、smoke run（煙霧測試（smoke test / smoke run））、cache-cold（冷快取）、retired instructions（退役指令）採中譯加括注；benchmark（效能基準）採自然化中譯不括注（fixture「夾具（fixture）」依 glossary 已登錄條目）。
+4. 詞語登錄現況：profile（Cargo profile 語境）與 governor 已列 glossary A 表；wall-clock（掛鐘（wall-clock））、flamegraph（火焰圖（flamegraph））、fingerprint（指紋（fingerprint））、smoke run（煙霧測試（smoke test / smoke run））、fixture（夾具（fixture））已列 glossary B 表，譯文逐處括注；benchmark（效能基準）、retirement（退役，含 retired instructions 詞族）已列 glossary C 表自然化不括注；bench、toolchain、pull request 等 Cargo／量測生態詞（Criterion、iai、CodSpeed、Cachegrind、ASLR、LTO 為專名）保留英文，與 quiesce（靜置）、cache-cold（冷快取）同為 glossary 尚未收錄的詞（建議已列於翻譯報告，待裁決）。

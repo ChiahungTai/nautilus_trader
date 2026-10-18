@@ -6,7 +6,7 @@
 
 ## 導讀
 
-本頁是選擇權交易總覽：五種選擇權金融商品（instrument）型別（`OptionContract`／`OptionSpread`／`CryptoOption`／`CryptoOptionSpread`／`BinaryOption`）；選擇權識別碼（`OptionSeriesId` 系列參考、由 spec 計算的契約 ID、CME Globex 與 OSI 兩套代號體系（symbology）規則）與選擇權篩選型別（`OptionSideFilter`、`StrikeSearchProfile`）；greeks 的兩級訂閱（逐契約 `subscribe_option_greeks` 與選擇權鏈 `subscribe_option_chain`）、`StrikeRange` 履約價（strike）範圍篩選與動態範圍的延後啟動、快照與原始模式；選擇權鏈回測（backtesting）（Tardis catalog 契約、撮合模型與手續費模型）；以及 `DataEngine`／`OptionChainManager`／`OptionChainAggregator`／`AtmTracker` 的事件驅動（event-driven）架構、以參考價格為種子的啟動程序與再平衡機制。末段附 `OptionGreeks` 與 `OptionChainSlice` 欄位表及 adapter 支援矩陣（Deribit／Bybit／Derive／Interactive Brokers／OKX）。互補頁：greeks（本地計算與風險管理）、data/（資料型別總覽）、actors（訂閱與處理器（handler）參考表）。
+本頁是選擇權交易總覽：五種選擇權金融商品（instrument）型別（`OptionContract`／`OptionSpread`／`CryptoOption`／`CryptoOptionSpread`／`BinaryOption`）；選擇權識別碼（`OptionSeriesId` 系列參考、由 spec 計算的契約 ID、CME Globex 與 OSI 兩套代號體系（symbology）規則）與選擇權篩選型別（`OptionSideFilter`、`StrikeSearchProfile`）；greeks 的兩級訂閱（逐契約 `subscribe_option_greeks` 與選擇權鏈 `subscribe_option_chain`）、`StrikeRange` 履約價（strike）範圍篩選與動態範圍的延後啟動、快照與原始模式；選擇權鏈回測（backtesting）（Tardis catalog 契約、撮合模型與手續費模型（fee model））；以及 `DataEngine`／`OptionChainManager`／`OptionChainAggregator`／`AtmTracker` 的事件驅動（event-driven）架構、以參考價格為種子的啟動程序與再平衡機制。末段附 `OptionGreeks` 與 `OptionChainSlice` 欄位表及 adapter 支援矩陣（Deribit／Bybit／Derive／Interactive Brokers／OKX）。互補頁：greeks（本地計算與風險管理）、data/（資料型別總覽）、actors（訂閱與處理器（handler）參考表）。
 
 ## 正文
 
@@ -255,7 +255,7 @@ self.subscribe_option_chain(
 
 選擇權的撮合由報價驅動：市價委託（market order）與可立即撮合的限價委託（limit order）以 taker 身分對反向的重放 BBO 成交（fill）。被動限價委託（limit order）掛在模擬訂簿上，當後續 BBO 更新穿越限價時，可以 maker 身分成交（fill）。此模型不為選擇權模擬 L2 佇列位置（queue position）。
 
-結構性選擇權手續費模型配置在模擬 venue 上，不從 venue 名稱推斷：
+結構性選擇權手續費模型（fee model）配置在模擬 venue 上，不從 venue 名稱推斷：
 
 ```python
 from decimal import Decimal

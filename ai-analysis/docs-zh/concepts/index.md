@@ -1,11 +1,11 @@
 # 概念（Concepts）
 
-> 原文：[docs/concepts/index.md](../../../docs/concepts/index.md) · 最後對齊 `a369dfd5b2`
+> 原文：[docs/concepts/index.md](../../../docs/concepts/index.md) · 最後對齊 `55c0e82053` · EN blob: `86b709359a27ae8d1f903fa931992bf20e344db0`
 > 譯名依據：[glossary](../../glossary.md) · [目錄](../../README.md)
 
 ## 導讀
 
-本頁是 concepts 全區的導覽索引：每個 `##` 節對應一份指南（單頁或一群子頁），一段話摘要該頁涵蓋的內容，節的順序即站上側邊欄順序。原文正文沒有任何連結（站上由側邊欄自動連結各頁），譯文保持同構；中文版導航請用 ai-analysis README 的進度表。頁尾的 note 是全區通用原則：指南與 API 參考有出入時，以 API 參考為準。
+本頁是 concepts 全區的導覽索引：每個 `##` 節對應一份指南（單頁或一群子頁），一段話摘要該頁涵蓋的內容，節的順序即站上側邊欄順序。原文正文僅 Architecture 與 Behavioral Models 兩節各帶一條頁面連結，其餘各頁由側邊欄自動連結；譯文依本頁慣例一律不加連結，中文版導航請用 ai-analysis README 的進度表。頁尾的 note 是全區通用原則：指南與 API 參考有出入時，以 API 參考為準。
 
 ## 正文
 
@@ -19,7 +19,7 @@
 
 ## 架構（Architecture）
 
-支撐平台的各項原則、結構與設計。
+architecture 頁說明 NautilusTrader 的元件、runtime 邊界與資料流。
 
 ## Actor（Actors）
 
@@ -39,7 +39,7 @@
 
 ## 連續期貨（Continuous Futures）
 
-透過明確的轉倉表（roll table），把連續的期貨合約拼接成一條經調整的 bar 序列；涵蓋四種調整模式、請求與訂閱流程，以及 bar 內轉倉邊界政策。
+連續的期貨合約透過明確的轉倉表（roll table）拼接成一條經調整的 bar 序列；指南涵蓋四種調整模式、請求與訂閱流程，以及 bar 內轉倉邊界政策。
 
 ## 值型別（Value Types）
 
@@ -63,7 +63,7 @@
 
 ## Greeks
 
-從兩條路徑取得選擇權 greeks（delta、gamma、vega、theta）：透過 Rust/PyO3 的 `OptionGreeks` 型別取得 venue 提供的即時 greeks，以及用本地 `GreeksCalculator` 進行 Black-Scholes 計算——含衝擊情境（shock scenario）、beta 加權與投資組合（portfolio）聚合。
+從兩條路徑取得選擇權 greeks（delta、gamma、vega、theta）：透過 Rust/PyO3 的 `OptionGreeks` 型別取得 venue 提供的即時 greeks，以及透過本地 `GreeksCalculator` 進行 Black-Scholes 計算。本地計算支援衝擊情境（shock scenario）、beta 加權與投資組合（portfolio）聚合。
 
 ## 自訂資料（Custom Data）
 
@@ -75,7 +75,7 @@
 
 ## 執行（Execution）
 
-（每個實例）跨多個 strategy 與 venue 同時進行的交易執行與委託（order）管理，包括命令結果、涉及的元件，以及執行訊息的流動。
+（每個實例）跨多個 strategy 與 venue 同時進行的交易執行與委託（order）管理，包括元件與訊息流、venue 邊界政策、執行演算法（execution algorithm）與對帳（reconciliation）。
 
 ## 委託（Orders）
 
@@ -95,7 +95,7 @@
 
 ## 會計（Accounting）
 
-帳戶型別（Cash、Margin、Betting）、`AccountBalance` 與 `MarginBalance` 資料模型、逐金融商品（instrument）與帳戶整體的保證金範圍、strategy 查詢 API、內建保證金模型，以及跨即時 venue 的 adapter 慣例。
+帳戶型別（Cash、Margin、Betting、Wallet）、`AccountBalance` 與 `MarginBalance` 資料模型，以及逐金融商品（instrument）與帳戶整體的保證金範圍；指南另涵蓋 strategy 查詢 API、內建保證金模型，以及跨即時 venue 的 adapter 慣例。
 
 ## Portfolio
 
@@ -113,6 +113,10 @@
 
 回測 API、資料與 venue 設置、執行順序安排、成交（fill）模擬、帳戶、資金費用（funding）與保證金配置。
 
+## 行為模型（Behavioral Models）
+
+行為模型（Behavioral models）頁說明 Rust 與 Python 的模型實作如何進入 runtime。
+
 ## 視覺化（Visualization）
 
 分析回測結果的互動式 tearsheet，包括圖表、主題、自訂選項，以及透過可擴充圖表登錄表（registry）實現的自訂視覺化。
@@ -123,11 +127,7 @@ config struct 在 Python 與 Rust 之間如何運作：預設值解析、`T` vs 
 
 ## 即時交易（Live Trading）
 
-把經回測的策略不經改碼部署到即時環境，以及回測（backtesting）與即時交易（live trading）之間的關鍵差異。
-
-## 執行對帳（Execution Reconciliation）
-
-即時執行如何在啟動時恢復 venue 狀態，並在節點運行期間偵測委託（order）與部位（position）差異。
+在 live 市場運行相同的 strategy 與執行演算法（execution algorithm）程式碼，同時計入 venue、傳輸、時序、持久化、外部活動與對帳（reconciliation）行為。
 
 ## Adapter（Adapters）
 
@@ -141,9 +141,13 @@ config struct 在 Python 與 Rust 之間如何運作：預設值解析、`T` vs 
 
 以純 Rust 直接使用 `crates/` 實作，撰寫 actor 與 strategy，並執行回測與即時交易（live trading）。
 
+## Python
+
+Python 應用程式組成，以及透過 PyO3 運行在 Rust 核心上的使用者元件，包括所有權（ownership）、非同步執行與公開 API 邊界。
+
 ## 確定性模擬測試（DST）
 
-種子可重放執行的確定性合約、實作合約的源碼層接縫（seam）、強制合約的 pre-commit hook，以及已知的範圍邊界。
+種子可重放執行的確定性合約與實作該合約的源碼層接縫（seam）；指南另涵蓋強制合約的 pre-commit hook 與已知的範圍邊界。
 
 :::note
 若這些指南與 API 參考之間有出入，以 API 參考為準。
@@ -151,8 +155,10 @@ config struct 在 Python 與 Rust 之間如何運作：預設值解析、`T` vs 
 
 ## 譯註
 
-- 原文各節僅有標題與一段描述、無任何內部連結（站上由側邊欄／卡片自動連結各頁）；譯文保持同構、不另加連結——中文版導航以 [ai-analysis README](../../README.md) 進度表為準，各頁原文在 `docs/concepts/` 下同名對照。
-- 節標題譯名與已譯各頁的譯文檔題一致（如「執行對帳（Execution Reconciliation）」＝reconciliation.md、「Actor（Actors）」＝actors.md）；尚未翻譯的 continuous_futures、value_types、options、greeks、portfolio 五頁，本頁譯名（連續期貨（Continuous Futures）、值型別（Value Types）、選擇權（Options）、Greeks、Portfolio）為先行定案，後續翻譯時應沿用。
-- 「轉倉表（roll table）」「bar 內轉倉邊界政策」為連續期貨描述引入的暫譯（glossary 未登錄），建議隨 continuous_futures 頁翻譯時列入 glossary。
+- 原文各節僅有標題與一段描述；EN 現於 Architecture 與 Behavioral Models 兩節加入頁面連結，譯文依本頁慣例不跟進——中文版導航以 [ai-analysis README](../../README.md) 進度表為準，各頁原文在 `docs/concepts/` 下同名對照（behavioral_models、python 兩頁譯文完成前，sibling 連結亦無處可指）。
+- 節標題譯名與已譯各頁的譯文檔題一致（如「執行（Execution）」＝execution/index.md、「Actor（Actors）」＝actors.md）；尚未翻譯的 behavioral_models、python 兩頁，本頁譯名（行為模型（Behavioral Models）、Python）為先行定案，後續翻譯時應沿用。
+- EN 本波將 Execution reconciliation 獨立條目併入 Execution 條目（reconciliation 已是 execution/ 子頁），譯文同步移除「執行對帳（Execution Reconciliation）」節——去向頁 docs-zh/concepts/execution/reconciliation.md 已譯畢並對齊 `55c0e82053`，無待分流內容；Execution 條目描述同步改列元件與訊息流、venue 邊界政策、執行演算法（execution algorithm）與對帳（reconciliation）。
+- 「轉倉表（roll table）」「bar 內轉倉邊界」沿用 continuous_futures 頁成稿（頁內 H2「Bar 內轉倉邊界」）；roll／轉倉已收入 glossary C 表。
+- EN 將 DST 節標題由全稱縮為 "DST" 並在描述句首補全稱；譯文標題維持「確定性模擬測試（DST）」與 dst.md 檔題一致（dst.md 檔內另有同旨註解），描述句首不重複全稱。
 - Order Book 節依 glossary A 類保留英文標題（同 rust.md 的 `# Rust` 慣例），「訂簿」不出現於譯文。
 - 本頁無程式碼塊，無 v1 `nautilus_trader.(model|common).` 深 import 語境。

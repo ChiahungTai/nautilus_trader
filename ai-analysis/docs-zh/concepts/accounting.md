@@ -118,7 +118,7 @@ Python 的 `AccountBalance(total, locked, free)` 建構子需要預先提供全�
 會計與估值路徑也遵循這些規則：
 
 - 無效或無法表示的名目金額（notional）、損益（PnL）、手續費、鎖定餘額與保證金結果，會產生錯誤、不可用值或未定價狀態，絕不以零替代。失敗的已實現損益（PnL）重算也會清除任何較早的快取結果。
-- 對沒有基準貨幣（base currency）的多貨幣現金帳戶，`equity()` 對已入帳的非反向（inverse）基準資產只計一次。`mark_values()` 仍是毛額的部位（position）價值查詢，會包含該資產。
+- 對沒有基準貨幣（base currency）的多貨幣現金帳戶，`equity()` 對已入帳的非反向（inverse）基準資產只計一次。`mark_values()` 仍是毛額（gross）的部位（position）價值查詢，會包含該資產。
 - MTM 快照區分從先前延續下來的過時輸入，與從未取得完整估值資料的部位（position）。過時價格詮釋資料（metadata）只涵蓋未平倉的金融商品（instrument）與部位（position）方向配對。
 
 權益公式、價格與 xrate 選擇、快照詮釋資料（metadata）與缺價查詢範圍，見 [Portfolio 指南](../../../docs/concepts/portfolio.md#equity-and-mark-to-market)。

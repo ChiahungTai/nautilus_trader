@@ -5,7 +5,7 @@
 
 ## 導讀
 
-instruments/ 群的入口頁——金融商品（instrument）是可交易資產、合約或本地合成市場的規格書，市場資料、委託（order）、部位（position）、會計、投資組合（portfolio）計算與 adapter 代號（symbol）體系（symbology）全部回指某個 `InstrumentId` 與其金融商品（instrument）定義。本頁依序給出：19 種型別總覽表（含 `InstrumentClass` 分類）、市場結構分類樹、共通欄位、tick scheme 的註冊與查找、代號（symbol）體系（symbology）（`{symbol}.{venue}` 唯一性）、Rust 與 Python 兩側介面、載入與查找方式，以及精度／限制／保證金／手續費模型的語意。與 [Data](../../../../docs/concepts/data/index.md)（引用金融商品（instrument）的市場資料型別）、[Orders](../../../../docs/concepts/orders/index.md)（引用金融商品（instrument）的委託（order）欄位）互補。
+instruments/ 群的入口頁——金融商品（instrument）是可交易資產、合約或本地合成市場的規格書，市場資料、委託（order）、部位（position）、會計、投資組合（portfolio）計算與 adapter 代號（symbol）體系（symbology）全部回指某個 `InstrumentId` 與其金融商品（instrument）定義。本頁依序給出：19 種型別總覽表（含 `InstrumentClass` 分類）、市場結構分類樹、共通欄位、tick scheme 的註冊與查找、代號（symbol）體系（symbology）（`{symbol}.{venue}` 唯一性）、Rust 與 Python 兩側介面、載入與查找方式，以及精度／限制／保證金／手續費模型（fee model）的語意。與 [Data](../../../../docs/concepts/data/index.md)（引用金融商品（instrument）的市場資料型別）、[Orders](../../../../docs/concepts/orders/index.md)（引用金融商品（instrument）的委託（order）欄位）互補。
 
 ## 正文
 
