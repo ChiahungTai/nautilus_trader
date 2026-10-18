@@ -5,7 +5,7 @@
 
 ## 導讀
 
-本頁回答回測配置的第一個對齊問題：資料粒度必須與 venue（交易場所）的 `book_type`（`L1_MBP`／`L2_MBP`／`L3_MBO`）匹配——L1 主要以 quote tick/bar 更新 book；L2/L3 以 order book delta 或適用的 depth 資料更新 book；trade tick 可另外觸發撮合，兩者錯配是「委託（order）看起來永遠不成交（fill）」的常見根因。頁首的粒度階梯（L3 → L2 → L1 → trades → bars）同時給出成本與精確度的取捨方向。對應 `crates/backtest` 的撮合路徑：`book_type` 決定哪些資料能更新 book 並驅動撮合。
+本頁回答回測配置的第一個對齊問題：資料粒度必須與 venue（交易場所）的 `book_type`（`L1_MBP`／`L2_MBP`／`L3_MBO`）匹配——L1 主要以 quote tick 與 bar 更新 book；L2/L3 以 order book delta 或適用的 depth 資料更新 book；trade tick 可另外觸發撮合，兩者錯配是「委託（order）看起來永遠不成交（fill）」的常見根因。頁首的粒度階梯（L3 → L2 → L1 → trades → bars）同時給出成本與精確度的取捨方向。對應 `crates/backtest` 的撮合路徑：`book_type` 決定哪些資料能更新 book 並驅動撮合。
 
 ## 正文
 
