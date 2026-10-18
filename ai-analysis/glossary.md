@@ -1,14 +1,14 @@
 # NT v2 docs-zh 翻譯術語表（glossary）
 
 > 全 corpus 統一譯名依據。翻譯前必讀；**新術語先入表再用**（衝突時改文檔不改表）。
-> 三類規則沿襲 [afml glossary](../../mlfinlab/ai-analysis/afml/glossary.md)（mlfinlab repo）：**A 保留英文** · **B 中譯＋每次全形括注**（「譯名（English term）」，含標題與表格）· **C 自然化中譯**（不括注）。zh-TW 用語優先。
+> 三類規則沿襲 [afml glossary](../../mlfinlab/ai-analysis/afml/glossary.md)（mlfinlab repo）：**A 保留英文** · **B 中譯＋每次全形括注**（「譯名（English term）」，含標題與表格）· **C 自然化中譯**（不強制括注；罕見詞首現括注為許可的輔助——出現括注不構成 finding）。zh-TW 用語優先。
 
 ## 翻譯決策原則
 
 1. 同一英文詞全 corpus 只用一個處理方式與譯名（本表唯一權威）
 2. **機械規則（A 類上級）**：任何 Rust/Python **型別名、函數名、方法名、欄位名、crate 名、config 鍵**（大駝峰或蛇形，如 `MessageBus`、`on_bar`、`venue_order_id`、`nautilus-common`）一律保留原文，不逐列於詞表
 3. 三類歸屬判準：① 高頻 jargon、zh quant 社群慣用英文 → A ② 中頻域詞、EN 對照有助回查 → B ③ 已完全中文化 → C
-4. **機械驗收 gate**（同 afml）：A 類出現該詞中譯 = finding；B 類裸譯名（無「（English）」括注）= finding；C 類出現括注 = finding；**longest-match-first**（先剝除較長複合詞再查組成詞）
+4. **機械驗收 gate**（同 afml）：A 類出現該詞中譯 = finding；B 類裸譯名（無「（English）」括注）= finding；C 類出現括注 ≠ finding（不強制括注——罕見詞首現括注為許可的輔助）；**longest-match-first**（先剝除較長複合詞再查組成詞）
 5. **碰撞詞為 advisory**：B 類詞的中譯若與日常中文同形（配置/回測/證明/確認/拒絕/駁回/介面/權限/清理/入口/出口/即時/主題/產物/摘要/世代/停損/停利/參考——`term_gate.py` 的 SKIP_ZH 清單為準），機械 gate 跳過、人工把關；標題行豁免（複合形式）
 
 ## A. 保留英文（不翻譯）
@@ -48,6 +48,8 @@
 | sentence case / Title Case / PascalCase | 排版與命名大小寫風格詞（保留英文；docs、releases、coding_standards、rust 多頁先例） |
 | migration tables | v2 migration 文檔語境保留英文（coding_standards 先例；adapters「遷移記錄」為 tracking record 不同語境，不混用） |
 | CodSpeed | 效能基準 OSS 平台專名（benchmarking 語境；Criterion／iai／Cachegrind 同族先例保留英文） |
+| swap（CFD swap 語境） | 隔夜融資費率模組家族名保留英文（CFD swap module；「掉期」「換匯」易歧義不採——simulation-modules 與 behavioral_models 先例）；crypto_perpetual「永續交換合約（perpetual swap）」為同族複合先例 |
+| eager task factory | asyncio API 概念保留英文（`asyncio.eager_task_factory` 家族；python_adapters 頁） |
 
 ## B. 中譯＋每次括注
 
@@ -355,7 +357,7 @@
 | wing | 價外翼（wing）（`OptionSideFilter` 選擇權履約價（strike）篩選語境） |
 | reversal accounting | 反轉會計（reversal accounting）（positions 部位會計語境——部位數量翻轉跨向時均價與報酬率重置而已實現損益（PnL）保持累計；reconciliation 語境的對應家族是翻轉情境（flip case），非本詞） |
 | fire-and-observe | fire-and-observe（送出後觀察）（live 與 actors 的 socket 重連 API 語境；EN 詞保留＋中文語義括注形） |
-| runtime conformance contract | runtime 符合規範（conformance）合約（runtime conformance contract）（design_principles 指引語境） |
+| runtime conformance contract | runtime 符合規範（conformance）合約（runtime conformance contract）（design_principles 與 runtime_conformance 頁域——後者為題名與全頁主詞） |
 | callback dispatch contract | 回呼（callback）派發合約（callback dispatch contract）（回呼成分逐次括注；design_principles 語境） |
 | failure containment | 失敗圍堵（failure containment）（設計原則語境；有別於失敗封閉（fail closed）與故障即停（fail-stop）） |
 | settlement point | 結算點（settlement point）（回測命令結算時序語境） |
@@ -381,7 +383,7 @@
 | fee model | 手續費模型（fee model）（v2 費率歸屬語境——回測與沙箱由模型計算；live 來自 venue 成交（fill）） |
 
 
-## C. 自然化中譯（不括注）
+## C. 自然化中譯（不強制括注）
 
 | EN | 譯名 |
 |----|------|
@@ -496,5 +498,37 @@
 | tier | 層（tier）（tick scheme 價格層語境——instruments 頁首現括注、後續自然化；「層」單字與底層／層級等日常複合同形，不入機械 gate；betting 賠率語境沿「級距／檔位」變體，與 book level「檔位」不同義） |
 | price grid | 價格網格（tick scheme 語境，instruments 頁直譯先例） |
 | price navigation | 價格導覽（`tick_scheme` 欄位用途語境，instruments 頁直譯先例） |
+| data family / record family | 資料家族／記錄家族——`NautilusDataType`／`NautilusRecordType` 選擇器描述語（data/catalog 頁）；「資料家族」在 custom_data 與 funding_rate_update 等頁亦自然化使用 |
+| leaf data directory | 葉層資料夾——data/index 舊譯沿用；同頁「葉層目錄」為同族縮形；避免與 B 詞「資料目錄（data catalog）」詞形碰撞（catalog 頁 term_gate 先例） |
+| coverage extension | 涵蓋範圍擴展——catalog 重疊檔名恢復語境的描述性譯法 |
+| simulation module | 模擬模組——execution-flow 先例；simulation-modules 頁題定案；behavioral_models 連結文字同形 |
+| FX rollover / triple-roll | FX 展期（rollover）／三倍展期（triple-roll）——roll 詞族分流：期貨 roll 譯「轉倉」（C 表多詞列）；FX 語境譯「展期」；execution-flow「FX 展期利息」與 simulation-modules 導讀各一處裸用——待補注後升 B |
+| language bridge / bridge（名詞） | 語言橋接／Python 橋接器——simulation module 語境描述性譯法（simulation-modules 與 behavioral_models 兩頁成稿用形） |
+| booking date | 記帳日期——FX 展期（rollover）入帳警告語境直譯（simulation-modules 頁） |
+| pluggable | 可插拔——架構高頻詞自然化（behavioral_models 首現括注；simulation-modules 導讀同形） |
+| pricing context | 定價情境——手續費模型（fee model）可選輸入語境（behavioral_models 頁） |
+| market-hours（行為形容詞） | 市場時段——合成流動性模型行為語境（behavioral_models 頁）；`MarketHoursFillModel` 等 code 名依機械規則保留 |
+| fast path | 快速路徑——派發邊界語境（behavioral_models 頁）；與 B 詞「快速核心（fast kernel）」及 A 詞 happy path 皆不同詞 |
+| coordinated shutdown | 協調式關閉——live 頁先例＋python 頁表格沿用；live 一處與 python 兩處裸用——待補注後升 B |
+| queued output | 佇列輸出——queue 家族名詞面自然化（「佇列壓力（queue pressure）」為 B 詞）；python 頁用形 |
+| control surface | 控制介面（control surface）——python 頁首現括注；developer_guide/rust.md「跨執行緒控制介面」（EN 原文即 cross-thread control surface）一處裸用——待補注後升 B；「介面」為 SKIP_ZH 同形詞 |
+| compatibility alias / enum member | 相容性別名／列舉成員——通用技術名自然化（Side 列舉 warning 語境；python 頁） |
+| read-only cache view | 唯讀快取視圖——adapters 導讀先例；adapters／python／python_adapters 三頁一致自然化 |
+| queued callback dispatch requirements | 佇列回呼（callback）派發要求——design_principles 節題與導讀用形（回呼成分逐次括注）；短形「佇列派發要求（queued dispatch requirements）」與「派發要求（dispatch requirements）」為 architecture 頁既括注用形；callback_dispatch 頁定稿後詞族確認（architecture receipt 回補條件已滿足） |
+| admission / ordinal / slot / capture（dispatch 語境） | 受理／序號／槽位／捕獲——callback_dispatch 頁域核心詞自然化（首現括注）；admission 與 B 詞「受理順序（admission order）」（adapter 命令執行順序語境）同詞根不同義——分條防混 |
+| root（callback 因果語境） | 根（root）——因果所有權語境（保留工作與命令捕獲的根）；與 symbology 語境「根代碼（root）」分條；「回呼根」為 callback roots 節題用形；「有根訊息」（rooted messages）為 runtime_conformance 用形 |
+| retained work / safe boundary / busy head / ancestry | 保留工作／安全邊界／忙碌佇列頭／譜系——callback_dispatch 排空邊界與譜系語境自然化（首現括注） |
+| latch / runaway / stalled / fatal | 閂住（latch 動詞）／失控（runaway）／停滯（stalled）／致命（fatal）——dispatch 診斷家族自然化；名詞「閂鎖」同族（fatal latch＝fatal 閂鎖（fatal latch），runtime_conformance 用形）；「停滯」與 networking「停滯的對端」等既有自然化用法同形 |
+| abandonment / standalone / admission ticket / quiescence / parity | 棄置（abandonment）／standalone（獨立執行）／受理票券（admission ticket）／靜默（quiescence）／一致性（parity）——hosted-run 棄置與後端相容性語境自然化（首現括注）；standalone 本詞保留英文；「靜默」與「靜默丟棄」類副詞用法同形；parity 與 B 詞「回測-live 一致性（backtest-live parity）」同族不同語境 |
+| delivery（dispatch 語境） | 遞送——actors 頁尾詞彙聲明收斂形（自舊譯「交付」）＋live 與 execution 家族一致＋callback_dispatch 全頁用形（本詞對基準形）；design_principles L135（兩處）與 architecture L219／L455／L457 尚用舊形「傳遞」；networking「重放與交付邊界」節與 runtime_conformance 多處用「交付」——家族調和池：後續對帳統一；一般「傳遞」（引數傳遞等 pass 用法）與「傳遞性 feature」（transitive）不涉此詞對 |
+| disposal / dispose（動詞） | 銷毀——`dispose()` 等方法名依機械規則保留；message_bus 等頁既有用法；callback_dispatch 頁用同義形「處置」（kernel 處置語境）——家族調和池：後續對帳統一 |
+| naming specialization / factory descriptor / importable round trip / batch endpoint | 命名特化／factory 描述器／可 import 往返／批次端點——python_adapters 註冊與配置序列化語境（factory 沿 A 詞保留） |
+| time window / windowed request | 時間窗／帶時間窗的請求——歷史請求邊界語境（python_adapters 頁）；spec_exec_testing「觸發單時間窗」同族；「時間窗口」為 message_bus 等頁變體形 |
+| shield | 遮蔽——asyncio.shield 語境（python_adapters 頁）；與 developer_guide/adapters「機密遮蔽」（redaction 語境）同形不同義 |
+| owner thread | 擁有者執行緒——節點擁有者執行緒與事件迴圈語境（python_adapters 與 callback_dispatch 兩頁用形） |
+| blocking | 阻斷式——呼叫模式形容詞（`run()` 語境；python 與 python_adapters 兩頁） |
+| cancellation-resistant | 頑抗取消——task 清理監督語境（python_adapters 頁） |
+| typed output | 型別化輸出——python_adapters 頁主詞（一切狀態變更經型別化輸出交回核心）；與 live 頁「型別化遞送」同族；名詞面自然化 |
+| admission accounting | 準入計量——`dispatch.rs` 準入計量語境（runtime_conformance 頁）；與 B 詞「受理順序（admission order）」及 dispatch 語境 admission（受理）同詞根不同義——admission 詞族分流防混 |
 
 **拼法註記**：原文 `in-flight`／`acknowledgement`（英式）與本表 `inflight`／`acknowledgment` 為同一詞，譯文括注跟隨原文拼法。
