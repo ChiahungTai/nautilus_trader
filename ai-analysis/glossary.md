@@ -44,6 +44,9 @@
 | out-of-tree / in-tree | 樹外／樹內 adapter（保留英文；prose 首現括注一次，如「樹外（out-of-tree）adapter」） |
 | oracle / pool / profiler | conformance 節證據來源與 DeFi 訂閱語境（spec_data_testing／adapters.md 先例；oracle 不譯「預言機」） |
 | no-op | 空操作語境保留原文（rust.md 先例；message_bus 訂閱與 environment_setup 等多處沿用） |
+| GitHub alert / blockquote | Markdown 樣式生態詞（GitHub 告警語法與引用塊，保留英文；markdown_style 與 docs 譯註先例） |
+| sentence case / Title Case / PascalCase | 排版與命名大小寫風格詞（保留英文；docs、releases、coding_standards、rust 多頁先例） |
+| migration tables | v2 migration 文檔語境保留英文（coding_standards 先例；adapters「遷移記錄」為 tracking record 不同語境，不混用） |
 
 ## B. 中譯＋每次括注
 
@@ -135,7 +138,7 @@
 | envelope | 信封（envelope）（msgbus 自訂資料 JSON 外殼） |
 | autotrim | 自動修剪（autotrim）（Redis 串流） |
 | correlation ID | 關聯 ID（correlation ID） |
-| fill model | 成交模型（fill model） |
+| fill model | 成交模型（fill model）——機械詞對錨定形；corpus 主流形為 fill 內嵌複合「成交（fill）模型（fill model）」（fill-models 與 fill-prices 等 6 頁 2026-10 批次成稿，後續頁沿用內嵌形）；dst.md 標題原錨定形與 run_rust_backtest 兩處縮形已對帳統一為內嵌形 |
 | aggressor / aggressor side | 主動方（aggressor）／主動方（aggressor side） |
 | passive side | 被動方（passive） |
 | resting order | 掛單（resting order） |
@@ -288,7 +291,7 @@
 | companion test | 配套測試（companion test） |
 | socket transport state | socket 傳輸狀態（socket transport state） |
 | external order | 外部委託（external order） |
-| residual fill | 殘餘成交（residual fill） |
+| residual fill | 殘餘成交（residual fill）——EN 異名 remainder-fill rule（fill-models 頁 EN 用語）同指本詞對，譯文統一「殘餘成交（residual fill）規則」 |
 | conditional order | 條件單（conditional order） |
 | allocation | 配置（allocation）（allocator 家族） |
 | thematic break | 主題分隔線（thematic break） |
@@ -364,6 +367,11 @@
 | rebase | 重定基準（rebase）——book 快照或 `BookDepth` 替換後佇列位置（queue position）的重基準語境；與 git rebase 無關 |
 | admission order | 受理順序（admission order）——adapter 自訂 client 的命令執行順序語境；此 order 為先後順序義，與委託（order）同形異義 |
 | send-or-reject | 送出否則駁回（send-or-reject）——execution client 提交合約語境（送出（send）不成即駁回）；「合約」自然化跟隨 |
+| frictionless baseline | 無摩擦基準（frictionless baseline）（零費率等明確摩擦配置的回測對照語境；apis-and-runs 頁） |
+| input ownership | 輸入所有權（input ownership）（ownership 家族；Python 資料載入語境的 bold 標籤複合形，apis-and-runs 頁） |
+| unrestricted settlement | 不受限結算（unrestricted settlement）（回測命令結算時序語境，與結算點（settlement point）同族；bar-execution 頁） |
+| hard line break | 硬換行（hard line break）（Markdown 規格詞；markdown_style 頁） |
+| exact precision | 精確精度（exact precision）（DeFi 建置委託欄位驗證語境，與精度模式（precision mode）家族相鄰；fill-prices-and-matching 頁） |
 
 
 ## C. 自然化中譯（不括注）
@@ -469,5 +477,14 @@
 | lookup error | 查找錯誤（lookup error）（`Access` 變體語境；「查找」沿 cache 先例） |
 | rollout | 上線（rollout）（部署語境自然化；design_principles「安全上線（rollout）」先例） |
 | matching core | 撮合核心——與 B 詞「撮合引擎（matching engine）」對舉（emulated 與 trade-execution 頁先例） |
+| Required / Preferred / Transitional | 必要（Required）／偏好（Preferred）／過渡（Transitional）——markdown_style 要求層級控制面標籤，頁內逐處括注；「必要」「偏好」與日常中文同形，不入機械 gate，人工把關 |
+| liquidity hook | 流動性 hook（hook 依 A 詞保留 EN；fill-models 頁一處裸用——待補注後升 B） |
+| fill-eligible / eligibility | 成交（fill）資格（名詞形）／符合資格（形容詞形）——fill-models 頁自然化成稿，後續頁沿用此對譯 |
+| eligible liquidity | 合格流動性（custom fill model 回傳 OrderBook 語境；fill-models 頁自譯形） |
+| exchange-routed | 經交易所路由（bar-execution 描述性譯法先例，後續頁同詞沿用此形） |
+| qualifier／runtime 限定詞 | 限定詞（命名語境 `Live` 前綴；adapters 與 coding_standards 先例自然化——與「無限定詞祈使句」的文法語境同形，人工把關） |
+| canonical path | 標準路徑（shell 頁系統工具表列名，一處裸用——待補注後升 B） |
+| suppression | 抑制（ShellCheck 與 lint 名詞語境，shell 頁首現括注；一般動詞語境全 corpus 自然化不括注，不入機械 gate） |
+| volume（bar 與 trade tick 資料語境） | 成交量（市場資料語境；fill quantity＝成交（fill）數量為不同概念——codex F1 裁定 2026-10-18） |
 
 **拼法註記**：原文 `in-flight`／`acknowledgement`（英式）與本表 `inflight`／`acknowledgment` 為同一詞，譯文括注跟隨原文拼法。

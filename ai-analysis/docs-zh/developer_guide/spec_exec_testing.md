@@ -1965,7 +1965,7 @@ ExecTesterConfig::builder()
 | **前置條件**      | venue 上有先前 session 的一張或多張已成交（fill）委託（order）。                             |
 | **操作**          | 以 `reconciliation=True` 啟動 node。                                        |
 | **事件序列**      | 為每筆歷史成交（fill）產生 `FillReport`。                                   |
-| **通過準則**      | 每張已成交（fill）委託（order）載入 cache，含正確的 `venue_order_id`、status=FILLED、成交（fill）價、成交（fill）量與手續費。|
+| **通過準則**      | 每張已成交（fill）委託（order）載入 cache，含正確的 `venue_order_id`、status=FILLED、成交（fill）價、成交（fill）數量與手續費。|
 | **跳過條件**      | 永不。                                                                      |
 
 **注意事項**：

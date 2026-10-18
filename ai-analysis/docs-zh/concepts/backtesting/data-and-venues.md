@@ -46,7 +46,7 @@ flowchart LR
 - **L2 order book 資料（market-by-price）**：每個錄製價位上的聚合量。
 - **L1 quote tick（market-by-price）**：最佳買價、賣價與其數量。
 - **Trade tick**：錄製到的成交（fill）。
-- **Bar**：固定區間內聚合的價格與成交（fill）量。
+- **Bar**：固定區間內聚合的價格與成交量。
 
 ### 資料選擇：成本 vs. 精確度
 

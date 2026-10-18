@@ -418,7 +418,7 @@ DST 路徑上的 production 隨機性使用下列接縫（seam）。
 
 production 模擬路徑在 runtime 內執行並消耗種子化位元組。`nautilus-common` 與 `nautilus-risk` 中的委託（order）與事件 factory 觸及此接縫（seam）。
 
-#### 成交模型（fill model）隨機性
+#### 成交（fill）模型（fill model）隨機性
 
 `crates/execution/src/models/fill.rs::default_std_rng()` 遵循相同的 runtime 分流。`ProbabilisticFillState::new()` 在未提供種子時呼叫它。當呼叫端提供種子時，`StdRng::seed_from_u64` 不經接縫（seam）即具確定性。
 

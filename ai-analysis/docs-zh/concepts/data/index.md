@@ -71,13 +71,13 @@ quote、trade 與 bar 資料（`QuoteTick`、`TradeTick` 與 `Bar`）在回測�
 
 ### Bar 簡介
 
-**bar**——又稱 candle、candlestick 或 kline（皆指 K 線（candlestick），或稱蠟燭線）——摘要一段區間內的價格與成交（fill）量：
+**bar**——又稱 candle、candlestick 或 kline（皆指 K 線（candlestick），或稱蠟燭線）——摘要一段區間內的價格與成交量：
 
 - 開盤價
 - 最高價
 - 最低價
 - 收盤價
-- 成交（fill）量（或以 tick 數作為成交（fill）量代理）
+- 成交量（或以 tick 數作為成交量代理）
 
 **聚合方法**（aggregation method）定義 NautilusTrader 如何將輸入資料分組成 bar。
 
@@ -98,9 +98,9 @@ NautilusTrader 支援以下聚合方法：
 | `TICK`             | tick 數量。                                          | 門檻   |
 | `TICK_IMBALANCE`   | tick 的買賣失衡。                              | 門檻   |
 | `TICK_RUNS`        | tick 的連續買賣走勢。                        | 資訊 |
-| `VOLUME`           | 成交（fill）量。                                            | 門檻   |
-| `VOLUME_IMBALANCE` | 成交（fill）量的買賣失衡。                      | 門檻   |
-| `VOLUME_RUNS`      | 成交（fill）量的連續買賣走勢。                | 資訊 |
+| `VOLUME`           | 成交量。                                            | 門檻   |
+| `VOLUME_IMBALANCE` | 成交量的買賣失衡。                      | 門檻   |
+| `VOLUME_RUNS`      | 成交量的連續買賣走勢。                | 資訊 |
 | `VALUE`            | 名目金額（notional）交易值，又稱 dollar bars。          | 門檻   |
 | `VALUE_IMBALANCE`  | 名目金額（notional）交易值的買賣失衡。               | 門檻   |
 | `VALUE_RUNS`       | 名目金額（notional）交易值的連續買賣走勢。         | 資訊 |

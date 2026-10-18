@@ -5,11 +5,11 @@
 
 ## 導讀
 
-data/ 群的逐筆資料頁之一——`TradeTick` 承載 venue 撮合事件的成交（fill）價、成交（fill）量與主動方（aggressor side）。由 venue 端 adapter 發布、資料引擎（data engine）分派；回測的 trade 驅動撮合以此判定掛單（resting order）的成交（fill），資訊驅動 bar 聚合也依賴其 `aggressor_side`。與 [QuoteTick](../../../../docs/concepts/data/quote_tick.md)（報價側逐筆）、[Bar](../../../../docs/concepts/data/bar.md)（聚合產物）互補。
+data/ 群的逐筆資料頁之一——`TradeTick` 承載 venue 撮合事件的成交（fill）價、成交量與主動方（aggressor side）。由 venue 端 adapter 發布、資料引擎（data engine）分派；回測的 trade 驅動撮合以此判定掛單（resting order）的成交（fill），資訊驅動 bar 聚合也依賴其 `aggressor_side`。與 [QuoteTick](../../../../docs/concepts/data/quote_tick.md)（報價側逐筆）、[Bar](../../../../docs/concepts/data/bar.md)（聚合產物）互補。
 
 ## 正文
 
-`TradeTick` 代表來自 venue（交易場所）的單筆已執行交易或撮合事件。它攜帶成交（fill）價、成交（fill）量、主動方（aggressor side）與 venue 指派的交易 ID。
+`TradeTick` 代表來自 venue（交易場所）的單筆已執行交易或撮合事件。它攜帶成交（fill）價、成交量、主動方（aggressor side）與 venue 指派的交易 ID。
 
 > Information-driven bars require `TradeTick` data because they use `aggressor_side`.
 
@@ -19,7 +19,7 @@ data/ 群的逐筆資料頁之一——`TradeTick` 承載 venue 撮合事件的�
 | --------------- | --------------- | --------------- | --------- | ---------------------------------- |
 | `instrument_id`  | `InstrumentId`  | `InstrumentId`  | 必填      | 此筆交易所屬的金融商品（instrument）。 |
 | `price`          | `Price`         | `Price`         | 必填      | 成交（fill）價。                           |
-| `size`           | `Quantity`      | `Quantity`      | 必填      | 成交（fill）量。                           |
+| `size`           | `Quantity`      | `Quantity`      | 必填      | 成交量。                           |
 | `aggressor_side` | `AggressorSide` | `AggressorSide` | 必填      | `BUY`、`SELL` 或 `NO_AGGRESSOR`。  |
 | `trade_id`       | `TradeId`       | `TradeId`       | 必填      | venue 指派的撮合 ID。              |
 | `ts_event`       | `UnixNanos`     | `int`           | 必填      | 事件時間戳，單位奈秒。             |

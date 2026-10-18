@@ -1,11 +1,12 @@
 # 測試資料集（Test Datasets）
 
-> 原文：[docs/developer_guide/test_datasets.md](../../../docs/developer_guide/test_datasets.md) · 最後對齊 `709d414aa8`
+> 原文：[docs/developer_guide/test_datasets.md](../../../docs/developer_guide/test_datasets.md) · 最後對齊 `55c0e82053`
+> EN blob: `55fcc8d26a4d52aee54f4a0c7c49253f1fc99b72`
 > 譯名依據：[glossary](../../glossary.md) · [目錄](../../README.md)
 
 ## 導讀
 
-本頁定義 NautilusTrader 測試夾具（fixture）所用外部資料集的管理標準：三種分布模式（入庫小型資料、R2 儲存桶大型資料、使用者自行取得（user-fetched）資料）、必備 `metadata.json` 欄位、Nautilus Parquet 儲存格式、命名慣例、編整（curate）工作流與再生成流程，以及教學用資料的取得方式。負責新增或維護測試資料集的貢獻者以本頁為依據。
+本頁定義 NautilusTrader 測試夾具（fixture）所用外部資料集的管理標準：三種分布模式（入庫小型資料、R2 儲存桶大型資料、使用者自行取得（user-fetched）資料）與大型資料的準備指令、必備 `metadata.json` 欄位、Nautilus Parquet 儲存格式、命名慣例、編整（curate）工作流與再生成流程，以及教學用資料的取得方式。負責新增或維護測試資料集的貢獻者以本頁為依據。
 
 ## 正文
 
@@ -15,9 +16,17 @@
 
 **小型資料**（< 1 MB）直接 check in 到 `test_data/<source>/`，並附一份 `metadata.json` 檔案。這些檔案無需網路即可使用。
 
-**大型資料**（> 1 MB）以 Parquet 形式 hosting 在 R2 test-data 儲存桶。SHA-256 校驗和記錄於 `test_data/large/checksums.json`。`ensure_test_data_exists()` 輔助函式會在首次使用時下載檔案並驗證其完整性。
+**大型資料**（> 1 MB）以 Parquet 形式 hosting 在 R2 test-data 儲存桶。SHA-256 校驗和記錄於 `test_data/large/checksums.json`。在執行使用大型資料的測試前，先從 repo 根目錄準備夾具（fixture）：
 
-**使用者自行取得資料（user-fetched data）**用於供應商授權、權限（entitlement）模型或存取控制不允許 NautilusTrader 透過公開 repo 或公開 R2 儲存桶再散布該資料時。在此模式下，repo 只儲存 manifest、抓取指示與轉換程式碼。每位使用者以自己的供應商帳號下載來源資料，並在本機轉換。
+```bash
+cargo run --locked -p nautilus-testkit --bin prepare-test-data
+```
+
+這道指令會下載缺失的檔案，並驗證受版控校驗和 manifest 中的每個夾具（fixture）。它會替換校驗和不符的快取檔案、保持 manifest 不變，並拒絕且移除校驗和不符的下載。CI 在還原 test-data 快取之後執行這道設定。
+
+`ensure_test_data_exists()` 函式只檢查本機檔案是否存在。需要缺失夾具（fixture）的測試會失敗，並在訊息中指名該設定指令，而不會下載資料。設定與測試都遵守 `TEST_DATA_ROOT_PATH`。
+
+**使用者自行取得資料（user-fetched data）**適用於供應商授權、權限（entitlement）模型或存取控制不允許 NautilusTrader 公開再散布該資料時。此限制同時涵蓋公開 repo 與公開 R2 儲存桶。在此模式下，repo 只儲存 manifest、抓取指示與轉換程式碼。每位使用者以自己的供應商帳號下載來源資料，並在本機轉換。
 
 以下任一條件成立時，使用 user-fetched 模式：
 
@@ -60,7 +69,10 @@ user-fetched 資料集在適用處使用相同的 metadata 欄位，另應包含
 | `redistribution`    | 簡短說明該資料集的再散布限制。                                   |
 | `public_mirror`     | 受限供應商資料集必須為 `false`。                                 |
 
-對沒有單一 committed 或鏡像產物的 user-fetched 資料集，`metadata.json` 中可省略 `file`、`sha256` 與 `size_bytes`。此時，`manifest.json` 的 `target_files` 是本機輸出檔案的權威。對 user-fetched 資料集，當確切檔案是按使用者帳號或按請求產生時，`original_url` 可指向供應商下載入口，而非確切的檔案 URL。
+對 user-fetched 資料集：
+
+- 沒有單一 committed 或鏡像產物時，`metadata.json` 中可省略 `file`、`sha256` 與 `size_bytes`。此時，`manifest.json` 的 `target_files` 是本機輸出檔案的權威。
+- 供應商能夠按使用者帳號或按請求產生確切的檔案。此時，`original_url` 可指向供應商下載入口，而非確切檔案的 URL。
 
 其他 metadata 欄位在適用處仍建議填寫。特別是 user-fetched 資料集仍應記錄 `licence` 與 `added_at`。
 
@@ -99,7 +111,7 @@ user-fetched 資料集在本機轉換步驟之後，也應以 Nautilus Parquet �
 使用 `scripts/curate-dataset.sh`：
 
 ```bash
-scripts/curate-dataset.sh <slug> <filename> <download-url> <licence>
+scripts/curate-dataset.sh <slug> <filename> <download-url> <license>
 ```
 
 這會建立一個版本化目錄（`v1/<slug>/`），內含檔案、`LICENSE.txt`，以及包含上述必備欄位的 `metadata.json`。
@@ -118,7 +130,7 @@ scripts/curate-dataset.sh <slug> <filename> <download-url> <licence>
 對 NautilusTrader 無法再散布的資料集：
 
 1. Commit manifest 與 `metadata.json`，但不要 commit 真實的供應商資料或衍生的 Parquet 輸出。
-2. 提供一個使用使用者自身供應商憑證、權限（entitlement）或購得歷史資料檔的本機抓取指令或輔助函式。
+2. 提供一個使用使用者自身供應商憑證、權限（entitlement）或購得歷史資料檔的本機抓取指令或腳本。
 3. 在本機將供應商資料轉換為 Nautilus Parquet。
 4. 將產出的檔案存放在被 git 忽略的本機快取路徑。
 5. 讓測試與範例選擇加入。資料集缺失時應乾淨地跳過。
@@ -146,7 +158,7 @@ scripts/curate-dataset.sh <slug> <filename> <download-url> <licence>
 3. 小型資料：commit 到 `test_data/<source>/`。
 4. 大型資料：將 Parquet 上傳到 R2，把校驗和加進 `test_data/large/checksums.json`。
 5. user-fetched 資料：只 commit manifest 與抓取指示。來源與衍生資料留在 repo 與公開 R2 儲存桶之外。
-6. 需要共享 testkit 存取時，在 `crates/testkit/src/common.rs` 加上路徑輔助函式。
+6. 需要時，在 `crates/testkit/src/common.rs` 加入共享的測試資料路徑函式。
 7. 撰寫消費該資料集的測試。
 
 user-fetched 資料偏好以下佈局：
@@ -193,19 +205,7 @@ if not filepath.exists():
     pytest.skip(f"User-fetched test data not found: {filepath}")
 ```
 
-對需要手動準備資料集的 Rust 測試，當該測試預期不在預設 CI 執行時，偏好 `#[ignore]`。
-
-## 測試執行器循序化（Test runner serialization）
-
-下載大型資料檔案的測試，會跨測試 binary 共享目標路徑。由於 `nextest` 在個別行程中執行每個 binary，對同一路徑的併發下載可能相互競爭。`.config/nextest.toml` 的 nextest 配置定義了 `max-threads = 1` 的 `large-data-tests` 群組，讓這些 binary 循序執行。
-
-新增會下載大型共享檔案的測試 binary 時，把它加進群組過濾器：
-
-```toml
-[[profile.default.overrides]]
-filter = 'binary(grid_mm_itch) | binary(orderbook_integration) | binary(your_new_binary)'
-test-group = 'large-data-tests'
-```
+若某個需要手動準備資料集的 Rust 測試預期不會在預設 CI 執行，偏好 `#[ignore]`。
 
 ## 再生成資料集（Regenerating datasets）
 
@@ -215,7 +215,8 @@ test-group = 'large-data-tests'
 2. 以新的雜湊更新 `test_data/large/checksums.json`。
 3. 更新對應的 `metadata.json`（sha256、size_bytes）。
 4. 將 Parquet 檔案上傳到 R2。
-5. Commit `checksums.json` 與 `metadata.json`（這也會讓 CI 快取失效）。
+5. 以再生成的檔案替換 `test_data/large/` 中的快取檔案，接著執行準備指令加以驗證。有設定 `TEST_DATA_ROOT_PATH` 時，使用其對應的快取。
+6. Commit `checksums.json` 與 `metadata.json`（這也會讓 CI 快取失效）。
 
 ### ITCH AAPL L3 deltas
 
@@ -243,7 +244,7 @@ wget -O test_data/large/tardis_deribit_incremental_book_L2_2020-04-01_BTC-PERPET
   "https://datasets.tardis.dev/v1/deribit/incremental_book_L2/2020/04/01/BTC-PERPETUAL.csv.gz"
 
 # Regenerate parquet (output: /tmp/tardis_BTC-PERPETUAL.DERIBIT_2020-04-01_deltas.parquet)
-cargo test -p nautilus-tardis test_curate_deribit_deltas -- --ignored --nocapture
+cargo test -p nautilus-tardis --features arrow test_curate_deribit_deltas -- --ignored --nocapture
 ```
 
 ## 教學測試資料（Tutorial test data）
@@ -282,15 +283,13 @@ curl -L "https://quote-saver.bycsi.com/orderbook/linear/XRPUSDT/2024-12-01_XRPUS
 
 ### 執行教學（Running the tutorials）
 
-建置 V2 Python 套件，然後從 repo 根目錄執行原始教學：
+建置 Python 套件，然後從 repo 根目錄執行原始教學：
 
 ```bash
 make build-debug
-UV_PROJECT_ENVIRONMENT="$PWD/.venv" \
-  NAUTILUS_DATA_DIR="$PWD/test_data/local" \
+NAUTILUS_DATA_DIR="$PWD/test_data/local" \
   uv run --project python --no-sync python docs/tutorials/backtest_orderbook_binance.py
-UV_PROJECT_ENVIRONMENT="$PWD/.venv" \
-  NAUTILUS_DATA_DIR="$PWD/test_data/local" \
+NAUTILUS_DATA_DIR="$PWD/test_data/local" \
   uv run --project python --no-sync python docs/tutorials/backtest_orderbook_bybit.py
 ```
 
@@ -311,7 +310,6 @@ UV_PROJECT_ENVIRONMENT="$PWD/.venv" \
 
 ## 譯註
 
-1. 「Test runner serialization」的 serialization 指**循序執行**（`max-threads = 1` 讓下載大型檔案的測試 binary 一次跑一個），不是資料序列化——glossary 的「序列化（serialization）」條目不適用於此節。
-2. 原文「Adding a new dataset」清單七個項目、再生成流程五個步驟照常編號；「Curation workflow」各清單維持原文數字標記。
-3. 本頁為 v2 原生頁面，無 v1 殘留。
-4. 未登錄 glossary 的詞依以下方式處理（建議已列於翻譯報告，待裁決）：manifest、slug、pipeline、feed、check in、hosting（hosted）等保留英文，理由是與檔名／欄位／腳本生態詞直接綁定；curate（編整（curate / curated））、user-fetched（使用者自行取得）、entitlement（權限）、checksum（校驗和）、row group（列群組）、redistribution（再散布）、vendor（供應商）、bucket（儲存桶）採中譯（user-fetched／curate 括注）。文首對「legacy datasets」的頁內連結依 corpus 慣例改指原文錨點。
+1. 原文「Adding a new dataset」清單七個項目照常編號；「Regenerating datasets」流程六個步驟（EN 用重複 `1.` 樣式，譯文沿用連續編號）；「Curation workflow」各清單維持原文數字標記。
+2. 本頁為 v2 原生頁面，無 v1 殘留。
+3. 未登錄 glossary 的詞依以下方式處理（建議已列於翻譯報告，待裁決）：manifest、slug、pipeline、feed、check in、hosting（hosted）等保留英文，理由是與檔名／欄位／腳本生態詞直接綁定；curate（編整（curate / curated））、user-fetched（使用者自行取得）、entitlement（權限）、checksum（校驗和）、row group（列群組）、redistribution（再散布）、vendor（供應商）、bucket（儲存桶）採中譯（user-fetched／curate 括注）。文首對「legacy datasets」的頁內連結依 corpus 慣例改指原文錨點。

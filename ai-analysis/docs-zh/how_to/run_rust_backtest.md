@@ -5,14 +5,14 @@
 
 ## 導讀
 
-本頁是 Rust authoring 學習軌「跑起來」的第一站：純 Rust 回測的兩套官方 API——低階 `BacktestEngine`（自行建立引擎、新增 venue 與金融商品（instrument）、把資料載入記憶體、註冊 strategy）與高階 `BacktestNode`（從 `ParquetDataCatalog` 串流載入，可配置分塊（chunk）大小（chunk size））。寫完自訂 actor 與 strategy 之後，用本頁把它們放進回測驗證；最後一階是 [Run Live Trading (Rust)](../../../docs/how_to/run_rust_live_trading.md)。回測（backtesting）概念、成交（fill）模型與撮合引擎（matching engine）行為見 [Backtesting](../../../docs/concepts/backtesting/) 概念指南；專案設定與功能旗標（feature flag）見 [Rust](../../../docs/concepts/rust.md#project-setup)。
+本頁是 Rust authoring 學習軌「跑起來」的第一站：純 Rust 回測的兩套官方 API——低階 `BacktestEngine`（自行建立引擎、新增 venue 與金融商品（instrument）、把資料載入記憶體、註冊 strategy）與高階 `BacktestNode`（從 `ParquetDataCatalog` 串流載入，可配置分塊（chunk）大小（chunk size））。寫完自訂 actor 與 strategy 之後，用本頁把它們放進回測驗證；最後一階是 [Run Live Trading (Rust)](../../../docs/how_to/run_rust_live_trading.md)。回測（backtesting）概念、成交（fill）模型（fill model）與撮合引擎（matching engine）行為見 [Backtesting](../../../docs/concepts/backtesting/) 概念指南；專案設定與功能旗標（feature flag）見 [Rust](../../../docs/concepts/rust.md#project-setup)。
 
 ## 正文
 
 Nautilus 提供兩套 Rust 回測（backtesting）API：`BacktestEngine`（低階）與
 `BacktestNode`（高階，支援 catalog 串流）。本指南兩者都會涵蓋。
 
-關於回測（backtesting）概念、成交（fill）模型與撮合引擎（matching engine）行為的
+關於回測（backtesting）概念、成交（fill）模型（fill model）與撮合引擎（matching engine）行為的
 背景知識，請參閱 [Backtesting](../../../docs/concepts/backtesting/) 概念指南。
 關於專案設定與功能旗標（feature flag），請參閱
 [Rust](../../../docs/concepts/rust.md#project-setup) 概念指南。
