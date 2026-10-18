@@ -1,48 +1,51 @@
 {
-  "title": "04 - 共享所有權：Rc 與 Arc",
-  "description": "受眾：C++/Python 背景。本條對照 C++ shared_ptr/unique_ptr 與 CPython 引用計數，走讀 NT 源碼中共享所有權的形態：Rc 單執行緒共享、Rc<RefCell> 共享可變、Arc 跨執行緒、Box 獨佔 heap。\n上游溯源：The Rust Book ch15 Smart Pointers（https://doc.rust-lang.org/book/ch15-00-smart-pointers.html，Rc 專節 https://doc.rust-lang.org/book/ch15-04-rc.html）＋ ch16.3 Shared-State Concurrency（https://doc.rust-lang.org/book/ch16-03-shared-state.html）；NT docs/concepts/rust.md。",
-  "steps": [
-    {
-      "file": "crates/common/src/component.rs",
-      "line": 484,
-      "title": "register_component — Rc 進場",
-      "description": "Python（CPython）: 每個物件天生就是引用計數——`Py_INCREF` 就是 `Rc` 的計數（GIL 下是非原子遞增，更像 `Rc`；free-threading build 才是原子的）。C++: `shared_ptr` ≈ `Arc`（原子計數、跨執行緒）、`shared_ptr` 單執行緒沒有廉價版。↔ Rust 分三件：`Box`（獨佔 heap）、`Rc`（非原子計數，**單執行緒**共享）、`Arc`（原子計數，跨執行緒共享）。此處 `Rc::new(UnsafeCell::new(component))`：元件的所有權從註冊者手上轉為共享——誰最後放手誰負責釋放。",
-      "pattern": "^pub\\ fn\\ register_component<T>\\(component:\\ T\\)\\ ->\\ Rc<UnsafeCell<T>>$"
-    },
-    {
-      "file": "crates/common/src/throttler.rs",
-      "line": 125,
-      "title": "Rc<RefCell<dyn Clock>>",
-      "description": "`clock: Rc<RefCell<dyn Clock>>`——單執行緒 shared mutable 的標準配方：多個 Throttler 共用同一個時鐘（`:354` 實讀 `self.clock.borrow().timestamp_ns()`）。C++: `shared_ptr<Clock>` 直接改（需自備 mutex）；Python: 天生就是這樣（每個屬性都是共享可變）。↔ Rust 拆兩層：`Rc` 管共享、`RefCell` 管可變——借用檢查從編譯期搬到 runtime（撞車 panic 而非 UB，見 [借用與可變參考：共享或獨佔#6]）。",
-      "pattern": "^[ \\t]*clock:\\ Rc<RefCell<dyn\\ Clock>>,$"
-    },
-    {
-      "file": "crates/common/src/timer.rs",
-      "line": 210,
-      "title": "clone 增計數，O(1)",
-      "description": "`Rc::clone` 的成本是計數 +1（O(1)），**不是深複製**——`TimeEventCallback` 三 variant 的 clone（`timer.rs:201-206`，兩個 `Arc` 一個 `Rc`）都是這個語意。C++ shared_ptr 複製同 O(1)；最大差異在 Rust 的 `.clone()` 呼叫點在源碼上**顯式可見**，code review 時共享行為無所遁形，C++ 複製 shared_ptr 也顯式、但裸指標複製與它外形無異。Python: 賦值即計數 +1，且你看不見。注意 `Rc` 是非原子計數——跨執行緒要用 `Arc`（下一步）。",
-      "pattern": "^impl\\ Clone\\ for\\ TimeEventCallback\\ \\{$"
-    },
-    {
-      "file": "crates/common/src/cache/quote.rs",
-      "line": 41,
-      "title": "Arc<RwLock> — 由你決定",
-      "description": "QuoteCache 的 doc comment 直接寫出設計哲學：「not thread-safe. If shared across threads, wrap it in `Arc<RwLock<QuoteCache>>` or `Arc<Mutex<QuoteCache>>`」。↔ C++: `shared_ptr<QuoteCache>` + 自備鎖，全靠紀律；Python: GIL 代你序列化（也是代價）。Rust 把「誰能變誰」的決策從 struct 作者移交給**使用者**——**領域模型型別**零內部可變性（`RwLock` 欄位在 model/core/trading 不存在），共享與同步的複雜度只出現在真正需要的呼叫端（common 基礎設施的 `RefCell` 註冊表是另一層故事，見第二條第六步）。",
-      "pattern": "^[ \\t]*///\\ synchronization\\ primitive\\ such\\ as\\ `Arc<RwLock<QuoteCache>>`\\ or\\ `Arc<Mutex<QuoteCache>>`\\.$"
-    },
-    {
-      "file": "crates/common/src/clock.rs",
-      "line": 274,
-      "title": "Box — 獨佔的第三兄弟",
-      "description": "`Box<dyn Fn() -> UnixNanos + 'a>`——`Box` ≈ C++ `unique_ptr`：獨佔、heap 配置、這裡是為了型別抹除（`dyn`）。C++: 型別抹除同 `std::function`，但 `std::function` **可複製**（連 target 一起拷）；`Box<dyn Fn>` move-only、不可 Clone——更貼切的對照是 C++23 的 `std::move_only_function`。dangling capture 是兩者共同的經典炸彈，Rust 用 `+ 'a` 編譯期擋下。三兄弟對照：C++ 兩件（unique_ptr/shared_ptr）映射 Rust 三件——Box→unique_ptr、Rc→shared_ptr 的非原子版（C++ 標準庫沒有）、Arc→shared_ptr。Python: 一律引用計數，沒有這層選擇。",
-      "pattern": "^[ \\t]*timestamp_ns:\\ Box<dyn\\ Fn\\(\\)\\ ->\\ UnixNanos\\ \\+\\ 'a>,$"
-    },
-    {
-      "file": "crates/network/src/mode.rs",
-      "line": 379,
-      "title": "共用狀態的釋放協調",
-      "description": "`ControllerRequest<'_>` 的 drop：`fetch_sub` 遞減共享請求計數、歸零且 closed 才 abort——共享狀態的**釋放**也需要協調，而 Rust 把協調掛在 Drop 上讓它散不掉（見 [所有權與 move：值的一生#5] 的 guard 模式）。防循環：`Rc` 互相引用會讓計數永不歸零（memory leak）——Python 有分代 cycle GC 專收互指、`Rc` 沒有，解法是 `Rc::downgrade` 成 `Weak`。NT 的 engine 迴圈引用場景正是這樣做的：`Rc::downgrade(engine)` 包成 `WeakCell`（`crates/risk/src/engine/mod.rs:146`、`crates/data/src/engine/handlers.rs:45`），handler 持弱引用、升級失敗即優雅退出。",
-      "pattern": "^impl\\ Drop\\ for\\ ControllerRequest<'_>\\ \\{$"
-    }
-  ]
+ "title": "04 - 共享所有權：Rc 與 Arc",
+ "description": "受眾：C++/Python 背景。本條對照 C++ shared_ptr/unique_ptr 與 CPython 引用計數，走讀 NT 源碼中共享所有權的形態：Rc 單執行緒共享、Rc<RefCell> 共享可變、Arc 跨執行緒、Box 獨佔 heap。\n上游溯源：The Rust Book ch15 Smart Pointers（https://doc.rust-lang.org/book/ch15-00-smart-pointers.html，Rc 專節 https://doc.rust-lang.org/book/ch15-04-rc.html）＋ ch16.3 Shared-State Concurrency（https://doc.rust-lang.org/book/ch16-03-shared-state.html）；NT docs/concepts/rust.md。",
+ "steps": [
+  {
+   "file": "crates/common/src/component.rs",
+   "line": 519,
+   "title": "register_component — Rc 進場",
+   "description": "Python（CPython）: 每個物件天生就是引用計數——`Py_INCREF` 就是 `Rc` 的計數（GIL 下是非原子遞增，更像 `Rc`；free-threading build 才是原子的）。C++: `shared_ptr` ≈ `Arc`（原子計數、跨執行緒）、`shared_ptr` 單執行緒沒有廉價版。↔ Rust 分三件：`Box`（獨佔 heap）、`Rc`（非原子計數，**單執行緒**共享）、`Arc`（原子計數，跨執行緒共享）。此處 `Rc::new(UnsafeCell::new(component))`：元件的所有權從註冊者手上轉為共享——誰最後放手誰負責釋放。",
+   "pattern": "^pub\\ fn\\ register_component<T>\\(component:\\ T\\)\\ ->\\ Rc<UnsafeCell<T>>$",
+   "x-codeReality": {
+    "symbol": "rust-analyzer cargo nautilus-common 0.66.0 component/register_component()."
+   }
+  },
+  {
+   "file": "crates/common/src/throttler.rs",
+   "line": 125,
+   "title": "Rc<RefCell<dyn Clock>>",
+   "description": "`clock: Rc<RefCell<dyn Clock>>`——單執行緒 shared mutable 的標準配方：多個 Throttler 共用同一個時鐘（`:354` 實讀 `self.clock.borrow().timestamp_ns()`）。C++: `shared_ptr<Clock>` 直接改（需自備 mutex）；Python: 天生就是這樣（每個屬性都是共享可變）。↔ Rust 拆兩層：`Rc` 管共享、`RefCell` 管可變——借用檢查從編譯期搬到 runtime（撞車 panic 而非 UB，見 [借用與可變參考：共享或獨佔#6]）。",
+   "pattern": "^[ \\t]*clock:\\ Rc<RefCell<dyn\\ Clock>>,$"
+  },
+  {
+   "file": "crates/common/src/timer.rs",
+   "line": 210,
+   "title": "clone 增計數，O(1)",
+   "description": "`Rc::clone` 的成本是計數 +1（O(1)），**不是深複製**——`TimeEventCallback` 三 variant 的 clone（`timer.rs:201-206`，兩個 `Arc` 一個 `Rc`）都是這個語意。C++ shared_ptr 複製同 O(1)；最大差異在 Rust 的 `.clone()` 呼叫點在源碼上**顯式可見**，code review 時共享行為無所遁形，C++ 複製 shared_ptr 也顯式、但裸指標複製與它外形無異。Python: 賦值即計數 +1，且你看不見。注意 `Rc` 是非原子計數——跨執行緒要用 `Arc`（下一步）。",
+   "pattern": "^impl\\ Clone\\ for\\ TimeEventCallback\\ \\{$"
+  },
+  {
+   "file": "crates/common/src/cache/quote.rs",
+   "line": 41,
+   "title": "Arc<RwLock> — 由你決定",
+   "description": "QuoteCache 的 doc comment 直接寫出設計哲學：「not thread-safe. If shared across threads, wrap it in `Arc<RwLock<QuoteCache>>` or `Arc<Mutex<QuoteCache>>`」。↔ C++: `shared_ptr<QuoteCache>` + 自備鎖，全靠紀律；Python: GIL 代你序列化（也是代價）。Rust 把「誰能變誰」的決策從 struct 作者移交給**使用者**——**領域模型型別**零內部可變性（`RwLock` 欄位在 model/core/trading 不存在），共享與同步的複雜度只出現在真正需要的呼叫端（common 基礎設施的 `RefCell` 註冊表是另一層故事，見第二條第六步）。",
+   "pattern": "^[ \\t]*///\\ synchronization\\ primitive\\ such\\ as\\ `Arc<RwLock<QuoteCache>>`\\ or\\ `Arc<Mutex<QuoteCache>>`\\.$"
+  },
+  {
+   "file": "crates/common/src/clock.rs",
+   "line": 274,
+   "title": "Box — 獨佔的第三兄弟",
+   "description": "`Box<dyn Fn() -> UnixNanos + 'a>`——`Box` ≈ C++ `unique_ptr`：獨佔、heap 配置、這裡是為了型別抹除（`dyn`）。C++: 型別抹除同 `std::function`，但 `std::function` **可複製**（連 target 一起拷）；`Box<dyn Fn>` move-only、不可 Clone——更貼切的對照是 C++23 的 `std::move_only_function`。dangling capture 是兩者共同的經典炸彈，Rust 用 `+ 'a` 編譯期擋下。三兄弟對照：C++ 兩件（unique_ptr/shared_ptr）映射 Rust 三件——Box→unique_ptr、Rc→shared_ptr 的非原子版（C++ 標準庫沒有）、Arc→shared_ptr。Python: 一律引用計數，沒有這層選擇。",
+   "pattern": "^[ \\t]*timestamp_ns:\\ Box<dyn\\ Fn\\(\\)\\ ->\\ UnixNanos\\ \\+\\ 'a>,$"
+  },
+  {
+   "file": "crates/network/src/mode.rs",
+   "line": 379,
+   "title": "共用狀態的釋放協調",
+   "description": "`ControllerRequest<'_>` 的 drop：`fetch_sub` 遞減共享請求計數、歸零且 closed 才 abort——共享狀態的**釋放**也需要協調，而 Rust 把協調掛在 Drop 上讓它散不掉（見 [所有權與 move：值的一生#5] 的 guard 模式）。防循環：`Rc` 互相引用會讓計數永不歸零（memory leak）——Python 有分代 cycle GC 專收互指、`Rc` 沒有，解法是 `Rc::downgrade` 成 `Weak`。NT 的 engine 迴圈引用場景正是這樣做的：`Rc::downgrade(engine)` 包成 `WeakCell`（`crates/risk/src/engine/mod.rs:146`、`crates/data/src/engine/handlers.rs:45`），handler 持弱引用、升級失敗即優雅退出。",
+   "pattern": "^impl\\ Drop\\ for\\ ControllerRequest<'_>\\ \\{$"
+  }
+ ]
 }

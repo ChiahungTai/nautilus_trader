@@ -45,10 +45,13 @@
   },
   {
    "file": "crates/data/src/option_chains/manager.rs",
-   "line": 374,
+   "line": 392,
    "title": "handle_greeks：事件旅程的心臟",
    "description": "一條 venue Greeks 的完整路由：過期檢查（過期推 `ExpireInstrument` deferred command——**chain 的 teardown 是事件驅動不是輪詢**，由 DataEngine 的 `drain_deferred_commands` engine/mod.rs:2943 統一執行）→ 餵 `AtmTracker` 更新 forward price → `aggregator.update_greeks` → `maybe_bootstrap`（**首次 ATM 到達時才啟動 active set**）→ raw mode 立即 `publish_slice`。",
-   "pattern": "^[ \\t]*pub\\ fn\\ handle_greeks\\(\\&mut\\ self,\\ greeks:\\ \\&OptionGreeks\\)\\ \\{[ \\t]*$"
+   "pattern": "^[ \\t]*pub\\ fn\\ handle_greeks\\(\\&mut\\ self,\\ greeks:\\ \\&OptionGreeks\\)\\ \\{[ \\t]*$",
+   "x-codeReality": {
+    "symbol": "rust-analyzer cargo nautilus-data 0.66.0 option_chains/manager/impl#[OptionChainManager]handle_greeks()."
+   }
   },
   {
    "file": "crates/model/src/data/option_chain.rs",
@@ -80,10 +83,13 @@
   },
   {
    "file": "crates/common/src/greeks.rs",
-   "line": 936,
+   "line": 1078,
    "title": "portfolio_greeks：聚合終點＆縫點",
    "description": "從 cache 取 open positions（:977），依 `underlyings`（symbol 前綴比對，:990-999）/`venue`/`strategy_id`/`side` 過濾，逐倉 `instrument_greeks` 後以 signed quantity 加總成 `PortfolioGreeks`（model/data/greeks.rs:507）。**兩條路徑的分工**：venue 路徑要手動迭代 `OptionChainSlice`、本地路徑在此一次完成；`PortfolioGreeks` 的 `rho` 恆為 0（本地計算器已知限制）。**縫點**：① model .pyi:3641 `class OptionGreeks` 的 Python 建構子把 Rust 內嵌的 `greeks: OptionGreekValues` **攤平成 delta/gamma/vega/theta/rho 五個獨立 float 參數**——閱讀 .pyi 不能反推 Rust 欄位形狀；② common .pyi:1136 `class GreeksCalculator` 的 `instrument_greeks` 回 `GreeksData | None`（warm-up 缺價走 None）且**沒有 Rust 版的 `publish_greeks` 參數**——Python surface 刻意收窄。\n\n系列導航：instrument 定義層 → ［Instruments 與 synthetics］[Instruments 與 synthetics：可交易標的的定義層#1]；topic 家族 → ［MessageBus 路由］[MessageBus 路由：typed router、endpoint 與 topic 命名真相源#1]；positions 過濾 → ［Portfolio 與會計］[Portfolio 與會計：成交如何變成損益#1]。",
-   "pattern": "^[ \\t]*pub\\ fn\\ portfolio_greeks\\([ \\t]*$"
+   "pattern": "^[ \\t]*pub\\ fn\\ portfolio_greeks\\([ \\t]*$",
+   "x-codeReality": {
+    "symbol": "rust-analyzer cargo nautilus-common 0.66.0 greeks/impl#[GreeksCalculator]portfolio_greeks()."
+   }
   }
  ]
 }

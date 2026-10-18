@@ -11,24 +11,33 @@
   },
   {
    "file": "crates/event_store/src/kernel.rs",
-   "line": 500,
+   "line": 498,
    "title": "├── boot_with_options()",
    "description": "graph ✓ 行號一致\n文檔錨 crates/event_store/src/kernel.rs:500\n註：EventStoreLifecycle boot：先 recover_predecessors 掃 crashed predecessor",
-   "pattern": "^[ \\t]*pub\\ fn\\ boot_with_options\\([ \\t]*$"
+   "pattern": "^[ \\t]*pub\\ fn\\ boot_with_options\\([ \\t]*$",
+   "x-codeReality": {
+    "symbol": "rust-analyzer cargo nautilus-event-store 0.66.0 kernel/impl#[EventStoreLifecycle]boot_with_options()."
+   }
   },
   {
    "file": "crates/event_store/src/kernel.rs",
-   "line": 943,
+   "line": 936,
    "title": "└── open_run_with_options()",
    "description": "graph ✓ 行號一致\n文檔錨 crates/event_store/src/kernel.rs:943\n註：開 run 主體：backend opener＋encoder registry 解析→建 manifest→開 session（生產入口 EventStoreLifecycle::open() :544 → 此函式）",
-   "pattern": "^[ \\t]*pub\\ fn\\ open_run_with_options\\([ \\t]*$"
+   "pattern": "^[ \\t]*pub\\ fn\\ open_run_with_options\\([ \\t]*$",
+   "x-codeReality": {
+    "symbol": "rust-analyzer cargo nautilus-event-store 0.66.0 kernel/open_run_with_options()."
+   }
   },
   {
    "file": "crates/event_store/src/kernel.rs",
-   "line": 1103,
+   "line": 1096,
    "title": "    └── build_manifest()",
    "description": "graph ✓ 行號一致\n文檔錨 crates/event_store/src/kernel.rs:1103\n註：RunIdentity.seed→RunManifest.seed 複製點（run 開啟時持久化）",
-   "pattern": "^[ \\t]*fn\\ build_manifest\\([ \\t]*$"
+   "pattern": "^[ \\t]*fn\\ build_manifest\\([ \\t]*$",
+   "x-codeReality": {
+    "symbol": "rust-analyzer cargo nautilus-event-store 0.66.0 kernel/build_manifest()."
+   }
   },
   {
    "file": "crates/system/src/event_store.rs",

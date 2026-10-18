@@ -18,10 +18,13 @@
   },
   {
    "file": "crates/risk/src/engine/mod.rs",
-   "line": 580,
+   "line": 587,
    "title": "handle_submit_order：檢查鏈入口",
    "description": ":581 bypass 直送 execution；:598-624 reduce-only（`would_reduce_only`——**position 不存在也 deny `PositionNotFound`**）；:631 instrument 不存在 deny；:642 `check_order`（單檔規格）；:646 `check_orders_risk`（帳戶層）；:651 `execution_gateway`（狀態＋節流）。**一張訂單被擋下的所有理由按順序排列於此**，每個 deny 分支各自帶 `OrderDeniedReason` variant。",
-   "pattern": "^[ \\t]*fn\\ handle_submit_order\\(\\&mut\\ self,\\ command:\\ SubmitOrder\\)\\ \\{[ \\t]*$"
+   "pattern": "^[ \\t]*fn\\ handle_submit_order\\(\\&mut\\ self,\\ command:\\ SubmitOrder\\)\\ \\{[ \\t]*$",
+   "x-codeReality": {
+    "symbol": "rust-analyzer cargo nautilus-risk 0.66.0 engine/impl#[RiskEngine]handle_submit_order()."
+   }
   },
   {
    "file": "crates/risk/src/engine/mod.rs",
@@ -31,10 +34,13 @@
   },
   {
    "file": "crates/risk/src/engine/mod.rs",
-   "line": 1021,
+   "line": 1326,
    "title": "check_orders_risk_for_account：帳戶層風控",
    "description": ":1030 引擎級 `max_notional_per_order` 換算 quote currency；:1055 market order 取不到價 → deny `MarketPriceUnavailable`；:1098-1114 按帳戶型別取 `balance_free`；:1122-1150 查 open positions 扣 pending sells **算可用量防超賣**；cash/wallet 帳戶走 `check_cash_sell_balance`（:1900）。**帳戶缺失不是全面 deny**（:1080-1096 只 debug log——回測/無帳戶場景的寬容設計）。",
-   "pattern": "^[ \\t]*fn\\ check_orders_risk_for_account\\([ \\t]*$"
+   "pattern": "^[ \\t]*fn\\ check_orders_risk_for_account\\([ \\t]*$",
+   "x-codeReality": {
+    "symbol": "rust-analyzer cargo nautilus-risk 0.66.0 engine/impl#[RiskEngine]check_orders_risk_for_account()."
+   }
   },
   {
    "file": "crates/risk/src/engine/mod.rs",
@@ -52,10 +58,13 @@
   },
   {
    "file": "crates/risk/src/engine/mod.rs",
-   "line": 432,
+   "line": 421,
    "title": "set_trading_state：沒有 production 呼叫者的剎車",
    "description": "冪等保護（同狀態僅警告，:433-436）、切換後組 `TradingStateChanged` 事件 publish 到 `events.risk` topic（:447，事件帶 `config_as_map()` 快照）。**全 repo 僅測試呼叫**（crates/risk/tests/risk_engine.rs:1095）——live node、controller、Python 端都未暴露：TradingState 切換目前是 `kernel.risk_engine` 的 **Rust 手動 API**。",
-   "pattern": "^[ \\t]*pub\\ fn\\ set_trading_state\\(\\&mut\\ self,\\ state:\\ TradingState\\)\\ \\{[ \\t]*$"
+   "pattern": "^[ \\t]*pub\\ fn\\ set_trading_state\\(\\&mut\\ self,\\ state:\\ TradingState\\)\\ \\{[ \\t]*$",
+   "x-codeReality": {
+    "symbol": "rust-analyzer cargo nautilus-risk 0.66.0 engine/impl#[RiskEngine]set_trading_state()."
+   }
   },
   {
    "file": "crates/common/src/throttler.rs",
@@ -73,10 +82,13 @@
   },
   {
    "file": "crates/risk/src/engine/mod.rs",
-   "line": 2075,
+   "line": 1827,
    "title": "deny_order：發事件而非同步拒絕",
    "description": ":2082 guard 只對 `OrderStatus::Initialized` 的單生效；:2089-2090 cache 沒有就補 add；:2097 建 `OrderDenied` 事件；:2108-2109 送 `exec_engine_process` endpoint。**deny 的收尾是「發事件」**——OrderDenied 進 ExecEngine 狀態機、策略稍後在 handler 收到（不論成敗都走 `events.order.{strategy_id}` 回流）；這解釋了整條鏈為何全部是非同步 message-bus 往返。",
-   "pattern": "^[ \\t]*fn\\ deny_order\\(\\&self,\\ order:\\ \\&OrderAny,\\ reason:\\ \\&str\\)\\ \\{[ \\t]*$"
+   "pattern": "^[ \\t]*fn\\ deny_order\\(\\&self,\\ order:\\ \\&OrderAny,\\ reason:\\ \\&str\\)\\ \\{[ \\t]*$",
+   "x-codeReality": {
+    "symbol": "rust-analyzer cargo nautilus-risk 0.66.0 engine/impl#[RiskEngine]deny_order()."
+   }
   },
   {
    "file": "crates/risk/src/engine/mod.rs",

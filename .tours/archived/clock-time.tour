@@ -69,21 +69,30 @@
    "line": 60,
    "title": "kernel 分流點：ClockFactory::for_environment",
    "description": ":61-64 的 match——`Backtest => TestClock::new()`、`Live | Sandbox => LiveClock::default()`；primary clock 用 `OnceCell` memoize（:70），`create_component_clock`（:75）每次新建。**環境決定時間本質**；memoize primary 但 component clock 各自新建——「共享時間、隔離 callback」的設計核心。",
-   "pattern": "^[ \\t]*pub\\ fn\\ for_environment\\(environment:\\ Environment\\)\\ \\->\\ Self\\ \\{[ \\t]*$"
+   "pattern": "^[ \\t]*pub\\ fn\\ for_environment\\(environment:\\ Environment\\)\\ \\->\\ Self\\ \\{[ \\t]*$",
+   "x-codeReality": {
+    "symbol": "rust-analyzer cargo nautilus-system 0.66.0 clock_factory/impl#[ClockFactory]for_environment()."
+   }
   },
   {
    "file": "crates/system/src/trader.rs",
-   "line": 303,
+   "line": 287,
    "title": "create_component_clock：每 actor 一顆獨立 clock",
    "description": "從 factory 取新 clock 存入 `self.clocks: IndexMap<ComponentId, ...>`（:150）；doc（:298-302）說明**每 component 獨立 clock 使 default callback 互不干擾**、backtest 引擎靠這批 clocks 做確定性推進。`add_actor`/`add_strategy` 都經此（［Strategy］[Strategy 生命週期：一個 Python subclass 背後的 Rust 引擎#1] 第 6 步、［Actor］[Actor 模式：DataActor、registry 與一個 bar 的 dispatch#1] 第 11 步的接線）。**注意 clock 本身無 name 欄位**——命名空間是 per-clock 的 timer-name 層級（跨 component 同名 timer 不衝突）。",
-   "pattern": "^[ \\t]*pub\\ fn\\ create_component_clock\\(\\&mut\\ self,\\ component_id:\\ ComponentId\\)\\ \\->\\ Rc<RefCell<dyn\\ Clock>>\\ \\{[ \\t]*$"
+   "pattern": "^[ \\t]*pub\\ fn\\ create_component_clock\\(\\&mut\\ self,\\ component_id:\\ ComponentId\\)\\ \\->\\ Rc<RefCell<dyn\\ Clock>>\\ \\{[ \\t]*$",
+   "x-codeReality": {
+    "symbol": "rust-analyzer cargo nautilus-system 0.66.0 trader/impl#[Trader]create_component_clock()."
+   }
   },
   {
    "file": "crates/backtest/src/engine.rs",
-   "line": 1417,
+   "line": 1673,
    "title": "主循環閉環：advance_time_impl＆縫點",
    "description": "對每顆 component clock 呼叫 `accumulator.advance_clock(clock, ts_now, false)`（:1423，經 :1887 downcast `expect(\"BacktestEngine requires TestClock\")` :1897），再由 accumulator heap 依序 `run_timer_handlers_at`（:1551，**先把所有 clock set_time 到事件時刻再跑 handler**——handler 內 `clock.timestamp_ns()` 看到的正是事件時間）。heap 順序鍵 ts_event → name → ts_init → **monotonic sequence**（accumulator.rs:44-52，取代隨機 UUID 作 tie-break——回測可重現的事件層保證）。**縫點**：python/nautilus_trader/common/__init__.pyi:615 **Python 面只有一個 `Clock` class**（`new_test()` static method、`set_timer_ns` 等）↔ crates/common/src/python/clock.rs:48 `PyClock(Rc<RefCell<dyn Clock>>)` 單一 class 統一包裝兩種實作（doc 明言 eliminating duplicated glue code；`set_time` 在 live clock 上呼叫會得到 \"only supported by test clocks\"，:92-93）——**v1 的 `TestClock()`/`LiveClock()` 直接建構慣例在 v2 消失**，且 PyClock 刻意不暴露 `__new__`（clocks 應從 Rust 建立）。TimeEvent 的 Python 面在 pyi:1601（歸屬 common，［Events］[Events：一筆 OrderFilled 的因果鏈之旅#1] 縫點）。\n\n系列導航：資料驅動 → ［Backtest 回測鏈］[Backtest 回測鏈：同一顆 kernel 的歷史資料驅動#1]；timer 消費者 → ［Bar 聚合器］[Bar 聚合器：從 tick 到 bar 的內部生成線#1]；wall-clock seam → ［DST］[DST：確定性模擬測試——seed、seam 與閘門#1]；component clock 接線 → ［Actor 模式］[Actor 模式：DataActor、registry 與一個 bar 的 dispatch#1]。",
-   "pattern": "^[ \\t]*fn\\ advance_time_impl\\([ \\t]*$"
+   "pattern": "^[ \\t]*fn\\ advance_time_impl\\([ \\t]*$",
+   "x-codeReality": {
+    "symbol": "rust-analyzer cargo nautilus-backtest 0.66.0 engine/impl#[BacktestEngine]advance_time_impl()."
+   }
   }
  ]
 }

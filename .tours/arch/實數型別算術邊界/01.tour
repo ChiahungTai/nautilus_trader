@@ -7,35 +7,50 @@
    "line": 51,
    "title": "Price::py_new()",
    "description": "graph ✓ 行號一致\n文檔錨 crates/model/src/python/types/price.rs:51\n註：Python __new__→new_checked；Err 轉 PyErr（策略層可捕捉）",
-   "pattern": "^[ \\t]*fn\\ py_new\\(value:\\ f64,\\ precision:\\ u8\\)\\ \\->\\ PyResult<Self>\\ \\{[ \\t]*$"
+   "pattern": "^[ \\t]*fn\\ py_new\\(value:\\ f64,\\ precision:\\ u8\\)\\ \\->\\ PyResult<Self>\\ \\{[ \\t]*$",
+   "x-codeReality": {
+    "symbol": "rust-analyzer cargo nautilus-model 0.66.0 python/types/price/impl#[Price]py_new()."
+   }
   },
   {
    "file": "crates/model/src/types/price.rs",
-   "line": 188,
+   "line": 195,
    "title": "└── Price::new_checked()",
    "description": "graph ✓ 行號一致\n文檔錨 crates/model/src/types/price.rs:188\n註：三段驗證：值域→精度上限→f64 轉 raw",
-   "pattern": "^[ \\t]*pub\\ fn\\ new_checked\\(value:\\ f64,\\ precision:\\ u8\\)\\ \\->\\ CorrectnessResult<Self>\\ \\{[ \\t]*$"
+   "pattern": "^[ \\t]*pub\\ fn\\ new_checked\\(value:\\ f64,\\ precision:\\ u8\\)\\ \\->\\ CorrectnessResult<Self>\\ \\{[ \\t]*$",
+   "x-codeReality": {
+    "symbol": "rust-analyzer cargo nautilus-model 0.66.0 types/price/impl#[Price]new_checked()."
+   }
   },
   {
    "file": "crates/core/src/correctness.rs",
-   "line": 627,
+   "line": 622,
    "title": "    ├── check_in_range_inclusive_f64()",
    "description": "graph ✓ 行號一致\n文檔錨 crates/core/src/correctness.rs:627\n註：[PRICE_MIN,PRICE_MAX] 夾擊（隱含 finite 檢查）",
-   "pattern": "^[ \\t]*pub\\ fn\\ check_in_range_inclusive_f64\\(value:\\ f64,\\ l:\\ f64,\\ r:\\ f64,\\ param:\\ \\&str\\)\\ \\->\\ Result<\\(\\)>\\ \\{[ \\t]*$"
+   "pattern": "^[ \\t]*pub\\ fn\\ check_in_range_inclusive_f64\\(value:\\ f64,\\ l:\\ f64,\\ r:\\ f64,\\ param:\\ \\&str\\)\\ \\->\\ Result<\\(\\)>\\ \\{[ \\t]*$",
+   "x-codeReality": {
+    "symbol": "rust-analyzer cargo nautilus-core 0.66.0 correctness/check_in_range_inclusive_f64()."
+   }
   },
   {
    "file": "crates/model/src/types/fixed.rs",
-   "line": 201,
+   "line": 195,
    "title": "    ├── check_fixed_precision()",
    "description": "graph ✓ 行號一致\n文檔錨 crates/model/src/types/fixed.rs:201\n註：precision 上限（defi=18／標準=9；Err 面）",
-   "pattern": "^[ \\t]*pub\\ fn\\ check_fixed_precision\\(precision:\\ u8\\)\\ \\->\\ CorrectnessResult<\\(\\)>\\ \\{[ \\t]*$"
+   "pattern": "^[ \\t]*pub\\ fn\\ check_fixed_precision\\(precision:\\ u8\\)\\ \\->\\ CorrectnessResult<\\(\\)>\\ \\{[ \\t]*$",
+   "x-codeReality": {
+    "symbol": "rust-analyzer cargo nautilus-model 0.66.0 types/fixed/check_fixed_precision()."
+   }
   },
   {
    "file": "crates/model/src/types/fixed.rs",
-   "line": 788,
+   "line": 934,
    "title": "    └── f64_to_fixed_i64()",
    "description": "graph ✓ 行號一致\n文檔錨 crates/model/src/types/fixed.rs:788\n註：.round()=half-away-from-zero；縮放溢出走 expect panic",
-   "pattern": "^[ \\t]*pub\\ fn\\ f64_to_fixed_i64\\(value:\\ f64,\\ precision:\\ u8\\)\\ \\->\\ i64\\ \\{[ \\t]*$"
+   "pattern": "^[ \\t]*pub\\ fn\\ f64_to_fixed_i64\\(value:\\ f64,\\ precision:\\ u8\\)\\ \\->\\ i64\\ \\{[ \\t]*$",
+   "x-codeReality": {
+    "symbol": "rust-analyzer cargo nautilus-model 0.66.0 types/fixed/f64_to_fixed_i64()."
+   }
   }
  ]
 }

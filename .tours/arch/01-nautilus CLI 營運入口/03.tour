@@ -7,14 +7,20 @@
    "line": 38,
    "title": "run_blockchain_command",
    "description": "graph ✓ 行號一致\n文檔錨 crates/cli/src/blockchain/mod.rs:38\n註：blockchain 四子命令分派",
-   "pattern": "^[ \\t]*pub\\(crate\\)\\ async\\ fn\\ run_blockchain_command\\(opt:\\ BlockchainOpt\\)\\ \\->\\ anyhow::Result<\\(\\)>\\ \\{[ \\t]*$"
+   "pattern": "^[ \\t]*pub\\(crate\\)\\ async\\ fn\\ run_blockchain_command\\(opt:\\ BlockchainOpt\\)\\ \\->\\ anyhow::Result<\\(\\)>\\ \\{[ \\t]*$",
+   "x-codeReality": {
+    "symbol": "rust-analyzer cargo nautilus-cli 0.66.0 blockchain/run_blockchain_command()."
+   }
   },
   {
    "file": "crates/cli/src/blockchain/sync.rs",
    "line": 30,
    "title": "└── run_sync_dex",
    "description": "graph ✓ 行號一致\n文檔錨 crates/cli/src/blockchain/sync.rs:30\n註：鏈／DEX 名驗證＋RPC fallback 鏈＋pool 同步編排",
-   "pattern": "^[ \\t]*pub\\(crate\\)\\ async\\ fn\\ run_sync_dex\\([ \\t]*$"
+   "pattern": "^[ \\t]*pub\\(crate\\)\\ async\\ fn\\ run_sync_dex\\([ \\t]*$",
+   "x-codeReality": {
+    "symbol": "rust-analyzer cargo nautilus-cli 0.66.0 blockchain/sync/run_sync_dex()."
+   }
   },
   {
    "file": "crates/adapters/blockchain/src/data/core.rs",
@@ -25,31 +31,43 @@
   },
   {
    "file": "crates/adapters/blockchain/src/data/core.rs",
-   "line": 229,
+   "line": 237,
    "title": "    ├── initialize_cache_database",
    "description": "graph ✓ 行號一致\n文檔錨 crates/adapters/blockchain/src/data/core.rs:229\n註：Postgres cache DB 就緒",
-   "pattern": "^[ \\t]*pub\\ async\\ fn\\ initialize_cache_database\\(\\&mut\\ self\\)\\ \\{[ \\t]*$"
+   "pattern": "^[ \\t]*pub\\ async\\ fn\\ initialize_cache_database\\(\\&mut\\ self\\)\\ \\{[ \\t]*$",
+   "x-codeReality": {
+    "symbol": "rust-analyzer cargo nautilus-blockchain 0.66.0 data/core/impl#[BlockchainDataClientCore]initialize_cache_database()."
+   }
   },
   {
    "file": "crates/adapters/blockchain/src/cache/mod.rs",
-   "line": 224,
+   "line": 269,
    "title": "    ├── initialize_chain",
    "description": "graph ✓ 行號一致\n文檔錨 crates/adapters/blockchain/src/cache/mod.rs:224\n註：chain 層 cache 初始化",
-   "pattern": "^[ \\t]*pub\\ async\\ fn\\ initialize_chain\\(\\&mut\\ self\\)\\ \\{[ \\t]*$"
+   "pattern": "^[ \\t]*pub\\ async\\ fn\\ initialize_chain\\(\\&mut\\ self\\)\\ \\{[ \\t]*$",
+   "x-codeReality": {
+    "symbol": "rust-analyzer cargo nautilus-blockchain 0.66.0 cache/impl#[BlockchainCache]initialize_chain()."
+   }
   },
   {
    "file": "crates/adapters/blockchain/src/data/core.rs",
-   "line": 1371,
+   "line": 1402,
    "title": "    ├── register_dex_exchange",
    "description": "graph ✓ 行號一致\n文檔錨 crates/adapters/blockchain/src/data/core.rs:1371\n註：註冊 DEX exchange",
-   "pattern": "^[ \\t]*pub\\ async\\ fn\\ register_dex_exchange\\(\\&mut\\ self,\\ dex_id:\\ DexType\\)\\ \\->\\ anyhow::Result<\\(\\)>\\ \\{[ \\t]*$"
+   "pattern": "^[ \\t]*pub\\ async\\ fn\\ register_dex_exchange\\(\\&mut\\ self,\\ dex_id:\\ DexType\\)\\ \\->\\ anyhow::Result<\\(\\)>\\ \\{[ \\t]*$",
+   "x-codeReality": {
+    "symbol": "rust-analyzer cargo nautilus-blockchain 0.66.0 data/core/impl#[BlockchainDataClientCore]register_dex_exchange()."
+   }
   },
   {
    "file": "crates/adapters/blockchain/src/data/core.rs",
-   "line": 1336,
+   "line": 1367,
    "title": "    └── sync_exchange_pools",
    "description": "graph ✓ 行號一致\n文檔錨 crates/adapters/blockchain/src/data/core.rs:1336\n註：PoolCreated log 掃描→pool 全量同步",
-   "pattern": "^[ \\t]*pub\\ async\\ fn\\ sync_exchange_pools\\([ \\t]*$"
+   "pattern": "^[ \\t]*pub\\ async\\ fn\\ sync_exchange_pools\\([ \\t]*$",
+   "x-codeReality": {
+    "symbol": "rust-analyzer cargo nautilus-blockchain 0.66.0 data/core/impl#[BlockchainDataClientCore]sync_exchange_pools()."
+   }
   }
  ]
 }

@@ -4,17 +4,23 @@
  "steps": [
   {
    "file": "crates/data/src/engine/mod.rs",
-   "line": 293,
+   "line": 336,
    "title": "register_msgbus_handlers",
    "description": "graph ✓ 行號一致\n文檔錨 crates/data/src/engine/mod.rs:293\n註：DataEngine 啟動註冊全部 endpoints",
-   "pattern": "^[ \\t]*pub\\ fn\\ register_msgbus_handlers\\(engine:\\ \\&Rc<RefCell<Self>>\\)\\ \\{[ \\t]*$"
+   "pattern": "^[ \\t]*pub\\ fn\\ register_msgbus_handlers\\(engine:\\ \\&Rc<RefCell<Self>>\\)\\ \\{[ \\t]*$",
+   "x-codeReality": {
+    "symbol": "rust-analyzer cargo nautilus-data 0.66.0 engine/impl#[DataEngine]register_msgbus_handlers()."
+   }
   },
   {
    "file": "crates/common/src/msgbus/api.rs",
-   "line": 163,
+   "line": 166,
    "title": "├── register_data_command_endpoint",
    "description": "graph ✓ 行號一致\n文檔錨 crates/common/src/msgbus/api.rs:163\n註：typed endpoint（ownership）——endpoints_data_commands",
-   "pattern": "^[ \\t]*pub\\ fn\\ register_data_command_endpoint\\([ \\t]*$"
+   "pattern": "^[ \\t]*pub\\ fn\\ register_data_command_endpoint\\([ \\t]*$",
+   "x-codeReality": {
+    "symbol": "rust-analyzer cargo nautilus-common 0.66.0 msgbus/api/register_data_command_endpoint()."
+   }
   },
   {
    "file": "crates/common/src/msgbus/typed_endpoints.rs",
@@ -32,31 +38,43 @@
   },
   {
    "file": "crates/common/src/msgbus/api.rs",
-   "line": 75,
+   "line": 78,
    "title": "└── register_any",
    "description": "graph ✓ 行號一致\n文檔錨 crates/common/src/msgbus/api.rs:75\n註：Any endpoint：DataEngine.process 多型入口",
-   "pattern": "^[ \\t]*pub\\ fn\\ register_any\\(endpoint:\\ MStr<Endpoint>,\\ handler:\\ ShareableMessageHandler\\)\\ \\{[ \\t]*$"
+   "pattern": "^[ \\t]*pub\\ fn\\ register_any\\(endpoint:\\ MStr<Endpoint>,\\ handler:\\ ShareableMessageHandler\\)\\ \\{[ \\t]*$",
+   "x-codeReality": {
+    "symbol": "rust-analyzer cargo nautilus-common 0.66.0 msgbus/api/register_any()."
+   }
   },
   {
    "file": "crates/common/src/msgbus/api.rs",
-   "line": 1464,
+   "line": 1440,
    "title": "send_data_command",
    "description": "graph ✓ 行號一致\n文檔錨 crates/common/src/msgbus/api.rs:1464\n註：訂閱/請求 command 的點對點送達",
-   "pattern": "^[ \\t]*pub\\ fn\\ send_data_command\\(endpoint:\\ MStr<Endpoint>,\\ command:\\ DataCommand\\)\\ \\{[ \\t]*$"
+   "pattern": "^[ \\t]*pub\\ fn\\ send_data_command\\(endpoint:\\ MStr<Endpoint>,\\ command:\\ DataCommand\\)\\ \\{[ \\t]*$",
+   "x-codeReality": {
+    "symbol": "rust-analyzer cargo nautilus-common 0.66.0 msgbus/api/send_data_command()."
+   }
   },
   {
    "file": "crates/common/src/msgbus/api.rs",
-   "line": 1557,
+   "line": 1533,
    "title": "├── send_endpoint_owned_counted",
    "description": "graph ✓ 行號一致\n文檔錨 crates/common/src/msgbus/api.rs:1557\n註：查 map→tap→handler.handle；缺 endpoint 僅 log error",
-   "pattern": "^[ \\t]*fn\\ send_endpoint_owned_counted<T:\\ 'static,\\ F>\\([ \\t]*$"
+   "pattern": "^[ \\t]*fn\\ send_endpoint_owned_counted<T:\\ 'static,\\ F>\\([ \\t]*$",
+   "x-codeReality": {
+    "symbol": "rust-analyzer cargo nautilus-common 0.66.0 msgbus/api/send_endpoint_owned_counted()."
+   }
   },
   {
    "file": "crates/common/src/msgbus/api.rs",
-   "line": 1331,
+   "line": 1318,
    "title": "└── send_any",
    "description": "graph ✓ 行號一致\n文檔錨 crates/common/src/msgbus/api.rs:1331\n註：Any 軌對照組：送達前不做任何型別檢查",
-   "pattern": "^[ \\t]*pub\\ fn\\ send_any\\(endpoint:\\ MStr<Endpoint>,\\ message:\\ \\&dyn\\ Any\\)\\ \\{[ \\t]*$"
+   "pattern": "^[ \\t]*pub\\ fn\\ send_any\\(endpoint:\\ MStr<Endpoint>,\\ message:\\ \\&dyn\\ Any\\)\\ \\{[ \\t]*$",
+   "x-codeReality": {
+    "symbol": "rust-analyzer cargo nautilus-common 0.66.0 msgbus/api/send_any()."
+   }
   }
  ]
 }

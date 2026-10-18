@@ -11,45 +11,63 @@
   },
   {
    "file": "crates/model/src/types/money.rs",
-   "line": 421,
+   "line": 458,
    "title": "├── Money::as_decimal()",
    "description": "graph ✓ 行號一致\n文檔錨 crates/model/src/types/money.rs:421\n註：raw 縮至 currency precision→Decimal",
-   "pattern": "^[ \\t]*pub\\ fn\\ as_decimal\\(\\&self\\)\\ \\->\\ Decimal\\ \\{[ \\t]*$"
+   "pattern": "^[ \\t]*pub\\ fn\\ as_decimal\\(\\&self\\)\\ \\->\\ Decimal\\ \\{[ \\t]*$",
+   "x-codeReality": {
+    "symbol": "rust-analyzer cargo nautilus-model 0.66.0 types/money/impl#[Money]as_decimal()."
+   }
   },
   {
    "file": "crates/model/src/types/fixed.rs",
-   "line": 253,
+   "line": 338,
    "title": "│   └── scaled_raw_to_decimal()",
    "description": "graph ✓ 行號一致\n文檔錨 crates/model/src/types/fixed.rs:253\n註：96-bit mantissa 溢位→拆 whole+fraction 防 panic",
-   "pattern": "^[ \\t]*pub\\(crate\\)\\ fn\\ scaled_raw_to_decimal\\(scaled_raw:\\ i128,\\ precision:\\ u8\\)\\ \\->\\ Decimal\\ \\{[ \\t]*$"
+   "pattern": "^[ \\t]*pub\\(crate\\)\\ fn\\ scaled_raw_to_decimal\\(scaled_raw:\\ i128,\\ precision:\\ u8\\)\\ \\->\\ Decimal\\ \\{[ \\t]*$",
+   "x-codeReality": {
+    "symbol": "rust-analyzer cargo nautilus-model 0.66.0 types/fixed/scaled_raw_to_decimal()."
+   }
   },
   {
    "file": "crates/model/src/types/quantity.rs",
-   "line": 410,
+   "line": 441,
    "title": "├── Quantity::as_decimal()",
    "description": "graph ✓ 行號一致\n文檔錨 crates/model/src/types/quantity.rs:410\n註：quantity 側同構轉換",
-   "pattern": "^[ \\t]*pub\\ fn\\ as_decimal\\(\\&self\\)\\ \\->\\ Decimal\\ \\{[ \\t]*$"
+   "pattern": "^[ \\t]*pub\\ fn\\ as_decimal\\(\\&self\\)\\ \\->\\ Decimal\\ \\{[ \\t]*$",
+   "x-codeReality": {
+    "symbol": "rust-analyzer cargo nautilus-model 0.66.0 types/quantity/impl#[Quantity]as_decimal()."
+   }
   },
   {
    "file": "crates/model/src/types/money.rs",
-   "line": 462,
+   "line": 537,
    "title": "└── Money::from_decimal()",
    "description": "graph ✓ 行號一致\n文檔錨 crates/model/src/types/money.rs:462\n註：Decimal 回填 raw（此邊界起恢復 fixed 保證）",
-   "pattern": "^[ \\t]*pub\\ fn\\ from_decimal\\(decimal:\\ Decimal,\\ currency:\\ Currency\\)\\ \\->\\ CorrectnessResult<Self>\\ \\{[ \\t]*$"
+   "pattern": "^[ \\t]*pub\\ fn\\ from_decimal\\(decimal:\\ Decimal,\\ currency:\\ Currency\\)\\ \\->\\ CorrectnessResult<Self>\\ \\{[ \\t]*$",
+   "x-codeReality": {
+    "symbol": "rust-analyzer cargo nautilus-model 0.66.0 types/money/impl#[Money]from_decimal()."
+   }
   },
   {
    "file": "crates/model/src/types/fixed.rs",
-   "line": 694,
+   "line": 840,
    "title": "    └── mantissa_exponent_to_fixed_i128()",
    "description": "graph ✓ 行號一致\n文檔錨 crates/model/src/types/fixed.rs:694\n註：純整數核心（Money/Price/Quantity 三型別共用）",
-   "pattern": "^[ \\t]*pub\\ fn\\ mantissa_exponent_to_fixed_i128\\([ \\t]*$"
+   "pattern": "^[ \\t]*pub\\ fn\\ mantissa_exponent_to_fixed_i128\\([ \\t]*$",
+   "x-codeReality": {
+    "symbol": "rust-analyzer cargo nautilus-model 0.66.0 types/fixed/mantissa_exponent_to_fixed_i128()."
+   }
   },
   {
    "file": "crates/model/src/types/fixed.rs",
-   "line": 658,
+   "line": 804,
    "title": "        └── bankers_round()",
    "description": "graph ✓ 行號一致\n文檔錨 crates/model/src/types/fixed.rs:658\n註：round-half-to-even——與 f64 邊界 .round() 並存點",
-   "pattern": "^[ \\t]*pub\\ fn\\ bankers_round\\(mantissa:\\ i128,\\ excess:\\ u32\\)\\ \\->\\ i128\\ \\{[ \\t]*$"
+   "pattern": "^[ \\t]*pub\\ fn\\ bankers_round\\(mantissa:\\ i128,\\ excess:\\ u32\\)\\ \\->\\ i128\\ \\{[ \\t]*$",
+   "x-codeReality": {
+    "symbol": "rust-analyzer cargo nautilus-model 0.66.0 types/fixed/bankers_round()."
+   }
   }
  ]
 }

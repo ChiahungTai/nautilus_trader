@@ -67,10 +67,13 @@
   },
   {
    "file": "crates/execution/src/matching_core.rs",
-   "line": 661,
+   "line": 580,
    "title": "        │           └── OrderMatchingCore::market_price_for_trigger",
    "description": "graph ✓ 行號一致\n文檔錨 crates/execution/src/matching_core.rs:661\n註：trigger_type 選參考價：LastPrice→last、預設→對側 quote",
-   "pattern": "^[ \\t]*fn\\ market_price_for_trigger\\([ \\t]*$"
+   "pattern": "^[ \\t]*fn\\ market_price_for_trigger\\([ \\t]*$",
+   "x-codeReality": {
+    "symbol": "rust-analyzer cargo nautilus-execution 0.66.0 matching_core/impl#[OrderMatchingCore]market_price_for_trigger()."
+   }
   },
   {
    "file": "crates/execution/src/matching_engine/mod.rs",
@@ -95,10 +98,13 @@
   },
   {
    "file": "crates/execution/src/matching_engine/mod.rs",
-   "line": 5772,
+   "line": 6883,
    "title": "        │   └── OrderMatchingEngine::trigger_limit_style_stop_order",
    "description": "graph ✓ 行號一致\n文檔錨 crates/execution/src/matching_engine/mod.rs:5772\n註：發 OrderTriggered（create_order_triggered :6157）後轉 fill_limit",
-   "pattern": "^[ \\t]*fn\\ trigger_limit_style_stop_order\\(\\&mut\\ self,\\ client_order_id:\\ ClientOrderId,\\ order:\\ OrderAny\\)\\ \\{[ \\t]*$"
+   "pattern": "^[ \\t]*fn\\ trigger_limit_style_stop_order\\(\\&mut\\ self,\\ client_order_id:\\ ClientOrderId,\\ order:\\ OrderAny\\)\\ \\{[ \\t]*$",
+   "x-codeReality": {
+    "symbol": "rust-analyzer cargo nautilus-execution 0.66.0 matching_engine/impl#[OrderMatchingEngine]trigger_limit_style_stop_order()."
+   }
   },
   {
    "file": "crates/execution/src/matching_core.rs",

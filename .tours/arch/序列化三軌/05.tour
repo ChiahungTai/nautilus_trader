@@ -4,31 +4,43 @@
  "steps": [
   {
    "file": "crates/common/src/msgbus/external/mod.rs",
-   "line": 59,
+   "line": 121,
    "title": "forward_external_message",
    "description": "graph ✓ 行號一致\n文檔錨 crates/common/src/msgbus/external/mod.rs:59\n註：msgbus 發布外部訊息（egress 唯一入口）",
-   "pattern": "^[ \\t]*fn\\ forward_external_message<T>\\(topic:\\ MStr<Topic>,\\ payload_type:\\ BusPayloadType,\\ message:\\ \\&T\\)[ \\t]*$"
+   "pattern": "^[ \\t]*fn\\ forward_external_message<T>\\(topic:\\ MStr<Topic>,\\ payload_type:\\ BusPayloadType,\\ message:\\ \\&T\\)[ \\t]*$",
+   "x-codeReality": {
+    "symbol": "rust-analyzer cargo nautilus-common 0.66.0 msgbus/external/forward_external_message()."
+   }
   },
   {
    "file": "crates/common/src/msgbus/core.rs",
-   "line": 499,
+   "line": 520,
    "title": "├── encoding_for",
    "description": "graph ✓ 行號一致\n文檔錨 crates/common/src/msgbus/core.rs:499\n註：依 payload 類別選 encoding（market_data/builtin 覆寫）",
-   "pattern": "^[ \\t]*pub\\(crate\\)\\ fn\\ encoding_for\\(\\&self,\\ payload_type:\\ BusPayloadType\\)\\ \\->\\ SerializationEncoding\\ \\{[ \\t]*$"
+   "pattern": "^[ \\t]*pub\\(crate\\)\\ fn\\ encoding_for\\(\\&self,\\ payload_type:\\ BusPayloadType\\)\\ \\->\\ SerializationEncoding\\ \\{[ \\t]*$",
+   "x-codeReality": {
+    "symbol": "rust-analyzer cargo nautilus-common 0.66.0 msgbus/core/impl#[MessageBus]encoding_for()."
+   }
   },
   {
    "file": "crates/common/src/msgbus/external/codec/mod.rs",
    "line": 51,
    "title": "└── serialize_payload",
    "description": "graph ✓ 行號一致\n文檔錨 crates/common/src/msgbus/external/codec/mod.rs:51\n註：四 codec 分派（json/msgpack/capnp/sbe）",
-   "pattern": "^[ \\t]*pub\\(super\\)\\ fn\\ serialize_payload<T>\\([ \\t]*$"
+   "pattern": "^[ \\t]*pub\\(super\\)\\ fn\\ serialize_payload<T>\\([ \\t]*$",
+   "x-codeReality": {
+    "symbol": "rust-analyzer cargo nautilus-common 0.66.0 msgbus/external/codec/serialize_payload()."
+   }
   },
   {
    "file": "crates/common/src/msgbus/external/codec/capnp.rs",
    "line": 129,
    "title": "    └── serialize_payload",
    "description": "graph ✓ 行號一致\n文檔錨 crates/common/src/msgbus/external/codec/capnp.rs:129\n註：capnp 枝：downcast+init_root+write_message",
-   "pattern": "^[ \\t]*pub\\(super\\)\\ fn\\ serialize_payload\\([ \\t]*$"
+   "pattern": "^[ \\t]*pub\\(super\\)\\ fn\\ serialize_payload\\([ \\t]*$",
+   "x-codeReality": {
+    "symbol": "rust-analyzer cargo nautilus-common 0.66.0 msgbus/external/codec/capnp/serialize_payload()."
+   }
   },
   {
    "file": "crates/serialization/src/capnp/conversions.rs",

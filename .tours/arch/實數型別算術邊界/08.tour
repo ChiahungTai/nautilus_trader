@@ -11,17 +11,23 @@
   },
   {
    "file": "crates/model/src/types/price.rs",
-   "line": 439,
+   "line": 475,
    "title": "└── Price::as_decimal()",
    "description": "graph ✓ 行號一致\n文檔錨 crates/model/src/types/price.rs:439\n註：raw 縮至 precision——顯示層的真相來源",
-   "pattern": "^[ \\t]*pub\\ fn\\ as_decimal\\(\\&self\\)\\ \\->\\ Decimal\\ \\{[ \\t]*$"
+   "pattern": "^[ \\t]*pub\\ fn\\ as_decimal\\(\\&self\\)\\ \\->\\ Decimal\\ \\{[ \\t]*$",
+   "x-codeReality": {
+    "symbol": "rust-analyzer cargo nautilus-model 0.66.0 types/price/impl#[Price]as_decimal()."
+   }
   },
   {
    "file": "crates/model/src/types/fixed.rs",
-   "line": 253,
+   "line": 338,
    "title": "    └── scaled_raw_to_decimal()",
    "description": "graph ✓ 行號一致\n文檔錨 crates/model/src/types/fixed.rs:253\n註：96-bit 邊界 fallback（whole+fraction 拆算）",
-   "pattern": "^[ \\t]*pub\\(crate\\)\\ fn\\ scaled_raw_to_decimal\\(scaled_raw:\\ i128,\\ precision:\\ u8\\)\\ \\->\\ Decimal\\ \\{[ \\t]*$"
+   "pattern": "^[ \\t]*pub\\(crate\\)\\ fn\\ scaled_raw_to_decimal\\(scaled_raw:\\ i128,\\ precision:\\ u8\\)\\ \\->\\ Decimal\\ \\{[ \\t]*$",
+   "x-codeReality": {
+    "symbol": "rust-analyzer cargo nautilus-model 0.66.0 types/fixed/scaled_raw_to_decimal()."
+   }
   }
  ]
 }

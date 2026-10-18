@@ -4,24 +4,33 @@
  "steps": [
   {
    "file": "crates/network/src/tls.rs",
-   "line": 33,
+   "line": 54,
    "title": "tcp_tls()",
    "description": "graph ✓ 行號一致\n文檔錨 crates/network/src/tls.rs:33\n註：socket client TLS 包裹入口（socket/client.rs:347 消費）；WS tungstenite 路徑的 TLS 在其 connector 內",
-   "pattern": "^[ \\t]*pub\\(crate\\)\\ async\\ fn\\ tcp_tls<S>\\([ \\t]*$"
+   "pattern": "^[ \\t]*pub\\(crate\\)\\ async\\ fn\\ tcp_tls<S>\\([ \\t]*$",
+   "x-codeReality": {
+    "symbol": "rust-analyzer cargo nautilus-network 0.66.0 tls/tcp_tls()."
+   }
   },
   {
    "file": "crates/network/src/tls.rs",
-   "line": 48,
+   "line": 69,
    "title": "└── wrap_stream()",
    "description": "graph ✓ 行號一致\n文檔錨 crates/network/src/tls.rs:48\n註：Mode::Plain 直通；Mode::Tls→rustls TlsConnector 握手（ServerName 驗證）",
-   "pattern": "^[ \\t]*async\\ fn\\ wrap_stream<S>\\([ \\t]*$"
+   "pattern": "^[ \\t]*async\\ fn\\ wrap_stream<S>\\([ \\t]*$",
+   "x-codeReality": {
+    "symbol": "rust-analyzer cargo nautilus-network 0.66.0 tls/wrap_stream()."
+   }
   },
   {
    "file": "crates/network/src/tls.rs",
-   "line": 87,
+   "line": 108,
    "title": "create_tls_config_from_certs_dir()",
    "description": "graph ✓ 行號一致\n文檔錨 crates/network/src/tls.rs:87\n註：certs 目錄→rustls ClientConfig：webpki roots＋排序後首把 private key＋可選 client auth",
-   "pattern": "^[ \\t]*pub\\(crate\\)\\ fn\\ create_tls_config_from_certs_dir\\([ \\t]*$"
+   "pattern": "^[ \\t]*pub\\(crate\\)\\ fn\\ create_tls_config_from_certs_dir\\([ \\t]*$",
+   "x-codeReality": {
+    "symbol": "rust-analyzer cargo nautilus-network 0.66.0 tls/create_tls_config_from_certs_dir()."
+   }
   },
   {
    "file": "crates/network/src/tls.rs",

@@ -29,31 +29,43 @@
   },
   {
    "file": "crates/execution/src/order_emulator/emulator.rs",
-   "line": 544,
+   "line": 560,
    "title": "handle_submit_order：「持有」的完整儀式",
    "description": ":564 `assert_ne!(emulation_trigger, Some(TriggerType::NoTrigger))`——送錯路徑直接 panic（crash-only，不靜默退回）；取/建 matching core → `add_order`（:702）→ 依 trigger type 訂閱 quotes/trades（:671-690）→ 狀態 Initialized 時建 `OrderEmulated::new`（:706）套回訂單。`OrderEmulated`（events/order/emulated.rs:48）是 cache 查詢 `orders_emulated` 的狀態基礎。",
-   "pattern": "^[ \\t]*pub\\ fn\\ handle_submit_order\\(\\&mut\\ self,\\ command:\\ \\&SubmitOrder\\)\\ \\{[ \\t]*$"
+   "pattern": "^[ \\t]*pub\\ fn\\ handle_submit_order\\(\\&mut\\ self,\\ command:\\ \\&SubmitOrder\\)\\ \\{[ \\t]*$",
+   "x-codeReality": {
+    "symbol": "rust-analyzer cargo nautilus-execution 0.66.0 order_emulator/emulator/impl#[OrderEmulator]handle_submit_order()."
+   }
   },
   {
    "file": "crates/execution/src/order_emulator/emulator.rs",
-   "line": 1021,
+   "line": 1053,
    "title": "on_quote_tick：被動消費的觸發評估",
    "description": "`set_bid_raw`/`set_ask_raw` 更新 core 後呼 `iterate_orders`（:1029）；`on_trade_tick`（:1038）用 `set_last_raw`。**emulator 不主動輪詢**——是被動消費 msgbus 上的 quote/trade tick。`iterate_orders`（:1059）**先 bids 後 asks**——:1060-1061 註解明言「cross-side contingencies (OCO/OUO) mutate state between sides」，迭代順序本身是 contingency 正確性的設計決策。",
-   "pattern": "^[ \\t]*pub\\ fn\\ on_quote_tick\\(\\&mut\\ self,\\ quote:\\ QuoteTick\\)\\ \\{[ \\t]*$"
+   "pattern": "^[ \\t]*pub\\ fn\\ on_quote_tick\\(\\&mut\\ self,\\ quote:\\ QuoteTick\\)\\ \\{[ \\t]*$",
+   "x-codeReality": {
+    "symbol": "rust-analyzer cargo nautilus-execution 0.66.0 order_emulator/emulator/impl#[OrderEmulator]on_quote_tick()."
+   }
   },
   {
    "file": "crates/execution/src/matching_core.rs",
-   "line": 562,
+   "line": 386,
    "title": "match_order：共用原件的觸發判定真身",
    "description": "停損類走 `match_stop_order`（:582，stop 比價 `market >= / <= trigger`、if-touched 反向）、限價類走 `match_limit_order`（:572），命中回 `MatchAction::TriggerStop/FillLimit`（:122）。**這顆 core 是共用原件**：`MatchingEngine` 的欄位就是 `core: OrderMatchingCore`（matching_engine/mod.rs:103）——**emulator 與模擬交易所是同一判定量式的兩個部署**，差異在 matching engine 另有 fill model、latency、book 深度。",
-   "pattern": "^[ \\t]*pub\\ fn\\ match_order\\(\\&self,\\ order:\\ \\&RestingOrder\\)\\ \\->\\ Option<MatchAction>\\ \\{[ \\t]*$"
+   "pattern": "^[ \\t]*pub\\ fn\\ match_order\\(\\&self,\\ order:\\ \\&RestingOrder\\)\\ \\->\\ Option<MatchAction>\\ \\{[ \\t]*$",
+   "x-codeReality": {
+    "symbol": "rust-analyzer cargo nautilus-execution 0.66.0 matching_core/impl#[OrderMatchingCore]match_order()."
+   }
   },
   {
    "file": "crates/execution/src/order_emulator/emulator.rs",
-   "line": 1225,
+   "line": 1222,
    "title": "trigger_stop_order：釋放類型對照表",
    "description": "依 order type 分流：`StopLimit | LimitIfTouched | TrailingStopLimit` → `fill_limit_order`；`StopMarket | MarketIfTouched | TrailingStopMarket` → `fill_market_order`（:1241-1248）——docs「Released type」表格（STOP_LIMIT→LIMIT、STOP_MARKET→MARKET…）的程式碼落點。上層 `dispatch_match_action`（:1118）是 `FillLimit`/`TriggerStop` 兩個 action 的分派器。trailing stop 另有獨立 activation 協程（:1678，未激活前以 inert 條目持有）。",
-   "pattern": "^[ \\t]*pub\\ fn\\ trigger_stop_order\\(\\&mut\\ self,\\ client_order_id:\\ ClientOrderId\\)\\ \\{[ \\t]*$"
+   "pattern": "^[ \\t]*pub\\ fn\\ trigger_stop_order\\(\\&mut\\ self,\\ client_order_id:\\ ClientOrderId\\)\\ \\{[ \\t]*$",
+   "x-codeReality": {
+    "symbol": "rust-analyzer cargo nautilus-execution 0.66.0 order_emulator/emulator/impl#[OrderEmulator]trigger_stop_order()."
+   }
   },
   {
    "file": "crates/execution/src/order_emulator/emulator.rs",

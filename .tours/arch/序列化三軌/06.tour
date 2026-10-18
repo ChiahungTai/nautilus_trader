@@ -7,14 +7,20 @@
    "line": 69,
    "title": "serialize_payload",
    "description": "graph ✓ 行號一致\n文檔錨 crates/common/src/msgbus/external/codec/sbe.rs:69\n註：SBE 枝分派（僅 market data 九型，其餘 Dropped）",
-   "pattern": "^[ \\t]*pub\\(super\\)\\ fn\\ serialize_payload\\([ \\t]*$"
+   "pattern": "^[ \\t]*pub\\(super\\)\\ fn\\ serialize_payload\\([ \\t]*$",
+   "x-codeReality": {
+    "symbol": "rust-analyzer cargo nautilus-common 0.66.0 msgbus/external/codec/sbe/serialize_payload()."
+   }
   },
   {
    "file": "crates/common/src/msgbus/external/codec/sbe.rs",
-   "line": 100,
+   "line": 92,
    "title": "└── serialize_payload_as",
    "description": "graph ✓ 行號一致\n文檔錨 crates/common/src/msgbus/external/codec/sbe.rs:100\n註：downcast+to_sbe（泛型共用人字）",
-   "pattern": "^[ \\t]*fn\\ serialize_payload_as<T>\\(type_name:\\ \\&str,\\ message:\\ \\&dyn\\ Any\\)\\ \\->\\ Result<Bytes,\\ PayloadCodecError>[ \\t]*$"
+   "pattern": "^[ \\t]*fn\\ serialize_payload_as<T>\\(type_name:\\ \\&str,\\ message:\\ \\&dyn\\ Any\\)\\ \\->\\ Result<Bytes,\\ PayloadCodecError>[ \\t]*$",
+   "x-codeReality": {
+    "symbol": "rust-analyzer cargo nautilus-common 0.66.0 msgbus/external/codec/sbe/serialize_payload_as()."
+   }
   },
   {
    "file": "crates/serialization/src/sbe/market.rs",
@@ -28,14 +34,20 @@
    "line": 198,
    "title": "        └── encode_into_uninit",
    "description": "graph ✓ 行號一致\n文檔錨 crates/serialization/src/sbe/market.rs:198\n註：uninit 寫入+尺寸 assert（load-bearing）",
-   "pattern": "^[ \\t]*fn\\ encode_into_uninit<T>\\([ \\t]*$"
+   "pattern": "^[ \\t]*fn\\ encode_into_uninit<T>\\([ \\t]*$",
+   "x-codeReality": {
+    "symbol": "rust-analyzer cargo nautilus-serialization 0.66.0 sbe/market/encode_into_uninit()."
+   }
   },
   {
    "file": "crates/serialization/src/sbe/market/common.rs",
    "line": 60,
    "title": "            ├── encode_header",
    "description": "graph ✓ 行號一致\n文檔錨 crates/serialization/src/sbe/market/common.rs:60\n註：blockLength/templateId/schemaId/version 各 u16 LE",
-   "pattern": "^[ \\t]*pub\\(super\\)\\ fn\\ encode_header\\([ \\t]*$"
+   "pattern": "^[ \\t]*pub\\(super\\)\\ fn\\ encode_header\\([ \\t]*$",
+   "x-codeReality": {
+    "symbol": "rust-analyzer cargo nautilus-serialization 0.66.0 sbe/market/common/encode_header()."
+   }
   },
   {
    "file": "crates/serialization/src/sbe/market/ticks.rs",
@@ -49,7 +61,10 @@
    "line": 119,
    "title": "                └── encode_price",
    "description": "graph ✓ 行號一致\n文檔錨 crates/serialization/src/sbe/market/common.rs:119\n註：raw i128 LE+precision u8——精度隨值",
-   "pattern": "^[ \\t]*pub\\(super\\)\\ fn\\ encode_price\\(writer:\\ \\&mut\\ SbeWriter<'_>,\\ price:\\ \\&Price\\)\\ \\{[ \\t]*$"
+   "pattern": "^[ \\t]*pub\\(super\\)\\ fn\\ encode_price\\(writer:\\ \\&mut\\ SbeWriter<'_>,\\ price:\\ \\&Price\\)\\ \\{[ \\t]*$",
+   "x-codeReality": {
+    "symbol": "rust-analyzer cargo nautilus-serialization 0.66.0 sbe/market/common/encode_price()."
+   }
   }
  ]
 }

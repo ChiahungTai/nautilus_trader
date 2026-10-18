@@ -4,10 +4,13 @@
  "steps": [
   {
    "file": "crates/backtest/src/python/node.rs",
-   "line": 57,
+   "line": 54,
    "title": "BacktestNode::py_new()",
    "description": "graph ✓ 行號一致\n文檔錨 crates/backtest/src/python/node.rs:57\n註：Python `BacktestNode(configs)` 進入點（PyO3）",
-   "pattern": "^[ \\t]*fn\\ py_new\\(configs:\\ Vec<BacktestRunConfig>\\)\\ \\->\\ PyResult<Self>\\ \\{[ \\t]*$"
+   "pattern": "^[ \\t]*fn\\ py_new\\(configs:\\ Vec<BacktestRunConfig>\\)\\ \\->\\ PyResult<Self>\\ \\{[ \\t]*$",
+   "x-codeReality": {
+    "symbol": "rust-analyzer cargo nautilus-backtest 0.66.0 python/node/impl#[BacktestNode]py_new()."
+   }
   },
   {
    "file": "crates/backtest/src/node.rs",
@@ -18,24 +21,33 @@
   },
   {
    "file": "crates/backtest/src/node.rs",
-   "line": 327,
+   "line": 353,
    "title": "    └── validate_configs()",
    "description": "graph ✓ 行號一致\n文檔錨 crates/backtest/src/node.rs:327\n註：單 config 限制／重複 ID／venue 對映／L2-L3 需 book data／start<=end",
-   "pattern": "^[ \\t]*fn\\ validate_configs\\(configs:\\ \\&\\[BacktestRunConfig\\]\\)\\ \\->\\ anyhow::Result<\\(\\)>\\ \\{[ \\t]*$"
+   "pattern": "^[ \\t]*fn\\ validate_configs\\(configs:\\ \\&\\[BacktestRunConfig\\]\\)\\ \\->\\ anyhow::Result<\\(\\)>\\ \\{[ \\t]*$",
+   "x-codeReality": {
+    "symbol": "rust-analyzer cargo nautilus-backtest 0.66.0 node/validate_configs()."
+   }
   },
   {
    "file": "crates/backtest/src/node.rs",
-   "line": 96,
+   "line": 104,
    "title": "BacktestNode::build()",
    "description": "graph ✓ 行號一致\n文檔錨 crates/backtest/src/node.rs:96\n註：逐 config 建 engine（raise_exception=false 時失敗僅 log skip）",
-   "pattern": "^[ \\t]*pub\\ fn\\ build\\(\\&mut\\ self\\)\\ \\->\\ anyhow::Result<\\(\\)>\\ \\{[ \\t]*$"
+   "pattern": "^[ \\t]*pub\\ fn\\ build\\(\\&mut\\ self\\)\\ \\->\\ anyhow::Result<\\(\\)>\\ \\{[ \\t]*$",
+   "x-codeReality": {
+    "symbol": "rust-analyzer cargo nautilus-backtest 0.66.0 node/impl#[BacktestNode]build()."
+   }
   },
   {
    "file": "crates/backtest/src/node.rs",
-   "line": 218,
+   "line": 248,
    "title": "└── build_engine()",
    "description": "graph ✓ 行號一致\n文檔錨 crates/backtest/src/node.rs:218\n註：venue config→SimulatedVenueConfig；data config→catalog instrument 載入",
-   "pattern": "^[ \\t]*fn\\ build_engine\\(config:\\ \\&BacktestRunConfig\\)\\ \\->\\ anyhow::Result<BacktestEngine>\\ \\{[ \\t]*$"
+   "pattern": "^[ \\t]*fn\\ build_engine\\(config:\\ \\&BacktestRunConfig\\)\\ \\->\\ anyhow::Result<BacktestEngine>\\ \\{[ \\t]*$",
+   "x-codeReality": {
+    "symbol": "rust-analyzer cargo nautilus-backtest 0.66.0 node/build_engine()."
+   }
   },
   {
    "file": "crates/backtest/src/engine.rs",
@@ -46,24 +58,33 @@
   },
   {
    "file": "crates/system/src/kernel.rs",
-   "line": 186,
+   "line": 303,
    "title": "    │   └── NautilusKernel::new()",
    "description": "graph ✓ 行號一致\n文檔錨 crates/system/src/kernel.rs:186\n註：kernel 組裝（cache／data-risk-exec 三引擎／trader）",
-   "pattern": "^[ \\t]*pub\\ fn\\ new<T:\\ NautilusKernelConfig\\ \\+\\ 'static>\\(name:\\ String,\\ config:\\ T\\)\\ \\->\\ anyhow::Result<Self>\\ \\{[ \\t]*$"
+   "pattern": "^[ \\t]*pub\\ fn\\ new<T:\\ NautilusKernelConfig\\ \\+\\ 'static>\\(name:\\ String,\\ config:\\ T\\)\\ \\->\\ anyhow::Result<Self>\\ \\{[ \\t]*$",
+   "x-codeReality": {
+    "symbol": "rust-analyzer cargo nautilus-system 0.66.0 kernel/impl#[NautilusKernel]new()."
+   }
   },
   {
    "file": "crates/system/src/clock_factory.rs",
    "line": 60,
    "title": "    │       └── ClockFactory::for_environment()",
    "description": "graph ✓ 行號一致\n文檔錨 crates/system/src/clock_factory.rs:60\n註：Environment::Backtest→TestClock（live 替換點）",
-   "pattern": "^[ \\t]*pub\\ fn\\ for_environment\\(environment:\\ Environment\\)\\ \\->\\ Self\\ \\{[ \\t]*$"
+   "pattern": "^[ \\t]*pub\\ fn\\ for_environment\\(environment:\\ Environment\\)\\ \\->\\ Self\\ \\{[ \\t]*$",
+   "x-codeReality": {
+    "symbol": "rust-analyzer cargo nautilus-system 0.66.0 clock_factory/impl#[ClockFactory]for_environment()."
+   }
   },
   {
    "file": "crates/backtest/src/engine.rs",
-   "line": 275,
+   "line": 280,
    "title": "    ├── BacktestEngine::add_venue()",
    "description": "graph ✓ 行號一致\n文檔錨 crates/backtest/src/engine.rs:275\n註：venue 註冊（重複 bail）；exchange＋exec client 接線",
-   "pattern": "^[ \\t]*pub\\ fn\\ add_venue\\(\\&mut\\ self,\\ config:\\ SimulatedVenueConfig\\)\\ \\->\\ anyhow::Result<\\(\\)>\\ \\{[ \\t]*$"
+   "pattern": "^[ \\t]*pub\\ fn\\ add_venue\\(\\&mut\\ self,\\ config:\\ SimulatedVenueConfig\\)\\ \\->\\ anyhow::Result<\\(\\)>\\ \\{[ \\t]*$",
+   "x-codeReality": {
+    "symbol": "rust-analyzer cargo nautilus-backtest 0.66.0 engine/impl#[BacktestEngine]add_venue()."
+   }
   },
   {
    "file": "crates/backtest/src/exchange.rs",
@@ -77,7 +98,10 @@
    "line": 81,
    "title": "    │   └── BacktestExecutionClient::new()",
    "description": "graph ✓ 行號一致\n文檔錨 crates/backtest/src/execution_client.rs:81\n註：exec_engine↔exchange 橋接（註冊進 exec engine）",
-   "pattern": "^[ \\t]*pub\\ fn\\ new\\([ \\t]*$"
+   "pattern": "^[ \\t]*pub\\ fn\\ new\\([ \\t]*$",
+   "x-codeReality": {
+    "symbol": "rust-analyzer cargo nautilus-backtest 0.66.0 execution_client/impl#[BacktestExecutionClient]new()."
+   }
   },
   {
    "file": "crates/backtest/src/node.rs",
@@ -88,10 +112,13 @@
   },
   {
    "file": "crates/backtest/src/engine.rs",
-   "line": 360,
+   "line": 355,
    "title": "    └── BacktestEngine::add_instrument()",
    "description": "graph ✓ 行號一致\n文檔錨 crates/backtest/src/engine.rs:360\n註：exchange 內 matching engine 建立＋market data client",
-   "pattern": "^[ \\t]*pub\\ fn\\ add_instrument\\(\\&mut\\ self,\\ instrument:\\ \\&InstrumentAny\\)\\ \\->\\ anyhow::Result<\\(\\)>\\ \\{[ \\t]*$"
+   "pattern": "^[ \\t]*pub\\ fn\\ add_instrument\\(\\&mut\\ self,\\ instrument:\\ \\&InstrumentAny\\)\\ \\->\\ anyhow::Result<\\(\\)>\\ \\{[ \\t]*$",
+   "x-codeReality": {
+    "symbol": "rust-analyzer cargo nautilus-backtest 0.66.0 engine/impl#[BacktestEngine]add_instrument()."
+   }
   }
  ]
 }

@@ -4,52 +4,73 @@
  "steps": [
   {
    "file": "crates/network/src/websocket/client.rs",
-   "line": 2991,
+   "line": 3487,
    "title": "WebSocketClient::send_text()",
    "description": "graph ✓ 行號一致\n文檔錨 crates/network/src/websocket/client.rs:2991\n註：普通版：Ok＝入隊≠送達；重連中進 replay buffer 由新連線重放",
-   "pattern": "^[ \\t]*pub\\ async\\ fn\\ send_text\\(\\&self,\\ data:\\ String,\\ keys:\\ Option<\\&\\[Ustr\\]>\\)\\ \\->\\ Result<\\(\\),\\ SendError>\\ \\{[ \\t]*$"
+   "pattern": "^[ \\t]*pub\\ async\\ fn\\ send_text\\(\\&self,\\ data:\\ String,\\ keys:\\ Option<\\&\\[Ustr\\]>\\)\\ \\->\\ Result<\\(\\),\\ SendError>\\ \\{[ \\t]*$",
+   "x-codeReality": {
+    "symbol": "rust-analyzer cargo nautilus-network 0.66.0 websocket/client/impl#[WebSocketClient]send_text()."
+   }
   },
   {
    "file": "crates/network/src/websocket/client.rs",
-   "line": 2833,
+   "line": 3329,
    "title": "├── check_not_terminal()",
    "description": "graph ✓ 行號一致\n文檔錨 crates/network/src/websocket/client.rs:2833\n註：Disconnect/Closed 單次 atomic load 快速失敗（SendError::Closed）",
-   "pattern": "^[ \\t]*fn\\ check_not_terminal\\(\\&self\\)\\ \\->\\ Result<\\(\\),\\ SendError>\\ \\{[ \\t]*$"
+   "pattern": "^[ \\t]*fn\\ check_not_terminal\\(\\&self\\)\\ \\->\\ Result<\\(\\),\\ SendError>\\ \\{[ \\t]*$",
+   "x-codeReality": {
+    "symbol": "rust-analyzer cargo nautilus-network 0.66.0 websocket/client/impl#[WebSocketClient]check_not_terminal()."
+   }
   },
   {
    "file": "crates/network/src/websocket/client.rs",
-   "line": 2841,
+   "line": 3337,
    "title": "├── await_rate_limit_or_closed()",
    "description": "graph ✓ 行號一致\n文檔錨 crates/network/src/websocket/client.rs:2841\n註：GCRA 限流等待與終態中止 select 競速（100ms 輪詢 fallback）",
-   "pattern": "^[ \\t]*async\\ fn\\ await_rate_limit_or_closed\\(\\&self,\\ keys:\\ Option<\\&\\[Ustr\\]>\\)\\ \\->\\ Result<\\(\\),\\ SendError>\\ \\{[ \\t]*$"
+   "pattern": "^[ \\t]*async\\ fn\\ await_rate_limit_or_closed\\(\\&self,\\ keys:\\ Option<\\&\\[Ustr\\]>\\)\\ \\->\\ Result<\\(\\),\\ SendError>\\ \\{[ \\t]*$",
+   "x-codeReality": {
+    "symbol": "rust-analyzer cargo nautilus-network 0.66.0 websocket/client/impl#[WebSocketClient]await_rate_limit_or_closed()."
+   }
   },
   {
    "file": "crates/network/src/ratelimiter/mod.rs",
-   "line": 262,
+   "line": 277,
    "title": "│   └── await_keys_ready()",
    "description": "graph ✓ 行號一致\n文檔錨 crates/network/src/ratelimiter/mod.rs:262\n註：與 HTTP 同一顆等待式 limiter 積木",
-   "pattern": "^[ \\t]*pub\\ async\\ fn\\ await_keys_ready\\(\\&self,\\ keys:\\ Option<\\&\\[K\\]>\\)\\ \\{[ \\t]*$"
+   "pattern": "^[ \\t]*pub\\ async\\ fn\\ await_keys_ready\\(\\&self,\\ keys:\\ Option<\\&\\[K\\]>\\)\\ \\{[ \\t]*$",
+   "x-codeReality": {
+    "symbol": "rust-analyzer cargo nautilus-network 0.66.0 ratelimiter/impl#[`RateLimiter<K, C>`]await_keys_ready()."
+   }
   },
   {
    "file": "crates/network/src/websocket/client.rs",
-   "line": 2871,
+   "line": 3367,
    "title": "└── wait_for_active()",
    "description": "graph ✓ 行號一致\n文檔錨 crates/network/src/websocket/client.rs:2871\n註：等 Reconnect→Active；逾時=SendError::Timeout（沒開始寫）",
-   "pattern": "^[ \\t]*async\\ fn\\ wait_for_active\\(\\&self\\)\\ \\->\\ Result<\\(\\),\\ SendError>\\ \\{[ \\t]*$"
+   "pattern": "^[ \\t]*async\\ fn\\ wait_for_active\\(\\&self\\)\\ \\->\\ Result<\\(\\),\\ SendError>\\ \\{[ \\t]*$",
+   "x-codeReality": {
+    "symbol": "rust-analyzer cargo nautilus-network 0.66.0 websocket/client/impl#[WebSocketClient]wait_for_active()."
+   }
   },
   {
    "file": "crates/network/src/websocket/client.rs",
-   "line": 3020,
+   "line": 3515,
    "title": "WebSocketClient::send_text_on_connection()",
    "description": "graph ✓ 行號一致\n文檔錨 crates/network/src/websocket/client.rs:3020\n註：epoch 綁定版：ownership-bound——失敗回報 caller、永不 replay（oneshot 收 writer 執行結果）",
-   "pattern": "^[ \\t]*pub\\ async\\ fn\\ send_text_on_connection\\([ \\t]*$"
+   "pattern": "^[ \\t]*pub\\ async\\ fn\\ send_text_on_connection\\([ \\t]*$",
+   "x-codeReality": {
+    "symbol": "rust-analyzer cargo nautilus-network 0.66.0 websocket/client/impl#[WebSocketClient]send_text_on_connection()."
+   }
   },
   {
    "file": "crates/network/src/websocket/client.rs",
-   "line": 1535,
+   "line": 1959,
    "title": "└── spawn_write_task()",
    "description": "graph ✓ 行號一致\n文檔錨 crates/network/src/websocket/client.rs:1535\n註：SendOnConnection 分支（:1733 起）：epoch 不符→ConnectionChanged；寫入 5s 逾時→WriteTimeout（送達未定）",
-   "pattern": "^[ \\t]*fn\\ spawn_write_task\\([ \\t]*$"
+   "pattern": "^[ \\t]*fn\\ spawn_write_task\\([ \\t]*$",
+   "x-codeReality": {
+    "symbol": "rust-analyzer cargo nautilus-network 0.66.0 websocket/client/impl#[WebSocketClientInner]spawn_write_task()."
+   }
   }
  ]
 }

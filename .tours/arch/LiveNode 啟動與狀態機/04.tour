@@ -11,17 +11,23 @@
   },
   {
    "file": "crates/live/src/runner.rs",
-   "line": 521,
+   "line": 635,
    "title": "└── AsyncRunner::poll_pending",
    "description": "graph ✓ 行號一致\n文檔錨 crates/live/src/runner.rs:521\n註：七通道 snapshot 長度逐通道清空（批內公平）",
-   "pattern": "^[ \\t]*pub\\(crate\\)\\ fn\\ poll_pending\\(\\&mut\\ self,\\ mut\\ process:\\ impl\\ FnMut\\(PendingRunnerEvent\\)\\)\\ \\->\\ usize\\ \\{[ \\t]*$"
+   "pattern": "^[ \\t]*pub\\(crate\\)\\ fn\\ poll_pending\\(\\&mut\\ self,\\ mut\\ process:\\ impl\\ FnMut\\(PendingRunnerEvent\\)\\)\\ \\->\\ usize\\ \\{[ \\t]*$",
+   "x-codeReality": {
+    "symbol": "rust-analyzer cargo nautilus-live 0.66.0 runner/impl#[AsyncRunner]poll_pending()."
+   }
   },
   {
    "file": "crates/live/src/node/mod.rs",
-   "line": 583,
+   "line": 669,
    "title": "    └── process_runner_event",
    "description": "graph ✓ 行號一致\n文檔錨 crates/live/src/node/mod.rs:583\n註：PendingRunnerEvent 七型分派中樞（poll/grace 共用）",
-   "pattern": "^[ \\t]*fn\\ process_runner_event\\(\\&mut\\ self,\\ event:\\ PendingRunnerEvent\\)\\ \\{[ \\t]*$"
+   "pattern": "^[ \\t]*fn\\ process_runner_event\\(\\&mut\\ self,\\ event:\\ PendingRunnerEvent\\)\\ \\{[ \\t]*$",
+   "x-codeReality": {
+    "symbol": "rust-analyzer cargo nautilus-live 0.66.0 node/impl#[LiveNode]process_runner_event()."
+   }
   },
   {
    "file": "crates/live/src/runner.rs",
@@ -39,17 +45,23 @@
   },
   {
    "file": "crates/live/src/runner.rs",
-   "line": 427,
+   "line": 528,
    "title": "        ├── AsyncRunner::handle_data_event",
    "description": "graph ✓ 行號一致\n文檔錨 crates/live/src/runner.rs:427\n註：市場事件→data engine→msgbus",
-   "pattern": "^[ \\t]*pub\\ fn\\ handle_data_event\\(event:\\ DataEvent\\)\\ \\{[ \\t]*$"
+   "pattern": "^[ \\t]*pub\\ fn\\ handle_data_event\\(event:\\ DataEvent\\)\\ \\{[ \\t]*$",
+   "x-codeReality": {
+    "symbol": "rust-analyzer cargo nautilus-live 0.66.0 runner/impl#[AsyncRunner]handle_data_event()."
+   }
   },
   {
    "file": "crates/live/src/node/mod.rs",
-   "line": 1885,
+   "line": 2190,
    "title": "        ├── process_exec_event",
    "description": "graph ✓ 行號一致\n文檔錨 crates/live/src/node/mod.rs:1885\n註：exec 事件：recent-fill dedup gate＋closed order 追蹤清理",
-   "pattern": "^[ \\t]*fn\\ process_exec_event\\(\\&mut\\ self,\\ event:\\ ExecutionEvent\\)\\ \\{[ \\t]*$"
+   "pattern": "^[ \\t]*fn\\ process_exec_event\\(\\&mut\\ self,\\ event:\\ ExecutionEvent\\)\\ \\{[ \\t]*$",
+   "x-codeReality": {
+    "symbol": "rust-analyzer cargo nautilus-live 0.66.0 node/impl#[LiveNode]process_exec_event()."
+   }
   },
   {
    "file": "crates/live/src/node/mod.rs",

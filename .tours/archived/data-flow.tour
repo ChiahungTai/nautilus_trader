@@ -11,10 +11,13 @@
   },
   {
    "file": "crates/trading/src/python/strategy.rs",
-   "line": 2591,
+   "line": 2763,
    "title": "縫點：py_subscribe_bars——簽名轉換後直落 Rust",
    "description": "`#［pyo3(name = \"subscribe_bars\")］` 的綁定方法：收 `Py<PyDict>` params 轉成 Rust `Params`，:2604 直接呼叫 `DataActor::subscribe_bars`——**Python 側零邏輯**，上一站 stub 的簽名就是這裡 `#［pyo3(signature = ...)］` 的鏡像。回程端同構：Python 的 `on_bar` 由 :1152 的 trait impl 經 :695 `call_method1(py, \"on_bar\", ...)` 呼回。",
-   "pattern": "^[ \\t]*fn\\ py_subscribe_bars\\([ \\t]*$"
+   "pattern": "^[ \\t]*fn\\ py_subscribe_bars\\([ \\t]*$",
+   "x-codeReality": {
+    "symbol": "rust-analyzer cargo nautilus-trading 0.66.0 python/strategy/impl#[PyStrategy]py_subscribe_bars()."
+   }
   },
   {
    "file": "crates/common/src/actor/data_actor.rs",
@@ -57,10 +60,13 @@
   },
   {
    "file": "crates/data/src/engine/mod.rs",
-   "line": 1755,
+   "line": 1237,
    "title": "process_data：兩條路徑的匯流點",
    "description": "`Data` enum 的逐型別派發：:1776 `Data::Bar(bar) => self.handle_bar(bar)`、:1801 `Data::Custom(custom) => self.handle_custom_data(...)`。cache 寫入、（live 時）synthetic 重發、deferred command 排空都在各 handler 裡。**live 的 channel 回流與 backtest 的主迴圈注入，在此合流成同一套處理**。",
-   "pattern": "^[ \\t]*pub\\ fn\\ process_data\\(\\&mut\\ self,\\ data:\\ Data\\)\\ \\{[ \\t]*$"
+   "pattern": "^[ \\t]*pub\\ fn\\ process_data\\(\\&mut\\ self,\\ data:\\ Data\\)\\ \\{[ \\t]*$",
+   "x-codeReality": {
+    "symbol": "rust-analyzer cargo nautilus-data 0.66.0 engine/impl#[DataEngine]process_data()."
+   }
   },
   {
    "file": "crates/data/src/engine/mod.rs",

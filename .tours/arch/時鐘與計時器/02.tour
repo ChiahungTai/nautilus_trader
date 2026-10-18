@@ -4,17 +4,23 @@
  "steps": [
   {
    "file": "crates/backtest/src/engine.rs",
-   "line": 1417,
+   "line": 1673,
    "title": "advance_time_impl()",
    "description": "graph ✓ 行號一致\n文檔錨 crates/backtest/src/engine.rs:1417\n註：每筆數據推進所有 clock；處理 ts_event < ts_now 的事件",
-   "pattern": "^[ \\t]*fn\\ advance_time_impl\\([ \\t]*$"
+   "pattern": "^[ \\t]*fn\\ advance_time_impl\\([ \\t]*$",
+   "x-codeReality": {
+    "symbol": "rust-analyzer cargo nautilus-backtest 0.66.0 engine/impl#[BacktestEngine]advance_time_impl()."
+   }
   },
   {
    "file": "crates/backtest/src/engine.rs",
-   "line": 1887,
+   "line": 2205,
    "title": "├── advance_clock_on_accumulator()",
    "description": "graph ✓ 行號一致\n文檔錨 crates/backtest/src/engine.rs:1887\n註：engine 側包裝（`Self::` 關聯函式下穿）",
-   "pattern": "^[ \\t]*fn\\ advance_clock_on_accumulator\\([ \\t]*$"
+   "pattern": "^[ \\t]*fn\\ advance_clock_on_accumulator\\([ \\t]*$",
+   "x-codeReality": {
+    "symbol": "rust-analyzer cargo nautilus-backtest 0.66.0 engine/impl#[BacktestEngine]advance_clock_on_accumulator()."
+   }
   },
   {
    "file": "crates/backtest/src/accumulator.rs",
@@ -39,10 +45,13 @@
   },
   {
    "file": "crates/common/src/timer.rs",
-   "line": 481,
+   "line": 508,
    "title": "│       │       └── next()",
    "description": "graph ✓ 行號一致\n文檔錨 crates/common/src/timer.rs:481\n註：產 TimeEvent（UUID4::new）＋stop_time 邊界到期判定",
-   "pattern": "^[ \\t]*fn\\ next\\(\\&mut\\ self\\)\\ \\->\\ Option<Self::Item>\\ \\{[ \\t]*$"
+   "pattern": "^[ \\t]*fn\\ next\\(\\&mut\\ self\\)\\ \\->\\ Option<Self::Item>\\ \\{[ \\t]*$",
+   "x-codeReality": {
+    "symbol": "rust-analyzer cargo nautilus-common 0.66.0 timer/impl#[VirtualTimer][Iterator]next()."
+   }
   },
   {
    "file": "crates/common/src/clock.rs",
@@ -67,10 +76,13 @@
   },
   {
    "file": "crates/backtest/src/engine.rs",
-   "line": 1551,
+   "line": 1805,
    "title": "└── run_timer_handlers_at()",
    "description": "graph ✓ 行號一致\n文檔錨 crates/backtest/src/engine.rs:1551\n註：同 ts_event 逐個執行；先設 clock 再跑 callback",
-   "pattern": "^[ \\t]*fn\\ run_timer_handlers_at\\([ \\t]*$"
+   "pattern": "^[ \\t]*fn\\ run_timer_handlers_at\\([ \\t]*$",
+   "x-codeReality": {
+    "symbol": "rust-analyzer cargo nautilus-backtest 0.66.0 engine/impl#[BacktestEngine]run_timer_handlers_at()."
+   }
   },
   {
    "file": "crates/backtest/src/engine.rs",
@@ -81,10 +93,13 @@
   },
   {
    "file": "crates/common/src/timer.rs",
-   "line": 333,
+   "line": 361,
    "title": "    └── run()",
    "description": "graph ✓ 行號一致\n文檔錨 crates/common/src/timer.rs:333\n註：TimeEventHandler 執行：msgbus tap dispatch → callback.call",
-   "pattern": "^[ \\t]*pub\\ fn\\ run\\(self\\)\\ \\{[ \\t]*$"
+   "pattern": "^[ \\t]*pub\\ fn\\ run\\(self\\)\\ \\{[ \\t]*$",
+   "x-codeReality": {
+    "symbol": "rust-analyzer cargo nautilus-common 0.66.0 timer/impl#[TimeEventHandler]run()."
+   }
   }
  ]
 }

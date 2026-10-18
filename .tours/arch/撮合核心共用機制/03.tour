@@ -4,17 +4,23 @@
  "steps": [
   {
    "file": "crates/trading/src/strategy/mod.rs",
-   "line": 143,
+   "line": 175,
    "title": "Strategy::submit_order",
    "description": "graph ✓ 行號一致\n文檔錨 crates/trading/src/strategy/mod.rs:143\n註：策略下單：cache add→publish Initialized→組 SubmitOrder command",
-   "pattern": "^[ \\t]*fn\\ submit_order\\([ \\t]*$"
+   "pattern": "^[ \\t]*fn\\ submit_order\\([ \\t]*$",
+   "x-codeReality": {
+    "symbol": "rust-analyzer cargo nautilus-trading 0.66.0 strategy/Strategy#submit_order()."
+   }
   },
   {
    "file": "crates/trading/src/strategy/mod.rs",
-   "line": 2219,
+   "line": 2441,
    "title": "├── send_emulator_command",
    "description": "graph ✓ 行號一致\n文檔錨 crates/trading/src/strategy/mod.rs:2219\n註：分岔點在 :209——emulation_trigger ≠ NoTrigger 進 emulator（跳過 RiskEngine）",
-   "pattern": "^[ \\t]*fn\\ send_emulator_command\\(command:\\ TradingCommand\\)\\ \\{[ \\t]*$"
+   "pattern": "^[ \\t]*fn\\ send_emulator_command\\(command:\\ TradingCommand\\)\\ \\{[ \\t]*$",
+   "x-codeReality": {
+    "symbol": "rust-analyzer cargo nautilus-trading 0.66.0 strategy/send_emulator_command()."
+   }
   },
   {
    "file": "crates/execution/src/order_emulator/emulator.rs",
@@ -25,17 +31,23 @@
   },
   {
    "file": "crates/execution/src/order_emulator/emulator.rs",
-   "line": 544,
+   "line": 560,
    "title": "│       └── OrderEmulator::handle_submit_order",
    "description": "graph ✓ 行號一致\n文檔錨 crates/execution/src/order_emulator/emulator.rs:544\n註：trigger 合法性→取/建 core→進 core 前先試撮",
-   "pattern": "^[ \\t]*pub\\ fn\\ handle_submit_order\\(\\&mut\\ self,\\ command:\\ \\&SubmitOrder\\)\\ \\{[ \\t]*$"
+   "pattern": "^[ \\t]*pub\\ fn\\ handle_submit_order\\(\\&mut\\ self,\\ command:\\ \\&SubmitOrder\\)\\ \\{[ \\t]*$",
+   "x-codeReality": {
+    "symbol": "rust-analyzer cargo nautilus-execution 0.66.0 order_emulator/emulator/impl#[OrderEmulator]handle_submit_order()."
+   }
   },
   {
    "file": "crates/execution/src/order_emulator/emulator.rs",
-   "line": 529,
+   "line": 530,
    "title": "│           ├── OrderEmulator::create_matching_core",
    "description": "graph ✓ 行號一致\n文檔錨 crates/execution/src/order_emulator/emulator.rs:529\n註：首見 trigger instrument 建 core（OrderMatchingCore::new :534；支援 synthetic）",
-   "pattern": "^[ \\t]*fn\\ create_matching_core\\([ \\t]*$"
+   "pattern": "^[ \\t]*fn\\ create_matching_core\\([ \\t]*$",
+   "x-codeReality": {
+    "symbol": "rust-analyzer cargo nautilus-execution 0.66.0 order_emulator/emulator/impl#[OrderEmulator]create_matching_core()."
+   }
   },
   {
    "file": "crates/execution/src/matching_core.rs",
@@ -60,10 +72,13 @@
   },
   {
    "file": "crates/trading/src/strategy/mod.rs",
-   "line": 2233,
+   "line": 2455,
    "title": "└── send_risk_command",
    "description": "graph ✓ 行號一致\n文檔錨 crates/trading/src/strategy/mod.rs:2233\n註：非模擬路：先過 RiskEngine→ExecutionEngine→venue client（中間層屬 mech-1 鏈）",
-   "pattern": "^[ \\t]*fn\\ send_risk_command\\(command:\\ TradingCommand\\)\\ \\{[ \\t]*$"
+   "pattern": "^[ \\t]*fn\\ send_risk_command\\(command:\\ TradingCommand\\)\\ \\{[ \\t]*$",
+   "x-codeReality": {
+    "symbol": "rust-analyzer cargo nautilus-trading 0.66.0 strategy/send_risk_command()."
+   }
   },
   {
    "file": "crates/backtest/src/exchange.rs",
@@ -74,10 +89,13 @@
   },
   {
    "file": "crates/backtest/src/exchange.rs",
-   "line": 1653,
+   "line": 1877,
    "title": "        └── SimulatedExchange::process_trading_command",
    "description": "graph ✓ 行號一致\n文檔錨 crates/backtest/src/exchange.rs:1653\n註：SubmitOrder→依 instrument 分派 matching engine",
-   "pattern": "^[ \\t]*fn\\ process_trading_command\\(\\&mut\\ self,\\ command:\\ TradingCommand\\)\\ \\{[ \\t]*$"
+   "pattern": "^[ \\t]*fn\\ process_trading_command\\(\\&mut\\ self,\\ command:\\ TradingCommand\\)\\ \\{[ \\t]*$",
+   "x-codeReality": {
+    "symbol": "rust-analyzer cargo nautilus-backtest 0.66.0 exchange/impl#[SimulatedExchange]process_trading_command()."
+   }
   },
   {
    "file": "crates/execution/src/matching_engine/mod.rs",

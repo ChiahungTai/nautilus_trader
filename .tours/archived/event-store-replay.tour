@@ -17,10 +17,13 @@
   },
   {
    "file": "crates/event_store/src/capture/builtins.rs",
-   "line": 301,
+   "line": 305,
    "title": "register_default：預設 allow-list 與 envelope 陷阱",
    "description": "註冊現場：`TradingCommand`、`OrderEventAny`、`ExecutionReport`、`PositionEvent`、`AccountState`、`TimeEvent`、`DataCommand`、`DataResponse` 等 **envelope 型別**。doc 點出關鍵陷阱：bus 實際送達 tap 的是 envelope wrapper——只註冊 bare type 會 \"silently drops the capture\"。**market data 本體不入 log**（留在 catalog），只有命令、報告、事件、data response 入 log。",
-   "pattern": "^[ \\t]*pub\\ fn\\ register_default\\(registry:\\ \\&mut\\ EncoderRegistry\\)\\ \\{[ \\t]*$"
+   "pattern": "^[ \\t]*pub\\ fn\\ register_default\\(registry:\\ \\&mut\\ EncoderRegistry\\)\\ \\{[ \\t]*$",
+   "x-codeReality": {
+    "symbol": "rust-analyzer cargo nautilus-event-store 0.66.0 capture/builtins/register_default()."
+   }
   },
   {
    "file": "crates/event_store/src/headers.rs",
@@ -37,10 +40,13 @@
   },
   {
    "file": "crates/event_store/src/kernel.rs",
-   "line": 789,
+   "line": 784,
    "title": "recover_predecessors：boot 時的崩潰收屍",
    "description": "recovery sweep：列出同 instance 下 manifest 仍是 `Running` 的舊 run 檔，掃 durable tail——空/乾淨 tail 封 `CrashedRecovered`、tail 已有 `RunEnded` 封 `Ended`、**hash/gap/結構損壞封 `Quarantined`**。只有 `CrashedRecovered` 會成為新 run 的 `parent_run_id`（`RecoveryOutcome` :89）——replay 鏈的接點；sweep 保證一個壞檔不會讓 trader 無法開機。",
-   "pattern": "^[ \\t]*pub\\ fn\\ recover_predecessors\\([ \\t]*$"
+   "pattern": "^[ \\t]*pub\\ fn\\ recover_predecessors\\([ \\t]*$",
+   "x-codeReality": {
+    "symbol": "rust-analyzer cargo nautilus-event-store 0.66.0 kernel/recover_predecessors()."
+   }
   },
   {
    "file": "crates/event_store/src/snapshot.rs",
@@ -69,10 +75,13 @@
   },
   {
    "file": "crates/event_store/src/replay.rs",
-   "line": 921,
+   "line": 924,
    "title": "restore_cache_from_sealed_run：state-only restore",
    "description": "replay 落地函式：開 `<base_dir>/<instance_id>/<run_id>.redb`、拒絕 quarantined、還原 anchor 指名的 snapshot blob、按 `seq` 把 tail 的 cache-affecting payload 直接 apply 進 `Cache`。doc 明列**不做的事**：不 publish 到 live bus、不跑 strategy/actor、不查 venue、不重跑 reconciliation——**與 backtest 行情回放（［Backtest 回測鏈］[Backtest 回測鏈：同一顆 kernel 的歷史資料驅動#1]）是不同層的 replay**。",
-   "pattern": "^[ \\t]*pub\\ fn\\ restore_cache_from_sealed_run\\([ \\t]*$"
+   "pattern": "^[ \\t]*pub\\ fn\\ restore_cache_from_sealed_run\\([ \\t]*$",
+   "x-codeReality": {
+    "symbol": "rust-analyzer cargo nautilus-event-store 0.66.0 replay/restore_cache_from_sealed_run()."
+   }
   },
   {
    "file": "crates/event_store/src/verifier/mod.rs",

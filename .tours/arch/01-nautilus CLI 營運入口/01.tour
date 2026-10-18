@@ -4,17 +4,23 @@
  "steps": [
   {
    "file": "crates/cli/src/bin/cli.rs",
-   "line": 29,
+   "line": 32,
    "title": "main",
    "description": "graph ✓ 行號一致\n文檔錨 crates/cli/src/bin/cli.rs:29\n註：tokio main attribute；dotenv → ensure_logging_initialized → clap",
-   "pattern": "^[ \\t]*async\\ fn\\ main\\(\\)\\ \\->\\ ExitCode\\ \\{[ \\t]*$"
+   "pattern": "^[ \\t]*async\\ fn\\ main\\(\\)\\ \\->\\ ExitCode\\ \\{[ \\t]*$",
+   "x-codeReality": {
+    "symbol": "rust-analyzer cargo nautilus-cli 0.66.0 main()."
+   }
   },
   {
    "file": "crates/cli/src/lib.rs",
-   "line": 81,
+   "line": 91,
    "title": "└── run",
    "description": "graph ✓ 行號一致\n文檔錨 crates/cli/src/lib.rs:81\n註：NautilusCli → Commands 分派（Database／Blockchain）",
-   "pattern": "^[ \\t]*pub\\ async\\ fn\\ run\\(opt:\\ NautilusCli\\)\\ \\->\\ anyhow::Result<\\(\\)>\\ \\{[ \\t]*$"
+   "pattern": "^[ \\t]*pub\\ async\\ fn\\ run\\(opt:\\ NautilusCli\\)\\ \\->\\ anyhow::Result<\\(\\)>\\ \\{[ \\t]*$",
+   "x-codeReality": {
+    "symbol": "rust-analyzer cargo nautilus-cli 0.66.0 run()."
+   }
   }
  ]
 }

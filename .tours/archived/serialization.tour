@@ -30,10 +30,13 @@
   },
   {
    "file": "crates/model/src/types/fixed.rs",
-   "line": 552,
+   "line": 698,
    "title": "correct_raw_i128：legacy catalog 的誤差修復",
    "description": "把 raw 四捨五入到該 precision 的最近合法 scale 倍數（half away from zero、溢位改向零）——**修 legacy catalog 用 `int(value * FIXED_SCALAR)` 產生的浮點誤差**。decode 路徑（arrow/mod.rs:148 `get_corrected_raw_price`）對每個讀出的 raw 自動跑修正，sentinel（`PRICE_UNDEF`/`PRICE_ERROR`）原樣放行；姊妹函式 `check_fixed_raw_i128`（:442）是「餘數必為零」的嚴格驗證版。",
-   "pattern": "^[ \\t]*pub\\ fn\\ correct_raw_i128\\(raw:\\ i128,\\ precision:\\ u8\\)\\ \\->\\ i128\\ \\{[ \\t]*$"
+   "pattern": "^[ \\t]*pub\\ fn\\ correct_raw_i128\\(raw:\\ i128,\\ precision:\\ u8\\)\\ \\->\\ i128\\ \\{[ \\t]*$",
+   "x-codeReality": {
+    "symbol": "rust-analyzer cargo nautilus-model 0.66.0 types/fixed/correct_raw_i128()."
+   }
   },
   {
    "file": "crates/persistence/src/backend/catalog.rs",

@@ -56,10 +56,13 @@
   },
   {
    "file": "crates/common/src/logging/logger.rs",
-   "line": 1074,
+   "line": 1066,
    "title": "handle_messages：logging thread 的扇出",
    "description": "消費端主迴圈：對每個 `LogEvent::Log` 依序問 `stderr_writer`/`stdout_writer`/`file_writer` 的 `enabled()` 再寫；`Flush`/`Sync`/`Close` 控制沖刷與 graceful shutdown（Close 後還 drain 殘留事件）。**stdout/stderr/file 的等級分流都在這裡發生**——注意 `StdoutWriter::enabled` 明確排除 Error（writer.rs:99-102），由無等級限制的 `StderrWriter` 接手。",
-   "pattern": "^[ \\t]*fn\\ handle_messages\\([ \\t]*$"
+   "pattern": "^[ \\t]*fn\\ handle_messages\\([ \\t]*$",
+   "x-codeReality": {
+    "symbol": "rust-analyzer cargo nautilus-common 0.66.0 logging/logger/impl#[Logger]handle_messages()."
+   }
   },
   {
    "file": "crates/common/src/logging/writer.rs",

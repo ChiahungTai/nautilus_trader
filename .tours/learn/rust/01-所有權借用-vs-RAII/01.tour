@@ -1,69 +1,72 @@
 {
-  "title": "01 - 所有權與 move：值的一生",
-  "description": "受眾：C++/Python 背景。本條對照 C++ RAII/std::move 與 Python 名字綁定，走讀 NT 源碼中「值的一生」：誕生（factory 回傳 owned Self）→ 移轉（參數取值、consuming method）→ 死亡（Drop，panic 也保證）→ 提前釋放（drop(x)）。\n上游溯源：The Rust Book ch4.1 What is Ownership?（https://doc.rust-lang.org/book/ch04-01-what-is-ownership.html）；NT docs/concepts/rust.md。",
-  "steps": [
-    {
-      "file": "crates/model/src/types/price.rs",
-      "line": 218,
-      "title": "Price::new",
-      "description": "C++: return by value 搭 RVO，或 make_unique 交給智慧指標。Python: `Price(...)` 這種類別呼叫回傳的只是物件引用（`__new__` 在 heap 建物件、`__init__` 只做初始化），物件生死由 GC 管。↔ Rust: `Price::new` 內部 `Self { raw, precision }` 直接構造在回傳位置，呼叫端拿到的是**所有權本身**——`new_checked(...).expect_display(FAILED)` 的結果被 move 給呼叫者。NT 裡的 Price 也經 `from_raw`/`.clone()` 誕生，但都走這套固定點構造路徑；`must_use` 屬性對「丟棄回傳值」發出警告。",
-      "pattern": "^[ \\t]*pub\\ fn\\ new\\(value:\\ f64,\\ precision:\\ u8\\)\\ ->\\ Self\\ \\{$"
-    },
-    {
-      "file": "crates/common/src/cache/quote.rs",
-      "line": 65,
-      "title": "QuoteCache::insert",
-      "description": "C++: 參數要嘛 `const&` 要嘛明寫 `std::move`——opt-in。Python: 一切傳參都是引用，沒有 move 這件事（名字綁定換人綁）。↔ Rust: 這一個簽名同時展示三種 move——`instrument_id: InstrumentId` 與 `quote: QuoteTick` **取值**（呼叫後原變數不可再用），回傳 `Option<QuoteTick>` 把**舊值移出**給呼叫者（`self.quotes.insert` 內部回傳被擠掉的那筆）。move 是預設且靜默的。",
-      "pattern": "^[ \\t]*pub\\ fn\\ insert\\(&mut\\ self,\\ instrument_id:\\ InstrumentId,\\ quote:\\ QuoteTick\\)\\ ->\\ Option<QuoteTick>\\ \\{$"
-    },
-    {
-      "file": "crates/common/src/component.rs",
-      "line": 484,
-      "title": "register_component",
-      "description": "C++: `make_shared<Component>(std::move(c))` 之後原指標進入 moved-from 狀態（unique_ptr 為 null）——誤用仍可通過編譯；Rust use-after-move 是**編譯錯誤**。↔ Rust: `register_component<T>(component: T)` 把元件所有權收進來，內部包成 `Rc::new(UnsafeCell::new(component))`——獨佔所有權在此轉為共享控制代碼（`where T: Component + 'static` 的 `'static` 約束見第三條最後一步）。`Rc` 的共享語意詳見 [共享所有權：Rc 與 Arc#2]。",
-      "pattern": "^pub\\ fn\\ register_component<T>\\(component:\\ T\\)\\ ->\\ Rc<UnsafeCell<T>>$"
-    },
-    {
-      "file": "crates/common/src/throttler.rs",
-      "line": 384,
-      "title": "Throttler::to_actor",
-      "description": "consuming method——簽名裡的 `self` 是裸參數（不是 `&self`）：呼叫 `to_actor()` 後整個 Throttler move 進 `Rc<UnsafeCell<Self>>`，呼叫端原變數失效。C++: 等價 `std::move(*this)` 的成員函數，但 Rust 不需要呼叫端寫任何東西——方法簽名本身就宣告了移轉。Python: `self` 永遠是共享引用，沒有對應語法。NT 的 risk 節流器就是這樣把自身交給 actor 系統託管的。",
-      "pattern": "^[ \\t]*pub\\ fn\\ to_actor\\(self\\)\\ ->\\ Rc<UnsafeCell<Self>>\\ \\{$"
-    },
-    {
-      "file": "crates/common/src/component.rs",
-      "line": 473,
-      "title": "impl Drop for BorrowGuard",
-      "description": "C++: RAII 析構函數，destructor 由作用域結束自動呼叫。Python: RAII 的對應物是 `with`（context manager）——但 `with` 結束即釋放、guard **存不下來**；Rust 的 Drop 是型別本身的能力，guard 可以被回傳、被存放，壽命到哪釋放到哪。↔ Rust: `Drop` trait 的 `fn drop(&mut self)` 在值離開作用域時自動執行——上方的 doc comment 明言「even if the code panics」也保證歸還。這個 guard 借出元件時建立（`with_component_registry` 模式），存活期間登記「誰在借」，drop 時 `registry.release_borrow(&self.id)` 銷登記——釋放邏輯與建立邏輯成對，散不掉。",
-      "pattern": "^impl\\ Drop\\ for\\ BorrowGuard\\ \\{$"
-    },
-    {
-      "file": "crates/persistence/src/backend/session.rs",
-      "line": 547,
-      "title": "impl Drop for DataQueryResult",
-      "description": "注意 drop 的簽名是 `fn drop(&mut self)`——**不是拿走 self**。drop 期間你還擁有這個值，但只能以可變借用觸碰它，且不能在 drop 內再把 self move 出去（C++ dtor 內仍可透過 this 觸碰成員——誤用已析構成員才是 UB；Rust 在編譯期就限制 drop 只拿到 `&mut self`）。body 一行 `self.result.clear()` 釋放 DataFusion 查詢資源。這個 struct 同時是 `unsendable` pyclass（跨縫的所有權故事見第五族，敬請期待）。",
-      "pattern": "^impl\\ Drop\\ for\\ DataQueryResult\\ \\{$"
-    },
-    {
-      "file": "crates/common/src/logging/logger.rs",
-      "line": 1482,
-      "title": "impl Drop for LogGuard",
-      "description": "C++: destructor 裡做 flush 是經典 RAII 收尾；dtor 順序規則（區域變數反序、成員依宣告序）兩邊同源。↔ Rust: 這裡展示 drop 內做**跨執行緒協調**——drop 內對 `LOGGING_GUARDS_ACTIVE`（`logging/mod.rs:79` 的 static AtomicU8）做 `try_update` 遞減，最後一個 guard 離開時同步 flush 並 sync 檔案輸出（doc comment 完整描述此契約）。「最後一個離開關門」在 Rust 是用 drop 順序＋原子計數寫出來的。",
-      "pattern": "^impl\\ Drop\\ for\\ LogGuard\\ \\{$"
-    },
-    {
-      "file": "crates/network/src/mode.rs",
-      "line": 379,
-      "title": "impl Drop for ControllerRequest",
-      "description": "帶 lifetime 的 Drop guard（`ControllerRequest<'_>` 持有 `&'a ControllerLifecycle`）：drop 時 `fetch_sub` 遞減請求計數，歸零且已 closed 時觸發 abort。「借用許可證」的歸還在 drop 完成——這正是 RAII guard 的精髓，也預告下一條的借用主題（見 [借用與可變參考：共享或獨佔#7]）。",
-      "pattern": "^impl\\ Drop\\ for\\ ControllerRequest<'_>\\ \\{$"
-    },
-    {
-      "file": "crates/common/src/throttler.rs",
-      "line": 941,
-      "title": "drop(clock) — 提前釋放",
-      "description": "C++ 學習者的第一個問題：沒有 delete，怎麼提前釋放？答案：`drop(x)` 函數（就是吃掉值讓它立刻離開作用域）。Python: `del x` 只刪名字綁定——refcount 歸零通常即死（近乎確定性），互指成環時才交給 cycle GC 延後處理；`drop(x)` 是永遠立刻、確定性的。此例位於 cfg(test) 測試模組（誠實標示——全 repo 顯式 `drop(x)` 呼叫集中於測試；生產碼的提前釋放多靠內層 scope 結構）。註解直說目的——`// Release the mutable borrow`：結束 `RefCell` 的可變借用，讓後續 callback 能再借。同一行是「提前釋放」與「借用紀律」的交會點。",
-      "pattern": "^[ \\t]*drop\\(clock\\);\\ //\\ Release\\ the\\ mutable\\ borrow$"
-    }
-  ]
+ "title": "01 - 所有權與 move：值的一生",
+ "description": "受眾：C++/Python 背景。本條對照 C++ RAII/std::move 與 Python 名字綁定，走讀 NT 源碼中「值的一生」：誕生（factory 回傳 owned Self）→ 移轉（參數取值、consuming method）→ 死亡（Drop，panic 也保證）→ 提前釋放（drop(x)）。\n上游溯源：The Rust Book ch4.1 What is Ownership?（https://doc.rust-lang.org/book/ch04-01-what-is-ownership.html）；NT docs/concepts/rust.md。",
+ "steps": [
+  {
+   "file": "crates/model/src/types/price.rs",
+   "line": 218,
+   "title": "Price::new",
+   "description": "C++: return by value 搭 RVO，或 make_unique 交給智慧指標。Python: `Price(...)` 這種類別呼叫回傳的只是物件引用（`__new__` 在 heap 建物件、`__init__` 只做初始化），物件生死由 GC 管。↔ Rust: `Price::new` 內部 `Self { raw, precision }` 直接構造在回傳位置，呼叫端拿到的是**所有權本身**——`new_checked(...).expect_display(FAILED)` 的結果被 move 給呼叫者。NT 裡的 Price 也經 `from_raw`/`.clone()` 誕生，但都走這套固定點構造路徑；`must_use` 屬性對「丟棄回傳值」發出警告。",
+   "pattern": "^[ \\t]*pub\\ fn\\ new\\(value:\\ f64,\\ precision:\\ u8\\)\\ ->\\ Self\\ \\{$"
+  },
+  {
+   "file": "crates/common/src/cache/quote.rs",
+   "line": 65,
+   "title": "QuoteCache::insert",
+   "description": "C++: 參數要嘛 `const&` 要嘛明寫 `std::move`——opt-in。Python: 一切傳參都是引用，沒有 move 這件事（名字綁定換人綁）。↔ Rust: 這一個簽名同時展示三種 move——`instrument_id: InstrumentId` 與 `quote: QuoteTick` **取值**（呼叫後原變數不可再用），回傳 `Option<QuoteTick>` 把**舊值移出**給呼叫者（`self.quotes.insert` 內部回傳被擠掉的那筆）。move 是預設且靜默的。",
+   "pattern": "^[ \\t]*pub\\ fn\\ insert\\(&mut\\ self,\\ instrument_id:\\ InstrumentId,\\ quote:\\ QuoteTick\\)\\ ->\\ Option<QuoteTick>\\ \\{$"
+  },
+  {
+   "file": "crates/common/src/component.rs",
+   "line": 519,
+   "title": "register_component",
+   "description": "C++: `make_shared<Component>(std::move(c))` 之後原指標進入 moved-from 狀態（unique_ptr 為 null）——誤用仍可通過編譯；Rust use-after-move 是**編譯錯誤**。↔ Rust: `register_component<T>(component: T)` 把元件所有權收進來，內部包成 `Rc::new(UnsafeCell::new(component))`——獨佔所有權在此轉為共享控制代碼（`where T: Component + 'static` 的 `'static` 約束見第三條最後一步）。`Rc` 的共享語意詳見 [共享所有權：Rc 與 Arc#2]。",
+   "pattern": "^pub\\ fn\\ register_component<T>\\(component:\\ T\\)\\ ->\\ Rc<UnsafeCell<T>>$",
+   "x-codeReality": {
+    "symbol": "rust-analyzer cargo nautilus-common 0.66.0 component/register_component()."
+   }
+  },
+  {
+   "file": "crates/common/src/throttler.rs",
+   "line": 384,
+   "title": "Throttler::to_actor",
+   "description": "consuming method——簽名裡的 `self` 是裸參數（不是 `&self`）：呼叫 `to_actor()` 後整個 Throttler move 進 `Rc<UnsafeCell<Self>>`，呼叫端原變數失效。C++: 等價 `std::move(*this)` 的成員函數，但 Rust 不需要呼叫端寫任何東西——方法簽名本身就宣告了移轉。Python: `self` 永遠是共享引用，沒有對應語法。NT 的 risk 節流器就是這樣把自身交給 actor 系統託管的。",
+   "pattern": "^[ \\t]*pub\\ fn\\ to_actor\\(self\\)\\ ->\\ Rc<UnsafeCell<Self>>\\ \\{$"
+  },
+  {
+   "file": "crates/common/src/component.rs",
+   "line": 473,
+   "title": "impl Drop for BorrowGuard",
+   "description": "C++: RAII 析構函數，destructor 由作用域結束自動呼叫。Python: RAII 的對應物是 `with`（context manager）——但 `with` 結束即釋放、guard **存不下來**；Rust 的 Drop 是型別本身的能力，guard 可以被回傳、被存放，壽命到哪釋放到哪。↔ Rust: `Drop` trait 的 `fn drop(&mut self)` 在值離開作用域時自動執行——上方的 doc comment 明言「even if the code panics」也保證歸還。這個 guard 借出元件時建立（`with_component_registry` 模式），存活期間登記「誰在借」，drop 時 `registry.release_borrow(&self.id)` 銷登記——釋放邏輯與建立邏輯成對，散不掉。",
+   "pattern": "^impl\\ Drop\\ for\\ BorrowGuard\\ \\{$"
+  },
+  {
+   "file": "crates/persistence/src/backend/session.rs",
+   "line": 547,
+   "title": "impl Drop for DataQueryResult",
+   "description": "注意 drop 的簽名是 `fn drop(&mut self)`——**不是拿走 self**。drop 期間你還擁有這個值，但只能以可變借用觸碰它，且不能在 drop 內再把 self move 出去（C++ dtor 內仍可透過 this 觸碰成員——誤用已析構成員才是 UB；Rust 在編譯期就限制 drop 只拿到 `&mut self`）。body 一行 `self.result.clear()` 釋放 DataFusion 查詢資源。這個 struct 同時是 `unsendable` pyclass（跨縫的所有權故事見第五族，敬請期待）。",
+   "pattern": "^impl\\ Drop\\ for\\ DataQueryResult\\ \\{$"
+  },
+  {
+   "file": "crates/common/src/logging/logger.rs",
+   "line": 1482,
+   "title": "impl Drop for LogGuard",
+   "description": "C++: destructor 裡做 flush 是經典 RAII 收尾；dtor 順序規則（區域變數反序、成員依宣告序）兩邊同源。↔ Rust: 這裡展示 drop 內做**跨執行緒協調**——drop 內對 `LOGGING_GUARDS_ACTIVE`（`logging/mod.rs:79` 的 static AtomicU8）做 `try_update` 遞減，最後一個 guard 離開時同步 flush 並 sync 檔案輸出（doc comment 完整描述此契約）。「最後一個離開關門」在 Rust 是用 drop 順序＋原子計數寫出來的。",
+   "pattern": "^impl\\ Drop\\ for\\ LogGuard\\ \\{$"
+  },
+  {
+   "file": "crates/network/src/mode.rs",
+   "line": 379,
+   "title": "impl Drop for ControllerRequest",
+   "description": "帶 lifetime 的 Drop guard（`ControllerRequest<'_>` 持有 `&'a ControllerLifecycle`）：drop 時 `fetch_sub` 遞減請求計數，歸零且已 closed 時觸發 abort。「借用許可證」的歸還在 drop 完成——這正是 RAII guard 的精髓，也預告下一條的借用主題（見 [借用與可變參考：共享或獨佔#7]）。",
+   "pattern": "^impl\\ Drop\\ for\\ ControllerRequest<'_>\\ \\{$"
+  },
+  {
+   "file": "crates/common/src/throttler.rs",
+   "line": 941,
+   "title": "drop(clock) — 提前釋放",
+   "description": "C++ 學習者的第一個問題：沒有 delete，怎麼提前釋放？答案：`drop(x)` 函數（就是吃掉值讓它立刻離開作用域）。Python: `del x` 只刪名字綁定——refcount 歸零通常即死（近乎確定性），互指成環時才交給 cycle GC 延後處理；`drop(x)` 是永遠立刻、確定性的。此例位於 cfg(test) 測試模組（誠實標示——全 repo 顯式 `drop(x)` 呼叫集中於測試；生產碼的提前釋放多靠內層 scope 結構）。註解直說目的——`// Release the mutable borrow`：結束 `RefCell` 的可變借用，讓後續 callback 能再借。同一行是「提前釋放」與「借用紀律」的交會點。",
+   "pattern": "^[ \\t]*drop\\(clock\\);\\ //\\ Release\\ the\\ mutable\\ borrow$"
+  }
+ ]
 }

@@ -4,10 +4,13 @@
  "steps": [
   {
    "file": "examples/live/binance/data_tester.py",
-   "line": 43,
+   "line": 45,
    "title": "main",
    "description": "graph ✓ 行號一致\n文檔錨 examples/live/binance/data_tester.py:43\n註：v2 tester 標準形：argparse→builder→build→掛 DataTester",
-   "pattern": "^[ \\t]*def\\ main\\(\\)\\ \\->\\ None:[ \\t]*$"
+   "pattern": "^[ \\t]*def\\ main\\(\\)\\ \\->\\ None:[ \\t]*$",
+   "x-codeReality": {
+    "symbol": "pyrefly python nautilus_trader 0.0.0 `examples.live.binance.data_tester`/main()."
+   }
   },
   {
    "file": "examples/live/binance/data_tester.py",
@@ -18,17 +21,23 @@
   },
   {
    "file": "crates/live/src/python/node.rs",
-   "line": 114,
+   "line": 869,
    "title": "├── py_builder()",
    "description": "graph ✓ 行號一致\n文檔錨 crates/live/src/python/node.rs:114\n註：跨縫點①：Python LiveNode.builder()→LiveNodeBuilderPy",
-   "pattern": "^[ \\t]*fn\\ py_builder\\([ \\t]*$"
+   "pattern": "^[ \\t]*fn\\ py_builder\\([ \\t]*$",
+   "x-codeReality": {
+    "symbol": "rust-analyzer cargo nautilus-live 0.66.0 python/node/impl#[PyLiveNode]py_builder()."
+   }
   },
   {
    "file": "crates/live/src/python/node.rs",
-   "line": 1442,
+   "line": 2330,
    "title": "├── py_add_data_client()",
    "description": "graph ✓ 行號一致\n文檔錨 crates/live/src/python/node.rs:1442\n註：跨縫點②：factory/config 經 pyo3 registry 裝箱；client 名預設 factory.name",
-   "pattern": "^[ \\t]*fn\\ py_add_data_client\\([ \\t]*$"
+   "pattern": "^[ \\t]*fn\\ py_add_data_client\\([ \\t]*$",
+   "x-codeReality": {
+    "symbol": "rust-analyzer cargo nautilus-live 0.66.0 python/node/impl#[PyLiveNodeBuilder]py_add_data_client()."
+   }
   },
   {
    "file": "crates/live/src/python/node.rs",
@@ -39,17 +48,23 @@
   },
   {
    "file": "crates/live/src/node/builder.rs",
-   "line": 556,
+   "line": 576,
    "title": "│   └── LiveNodeBuilder::build()",
    "description": "graph ✓ 行號一致\n文檔錨 crates/live/src/node/builder.rs:556\n註：建構總入口（深鏈見 ops-2 場景 2）：kernel＋factory create＋engine 註冊",
-   "pattern": "^[ \\t]*pub\\ fn\\ build\\(mut\\ self\\)\\ \\->\\ anyhow::Result<LiveNode>\\ \\{[ \\t]*$"
+   "pattern": "^[ \\t]*pub\\ fn\\ build\\(mut\\ self\\)\\ \\->\\ anyhow::Result<LiveNode>\\ \\{[ \\t]*$",
+   "x-codeReality": {
+    "symbol": "rust-analyzer cargo nautilus-live 0.66.0 node/builder/impl#[LiveNodeBuilder]build()."
+   }
   },
   {
    "file": "crates/system/src/kernel.rs",
-   "line": 239,
+   "line": 360,
    "title": "│       ├── NautilusKernel::new_with_dependencies()",
    "description": "graph ✓ 行號一致\n文檔錨 crates/system/src/kernel.rs:239\n註：kernel 組裝（msgbus/cache/四引擎）",
-   "pattern": "^[ \\t]*pub\\ fn\\ new_with_dependencies<T:\\ NautilusKernelConfig\\ \\+\\ 'static>\\([ \\t]*$"
+   "pattern": "^[ \\t]*pub\\ fn\\ new_with_dependencies<T:\\ NautilusKernelConfig\\ \\+\\ 'static>\\([ \\t]*$",
+   "x-codeReality": {
+    "symbol": "rust-analyzer cargo nautilus-system 0.66.0 kernel/impl#[NautilusKernel]new_with_dependencies()."
+   }
   },
   {
    "file": "crates/adapters/binance/src/factories.rs",
@@ -60,17 +75,23 @@
   },
   {
    "file": "crates/adapters/binance/src/spot/data.rs",
-   "line": 242,
+   "line": 154,
    "title": "│       │   └── BinanceSpotDataClient::new()",
    "description": "graph ✓ 行號一致\n文檔錨 crates/adapters/binance/src/spot/data.rs:242\n註：venue data client 真身（HTTP/WS 內部見 network-clients 鏈）",
-   "pattern": "^[ \\t]*pub\\ fn\\ new\\(client_id:\\ ClientId,\\ config:\\ BinanceDataClientConfig\\)\\ \\->\\ anyhow::Result<Self>\\ \\{[ \\t]*$"
+   "pattern": "^[ \\t]*pub\\ fn\\ new\\(client_id:\\ ClientId,\\ config:\\ BinanceDataClientConfig\\)\\ \\->\\ anyhow::Result<Self>\\ \\{[ \\t]*$",
+   "x-codeReality": {
+    "symbol": "rust-analyzer cargo nautilus-binance 0.66.0 spot/data/impl#[BinanceSpotDataClient]new()."
+   }
   },
   {
    "file": "crates/adapters/binance/src/common/credential.rs",
-   "line": 51,
+   "line": 54,
    "title": "│       │       └── resolve_credentials()",
    "description": "graph ✓ 行號一致\n文檔錨 crates/adapters/binance/src/common/credential.rs:51\n註：config→env→deprecated 三級；缺失報環境變數名",
-   "pattern": "^[ \\t]*pub\\ fn\\ resolve_credentials\\([ \\t]*$"
+   "pattern": "^[ \\t]*pub\\ fn\\ resolve_credentials\\([ \\t]*$",
+   "x-codeReality": {
+    "symbol": "rust-analyzer cargo nautilus-binance 0.66.0 common/credential/resolve_credentials()."
+   }
   },
   {
    "file": "crates/adapters/binance/src/factories.rs",
@@ -81,10 +102,13 @@
   },
   {
    "file": "crates/live/src/execution/client.rs",
-   "line": 71,
+   "line": 83,
    "title": "│       └── LiveExecutionClient::new()",
    "description": "graph ✓ 行號一致\n文檔錨 crates/live/src/execution/client.rs:71\n註：包 adapter client；client_id/account_id/oms_type 在此快取",
-   "pattern": "^[ \\t]*pub\\(crate\\)\\ fn\\ new\\(client:\\ Box<dyn\\ ExecutionClient>\\)\\ \\->\\ Self\\ \\{[ \\t]*$"
+   "pattern": "^[ \\t]*pub\\(crate\\)\\ fn\\ new\\(client:\\ Box<dyn\\ ExecutionClient>\\)\\ \\->\\ Self\\ \\{[ \\t]*$",
+   "x-codeReality": {
+    "symbol": "rust-analyzer cargo nautilus-live 0.66.0 execution/client/impl#[LiveExecutionClient]new()."
+   }
   },
   {
    "file": "crates/live/src/python/node.rs",
@@ -95,10 +119,13 @@
   },
   {
    "file": "crates/live/src/python/node.rs",
-   "line": 1143,
+   "line": 2149,
    "title": "    └── register_data_tester()",
    "description": "graph ✓ 行號一致\n文檔錨 crates/live/src/python/node.rs:1143\n註：config extract→node.add_actor(DataTester::new)",
-   "pattern": "^[ \\t]*fn\\ register_data_tester\\(node:\\ \\&mut\\ LiveNode,\\ config:\\ \\&Bound<'_,\\ PyAny>\\)\\ \\->\\ PyResult<\\(\\)>\\ \\{[ \\t]*$"
+   "pattern": "^[ \\t]*fn\\ register_data_tester\\(node:\\ \\&mut\\ LiveNode,\\ config:\\ \\&Bound<'_,\\ PyAny>\\)\\ \\->\\ PyResult<\\(\\)>\\ \\{[ \\t]*$",
+   "x-codeReality": {
+    "symbol": "rust-analyzer cargo nautilus-live 0.66.0 python/node/register_data_tester()."
+   }
   }
  ]
 }

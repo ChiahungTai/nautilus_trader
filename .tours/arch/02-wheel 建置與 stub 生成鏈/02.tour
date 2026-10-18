@@ -4,164 +4,233 @@
  "steps": [
   {
    "file": "python/generate_stubs.py",
-   "line": 293,
+   "line": 361,
    "title": "generate_stubs",
    "description": "graph ✓ 行號一致\n文檔錨 python/generate_stubs.py:293\n註：.pyi 落地後依序跑七大後處理（333-340 行）",
-   "pattern": "^[ \\t]*def\\ generate_stubs\\(\\)\\ \\->\\ bool:[ \\t]*$"
+   "pattern": "^[ \\t]*def\\ generate_stubs\\(\\)\\ \\->\\ bool:[ \\t]*$",
+   "x-codeReality": {
+    "symbol": "pyrefly python nautilus_trader 0.0.0 `python.generate_stubs`/generate_stubs()."
+   }
   },
   {
    "file": "python/generate_stubs.py",
-   "line": 380,
+   "line": 451,
    "title": "├── write_config_stub",
    "description": "graph ✓ 行號一致\n文檔錨 python/generate_stubs.py:380\n註：用 ast 從 config/__init__.py 導出 facade stub（驗 __all__）",
-   "pattern": "^[ \\t]*def\\ write_config_stub\\(root:\\ Path\\)\\ \\->\\ None:[ \\t]*$"
+   "pattern": "^[ \\t]*def\\ write_config_stub\\(root:\\ Path\\)\\ \\->\\ None:[ \\t]*$",
+   "x-codeReality": {
+    "symbol": "pyrefly python nautilus_trader 0.0.0 `python.generate_stubs`/write_config_stub()."
+   }
   },
   {
    "file": "python/generate_stubs.py",
-   "line": 458,
+   "line": 529,
    "title": "├── post_process_stubs",
    "description": "graph ✓ 行號一致\n文檔錨 python/generate_stubs.py:458\n註：逐 .pyi 的十六步文字轉換主體",
-   "pattern": "^[ \\t]*def\\ post_process_stubs\\(root:\\ Path\\)\\ \\->\\ None:[ \\t]*$"
+   "pattern": "^[ \\t]*def\\ post_process_stubs\\(root:\\ Path\\)\\ \\->\\ None:[ \\t]*$",
+   "x-codeReality": {
+    "symbol": "pyrefly python nautilus_trader 0.0.0 `python.generate_stubs`/post_process_stubs()."
+   }
   },
   {
    "file": "python/generate_stubs.py",
-   "line": 748,
+   "line": 817,
    "title": "│   ├── collect_rust_class_fixups",
    "description": "graph ✓ 行號一致\n文檔錨 python/generate_stubs.py:748\n註：掃 crates/**/*.rs 收 getter／staticmethod／signature 元資料",
-   "pattern": "^[ \\t]*def\\ collect_rust_class_fixups\\(workspace_root:\\ Path\\)\\ \\->\\ dict\\[str,\\ ClassMethodFixup\\]:[ \\t]*$"
+   "pattern": "^[ \\t]*def\\ collect_rust_class_fixups\\(workspace_root:\\ Path\\)\\ \\->\\ dict\\[str,\\ ClassMethodFixup\\]:[ \\t]*$",
+   "x-codeReality": {
+    "symbol": "pyrefly python nautilus_trader 0.0.0 `python.generate_stubs`/collect_rust_class_fixups()."
+   }
   },
   {
    "file": "python/generate_stubs.py",
-   "line": 777,
+   "line": 845,
    "title": "│   ├── collect_renamed_enums",
    "description": "graph ✓ 行號一致\n文檔錨 python/generate_stubs.py:777\n註：收 rename_all=SCREAMING_SNAKE_CASE 的 enum 清單",
-   "pattern": "^[ \\t]*def\\ collect_renamed_enums\\(workspace_root:\\ Path\\)\\ \\->\\ set\\[str\\]:[ \\t]*$"
+   "pattern": "^[ \\t]*def\\ collect_renamed_enums\\(workspace_root:\\ Path\\)\\ \\->\\ set\\[str\\]:[ \\t]*$",
+   "x-codeReality": {
+    "symbol": "pyrefly python nautilus_trader 0.0.0 `python.generate_stubs`/collect_renamed_enums()."
+   }
   },
   {
    "file": "python/generate_stubs.py",
-   "line": 820,
+   "line": 887,
    "title": "│   ├── collect_renamed_enum_variants",
    "description": "graph ✓ 行號一致\n文檔錨 python/generate_stubs.py:820\n註：收這些 enum 的 Rust variant 名",
-   "pattern": "^[ \\t]*def\\ collect_renamed_enum_variants\\(workspace_root:\\ Path\\)\\ \\->\\ dict\\[str,\\ list\\[str\\]\\]:[ \\t]*$"
+   "pattern": "^[ \\t]*def\\ collect_renamed_enum_variants\\(workspace_root:\\ Path\\)\\ \\->\\ dict\\[str,\\ list\\[str\\]\\]:[ \\t]*$",
+   "x-codeReality": {
+    "symbol": "pyrefly python nautilus_trader 0.0.0 `python.generate_stubs`/collect_renamed_enum_variants()."
+   }
   },
   {
    "file": "python/generate_stubs.py",
-   "line": 2005,
+   "line": 2096,
    "title": "│   ├── fix_stub_header",
    "description": "graph ✓ 行號一致\n文檔錨 python/generate_stubs.py:2005\n註：統一 stub header＋ruff noqa",
-   "pattern": "^[ \\t]*def\\ fix_stub_header\\(content:\\ str\\)\\ \\->\\ str:[ \\t]*$"
+   "pattern": "^[ \\t]*def\\ fix_stub_header\\(content:\\ str\\)\\ \\->\\ str:[ \\t]*$",
+   "x-codeReality": {
+    "symbol": "pyrefly python nautilus_trader 0.0.0 `python.generate_stubs`/fix_stub_header()."
+   }
   },
   {
    "file": "python/generate_stubs.py",
-   "line": 893,
+   "line": 959,
    "title": "│   ├── rename_enum_variants",
    "description": "graph ✓ 行號一致\n文檔錨 python/generate_stubs.py:893\n註：variant PascalCase→SCREAMING_SNAKE_CASE",
-   "pattern": "^[ \\t]*def\\ rename_enum_variants\\([ \\t]*$"
+   "pattern": "^[ \\t]*def\\ rename_enum_variants\\([ \\t]*$",
+   "x-codeReality": {
+    "symbol": "pyrefly python nautilus_trader 0.0.0 `python.generate_stubs`/rename_enum_variants()."
+   }
   },
   {
    "file": "python/generate_stubs.py",
-   "line": 2223,
+   "line": 2310,
    "title": "│   ├── rename_methods",
    "description": "graph ✓ 行號一致\n文檔錨 python/generate_stubs.py:2223\n註：py_new→__init__ 等方法改名",
-   "pattern": "^[ \\t]*def\\ rename_methods\\(content:\\ str\\)\\ \\->\\ str:[ \\t]*$"
+   "pattern": "^[ \\t]*def\\ rename_methods\\(content:\\ str\\)\\ \\->\\ str:[ \\t]*$",
+   "x-codeReality": {
+    "symbol": "pyrefly python nautilus_trader 0.0.0 `python.generate_stubs`/rename_methods()."
+   }
   },
   {
    "file": "python/generate_stubs.py",
-   "line": 1611,
+   "line": 1691,
    "title": "│   ├── apply_rust_class_fixups",
    "description": "graph ✓ 行號一致\n文檔錨 python/generate_stubs.py:1611\n註：@property／@staticmethod 語義回填",
-   "pattern": "^[ \\t]*def\\ apply_rust_class_fixups\\([ \\t]*$"
+   "pattern": "^[ \\t]*def\\ apply_rust_class_fixups\\([ \\t]*$",
+   "x-codeReality": {
+    "symbol": "pyrefly python nautilus_trader 0.0.0 `python.generate_stubs`/apply_rust_class_fixups()."
+   }
   },
   {
    "file": "python/generate_stubs.py",
-   "line": 1647,
+   "line": 1727,
    "title": "│   ├── rename_stub_classes",
    "description": "graph ✓ 行號一致\n文檔錨 python/generate_stubs.py:1647\n註：#[pyclass(name=...)] 的 Rust 名→Python 公開名",
-   "pattern": "^[ \\t]*def\\ rename_stub_classes\\(content:\\ str,\\ class_fixups:\\ dict\\[str,\\ ClassMethodFixup\\]\\)\\ \\->\\ str:[ \\t]*$"
+   "pattern": "^[ \\t]*def\\ rename_stub_classes\\(content:\\ str,\\ class_fixups:\\ dict\\[str,\\ ClassMethodFixup\\]\\)\\ \\->\\ str:[ \\t]*$",
+   "x-codeReality": {
+    "symbol": "pyrefly python nautilus_trader 0.0.0 `python.generate_stubs`/rename_stub_classes()."
+   }
   },
   {
    "file": "python/generate_stubs.py",
-   "line": 1667,
+   "line": 1746,
    "title": "│   ├── remove_final_from_subclassable_classes",
    "description": "graph ✓ 行號一致\n文檔錨 python/generate_stubs.py:1667\n註：#[pyclass(subclass)] 拔 @typing.final",
-   "pattern": "^[ \\t]*def\\ remove_final_from_subclassable_classes\\([ \\t]*$"
+   "pattern": "^[ \\t]*def\\ remove_final_from_subclassable_classes\\([ \\t]*$",
+   "x-codeReality": {
+    "symbol": "pyrefly python nautilus_trader 0.0.0 `python.generate_stubs`/remove_final_from_subclassable_classes()."
+   }
   },
   {
    "file": "python/generate_stubs.py",
-   "line": 2311,
+   "line": 2396,
    "title": "│   ├── strip_docstrings",
    "description": "graph ✓ 行號一致\n文檔錨 python/generate_stubs.py:2311\n註：拔 stub 內 docstring（runtime __doc__ 為單一來源）",
-   "pattern": "^[ \\t]*def\\ strip_docstrings\\(content:\\ str\\)\\ \\->\\ str:[ \\t]*$"
+   "pattern": "^[ \\t]*def\\ strip_docstrings\\(content:\\ str\\)\\ \\->\\ str:[ \\t]*$",
+   "x-codeReality": {
+    "symbol": "pyrefly python nautilus_trader 0.0.0 `python.generate_stubs`/strip_docstrings()."
+   }
   },
   {
    "file": "python/generate_stubs.py",
-   "line": 2495,
+   "line": 2580,
    "title": "│   ├── add_optional_defaults",
    "description": "graph ✓ 行號一致\n文檔錨 python/generate_stubs.py:2495\n註：Optional 參數補 = None 預設",
-   "pattern": "^[ \\t]*def\\ add_optional_defaults\\(content:\\ str\\)\\ \\->\\ str:[ \\t]*$"
+   "pattern": "^[ \\t]*def\\ add_optional_defaults\\(content:\\ str\\)\\ \\->\\ str:[ \\t]*$",
+   "x-codeReality": {
+    "symbol": "pyrefly python nautilus_trader 0.0.0 `python.generate_stubs`/add_optional_defaults()."
+   }
   },
   {
    "file": "python/generate_stubs.py",
-   "line": 2534,
+   "line": 2619,
    "title": "│   ├── apply_signature_defaults",
    "description": "graph ✓ 行號一致\n文檔錨 python/generate_stubs.py:2534\n註：#[pyo3(signature)] 的 Rust 預設值→Python 語法",
-   "pattern": "^[ \\t]*def\\ apply_signature_defaults\\([ \\t]*$"
+   "pattern": "^[ \\t]*def\\ apply_signature_defaults\\([ \\t]*$",
+   "x-codeReality": {
+    "symbol": "pyrefly python nautilus_trader 0.0.0 `python.generate_stubs`/apply_signature_defaults()."
+   }
   },
   {
    "file": "python/generate_stubs.py",
-   "line": 2737,
+   "line": 2822,
    "title": "│   ├── add_missing_model_imports",
    "description": "graph ✓ 行號一致\n文檔錨 python/generate_stubs.py:2737\n註：補未加限定詞 model 符號的 import",
-   "pattern": "^[ \\t]*def\\ add_missing_model_imports\\(content:\\ str\\)\\ \\->\\ str:[ \\t]*$"
+   "pattern": "^[ \\t]*def\\ add_missing_model_imports\\(content:\\ str\\)\\ \\->\\ str:[ \\t]*$",
+   "x-codeReality": {
+    "symbol": "pyrefly python nautilus_trader 0.0.0 `python.generate_stubs`/add_missing_model_imports()."
+   }
   },
   {
    "file": "python/generate_stubs.py",
-   "line": 432,
+   "line": 503,
    "title": "│   ├── inject_reexports",
    "description": "graph ✓ 行號一致\n文檔錨 python/generate_stubs.py:432\n註：手寫 Python 符號 re-export 回注入（EXTRA_REEXPORTS 表）",
-   "pattern": "^[ \\t]*def\\ inject_reexports\\(content:\\ str,\\ stub_path:\\ Path\\)\\ \\->\\ str:[ \\t]*$"
+   "pattern": "^[ \\t]*def\\ inject_reexports\\(content:\\ str,\\ stub_path:\\ Path\\)\\ \\->\\ str:[ \\t]*$",
+   "x-codeReality": {
+    "symbol": "pyrefly python nautilus_trader 0.0.0 `python.generate_stubs`/inject_reexports()."
+   }
   },
   {
    "file": "python/generate_stubs.py",
-   "line": 2887,
+   "line": 2972,
    "title": "│   └── normalize_stub_content",
    "description": "graph ✓ 行號一致\n文檔錨 python/generate_stubs.py:2887\n註：格式正規化＋清孤兒裝飾器／空 __all__",
-   "pattern": "^[ \\t]*def\\ normalize_stub_content\\(content:\\ str\\)\\ \\->\\ str:[ \\t]*$"
+   "pattern": "^[ \\t]*def\\ normalize_stub_content\\(content:\\ str\\)\\ \\->\\ str:[ \\t]*$",
+   "x-codeReality": {
+    "symbol": "pyrefly python nautilus_trader 0.0.0 `python.generate_stubs`/normalize_stub_content()."
+   }
   },
   {
    "file": "python/generate_stubs.py",
-   "line": 2030,
+   "line": 2121,
    "title": "├── relocate_classes_from_libnautilus",
    "description": "graph ✓ 行號一致\n文檔錨 python/generate_stubs.py:2030\n註：_libnautilus stub 類搬遷到目標模組（MODULE_FIXUPS）",
-   "pattern": "^[ \\t]*def\\ relocate_classes_from_libnautilus\\(root:\\ Path\\)\\ \\->\\ None:[ \\t]*$"
+   "pattern": "^[ \\t]*def\\ relocate_classes_from_libnautilus\\(root:\\ Path\\)\\ \\->\\ None:[ \\t]*$",
+   "x-codeReality": {
+    "symbol": "pyrefly python nautilus_trader 0.0.0 `python.generate_stubs`/relocate_classes_from_libnautilus()."
+   }
   },
   {
    "file": "python/generate_stubs.py",
-   "line": 3028,
+   "line": 3111,
    "title": "├── inject_module_constants",
    "description": "graph ✓ 行號一致\n文檔錨 python/generate_stubs.py:3028\n註：Rust 常數注入模組 stub 並補 __all__",
-   "pattern": "^[ \\t]*def\\ inject_module_constants\\(root:\\ Path,\\ workspace_root:\\ Path\\)\\ \\->\\ None:[ \\t]*$"
+   "pattern": "^[ \\t]*def\\ inject_module_constants\\(root:\\ Path,\\ workspace_root:\\ Path\\)\\ \\->\\ None:[ \\t]*$",
+   "x-codeReality": {
+    "symbol": "pyrefly python nautilus_trader 0.0.0 `python.generate_stubs`/inject_module_constants()."
+   }
   },
   {
    "file": "python/generate_stubs.py",
-   "line": 3086,
+   "line": 3169,
    "title": "├── sync_adapter_all_exports",
    "description": "graph ✓ 行號一致\n文檔錨 python/generate_stubs.py:3086\n註：stub __all__ 對齊 runtime __init__.py（不齊即 raise）",
-   "pattern": "^[ \\t]*def\\ sync_adapter_all_exports\\(root:\\ Path\\)\\ \\->\\ None:[ \\t]*$"
+   "pattern": "^[ \\t]*def\\ sync_adapter_all_exports\\(root:\\ Path\\)\\ \\->\\ None:[ \\t]*$",
+   "x-codeReality": {
+    "symbol": "pyrefly python nautilus_trader 0.0.0 `python.generate_stubs`/sync_adapter_all_exports()."
+   }
   },
   {
    "file": "python/generate_stubs.py",
-   "line": 3183,
+   "line": 3264,
    "title": "├── format_stub_files",
    "description": "graph ✓ 行號一致\n文檔錨 python/generate_stubs.py:3183\n註：ruff check --fix＋ruff format 全部 .pyi",
-   "pattern": "^[ \\t]*def\\ format_stub_files\\(root:\\ Path\\)\\ \\->\\ None:[ \\t]*$"
+   "pattern": "^[ \\t]*def\\ format_stub_files\\(root:\\ Path\\)\\ \\->\\ None:[ \\t]*$",
+   "x-codeReality": {
+    "symbol": "pyrefly python nautilus_trader 0.0.0 `python.generate_stubs`/format_stub_files()."
+   }
   },
   {
    "file": "python/generate_stubs.py",
-   "line": 523,
+   "line": 594,
    "title": "└── remove_stale_top_level_adapter_stubs",
    "description": "graph ✓ 行號一致\n文檔錨 python/generate_stubs.py:523\n註：清舊平面布局殘留的頂層 adapter stub",
-   "pattern": "^[ \\t]*def\\ remove_stale_top_level_adapter_stubs\\(root:\\ Path\\)\\ \\->\\ None:[ \\t]*$"
+   "pattern": "^[ \\t]*def\\ remove_stale_top_level_adapter_stubs\\(root:\\ Path\\)\\ \\->\\ None:[ \\t]*$",
+   "x-codeReality": {
+    "symbol": "pyrefly python nautilus_trader 0.0.0 `python.generate_stubs`/remove_stale_top_level_adapter_stubs()."
+   }
   }
  ]
 }

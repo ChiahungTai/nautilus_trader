@@ -4,24 +4,33 @@
  "steps": [
   {
    "file": "crates/live/src/node/mod.rs",
-   "line": 1843,
+   "line": 2105,
    "title": "republish_external_msgbus_message",
    "description": "graph ✓ 行號一致\n文檔錨 crates/live/src/node/mod.rs:1843\n註：live node ingress 收到 BusMessage",
-   "pattern": "^[ \\t]*fn\\ republish_external_msgbus_message\\(message:\\ \\&BusMessage\\)\\ \\{[ \\t]*$"
+   "pattern": "^[ \\t]*fn\\ republish_external_msgbus_message\\(message:\\ \\&BusMessage\\)\\ \\{[ \\t]*$",
+   "x-codeReality": {
+    "symbol": "rust-analyzer cargo nautilus-live 0.66.0 node/impl#[LiveNode]republish_external_msgbus_message()."
+   }
   },
   {
    "file": "crates/common/src/msgbus/external/mod.rs",
-   "line": 110,
+   "line": 185,
    "title": "└── republish_external_message",
    "description": "graph ✓ 行號一致\n文檔錨 crates/common/src/msgbus/external/mod.rs:110\n註：用訊息自帶 encoding 分派（producer 端決定）",
-   "pattern": "^[ \\t]*pub\\ fn\\ republish_external_message\\(message:\\ \\&BusMessage\\)\\ \\->\\ anyhow::Result<\\(\\)>\\ \\{[ \\t]*$"
+   "pattern": "^[ \\t]*pub\\ fn\\ republish_external_message\\(message:\\ \\&BusMessage\\)\\ \\->\\ anyhow::Result<\\(\\)>\\ \\{[ \\t]*$",
+   "x-codeReality": {
+    "symbol": "rust-analyzer cargo nautilus-common 0.66.0 msgbus/external/republish_external_message()."
+   }
   },
   {
    "file": "crates/common/src/msgbus/external/codec/capnp.rs",
    "line": 79,
    "title": "    └── deserialize_bar",
    "description": "文檔錨 crates/common/src/msgbus/external/codec/capnp.rs:79\n註：read_message→root reader（macro 生成）",
-   "pattern": "^[ \\t]*define_deserializer!\\(deserialize_bar,\\ Bar,\\ \"Bar\",\\ market_capnp::bar::Reader\\);[ \\t]*$"
+   "pattern": "^[ \\t]*define_deserializer!\\(deserialize_bar,\\ Bar,\\ \"Bar\",\\ market_capnp::bar::Reader\\);[ \\t]*$",
+   "x-codeReality": {
+    "symbol": "rust-analyzer cargo nautilus-common 0.66.0 msgbus/external/codec/capnp/deserialize_bar()."
+   }
   },
   {
    "file": "crates/serialization/src/capnp/conversions.rs",

@@ -24,10 +24,13 @@
   },
   {
    "file": "crates/live/src/node/mod.rs",
-   "line": 231,
+   "line": 280,
    "title": "build()：組裝三件事＋反向 feature gate",
    "description": "`LiveNode::build()` 做：① `AsyncRunner::new()` + `bind_senders()`（事件通道）② **`NautilusKernel::new(name, config)`**（真正的引擎骨架，下一站）③ `ExecutionManager::new(clock, cache, config)`。\n\n注意 :248 的 `#［cfg(feature = \"python\")］`——**Rust 反向依賴 python feature**（controller 匯入只在 python feature 下編譯）。跨語言是雙向的，不是 Python 單向呼叫 Rust。",
-   "pattern": "^[ \\t]*pub\\ fn\\ build\\(name:\\ String,\\ config:\\ Option<LiveNodeConfig>\\)\\ \\->\\ anyhow::Result<Self>\\ \\{[ \\t]*$"
+   "pattern": "^[ \\t]*pub\\ fn\\ build\\(name:\\ String,\\ config:\\ Option<LiveNodeConfig>\\)\\ \\->\\ anyhow::Result<Self>\\ \\{[ \\t]*$",
+   "x-codeReality": {
+    "symbol": "rust-analyzer cargo nautilus-live 0.66.0 node/impl#[LiveNode]build()."
+   }
   },
   {
    "file": "crates/system/src/kernel.rs",
@@ -38,10 +41,13 @@
   },
   {
    "file": "crates/live/src/node/mod.rs",
-   "line": 912,
+   "line": 1078,
    "title": "run()：8-channel async 事件迴圈",
    "description": "核心 runtime loop：從 `AsyncRunner` take 出 **8 個 channel**（time / system / exec / data × evt/cmd），`kernel.start_async()` 啟動。\n\n看 :944 的 event-store replay 分支——replay 模式**跳過 live client 連線與對帳**，這是 v2 的新語義（事件儲存回放）。`run()` 消費 runner（:917-925 bail twice = 單次消費保證）。",
-   "pattern": "^[ \\t]*pub\\ async\\ fn\\ run\\(\\&mut\\ self\\)\\ \\->\\ anyhow::Result<\\(\\)>\\ \\{[ \\t]*$"
+   "pattern": "^[ \\t]*pub\\ async\\ fn\\ run\\(\\&mut\\ self\\)\\ \\->\\ anyhow::Result<\\(\\)>\\ \\{[ \\t]*$",
+   "x-codeReality": {
+    "symbol": "rust-analyzer cargo nautilus-live 0.66.0 node/impl#[LiveNode]run()."
+   }
   },
   {
    "file": "crates/live/src/node/mod.rs",
@@ -59,10 +65,13 @@
   },
   {
    "file": "crates/live/src/node/builder.rs",
-   "line": 556,
+   "line": 576,
    "title": "LiveNodeBuilder::build()：Python 端鏈式 API 真身",
    "description": "Python 的 `LiveNode.builder(name, trader_id, env).with_*(...).build()` 鏈，真身在這 799 行裡。with_timeout_* / with_reconciliation_* 等每個 with_* 都對應 .pyi :272 的 LiveNodeBuilder 合約方法。",
-   "pattern": "^[ \\t]*pub\\ fn\\ build\\(mut\\ self\\)\\ \\->\\ anyhow::Result<LiveNode>\\ \\{[ \\t]*$"
+   "pattern": "^[ \\t]*pub\\ fn\\ build\\(mut\\ self\\)\\ \\->\\ anyhow::Result<LiveNode>\\ \\{[ \\t]*$",
+   "x-codeReality": {
+    "symbol": "rust-analyzer cargo nautilus-live 0.66.0 node/builder/impl#[LiveNodeBuilder]build()."
+   }
   },
   {
    "file": "python/nautilus_trader/live/__init__.pyi",

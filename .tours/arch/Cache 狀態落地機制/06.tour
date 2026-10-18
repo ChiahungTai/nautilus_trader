@@ -4,10 +4,13 @@
  "steps": [
   {
    "file": "crates/system/src/kernel.rs",
-   "line": 651,
+   "line": 754,
    "title": "NautilusKernel::start()",
    "description": "graph ✓ 行號一致\n文檔錨 crates/system/src/kernel.rs:651\n註：load_state=true 且 event store 在場：先還原再 open 新 run",
-   "pattern": "^[ \\t]*pub\\ fn\\ start\\(\\&mut\\ self\\)\\ \\{[ \\t]*$"
+   "pattern": "^[ \\t]*pub\\ fn\\ start\\(\\&mut\\ self\\)\\ \\{[ \\t]*$",
+   "x-codeReality": {
+    "symbol": "rust-analyzer cargo nautilus-system 0.66.0 kernel/impl#[NautilusKernel]start()."
+   }
   },
   {
    "file": "crates/event_store/src/kernel.rs",
@@ -18,24 +21,33 @@
   },
   {
    "file": "crates/event_store/src/replay.rs",
-   "line": 921,
+   "line": 924,
    "title": "    └── restore_cache_from_sealed_run",
    "description": "graph ✓ 行號一致\n文檔錨 crates/event_store/src/replay.rs:921\n註：開 sealed run→驗 snapshot anchor",
-   "pattern": "^[ \\t]*pub\\ fn\\ restore_cache_from_sealed_run\\([ \\t]*$"
+   "pattern": "^[ \\t]*pub\\ fn\\ restore_cache_from_sealed_run\\([ \\t]*$",
+   "x-codeReality": {
+    "symbol": "rust-analyzer cargo nautilus-event-store 0.66.0 replay/restore_cache_from_sealed_run()."
+   }
   },
   {
    "file": "crates/event_store/src/replay.rs",
-   "line": 752,
+   "line": 756,
    "title": "        └── restore_cache_snapshot_and_replay_tail",
    "description": "graph ✓ 行號一致\n文檔錨 crates/event_store/src/replay.rs:752\n註：snapshot blob 還原＋tail 事件重放進 cache",
-   "pattern": "^[ \\t]*pub\\ fn\\ restore_cache_snapshot_and_replay_tail<B,\\ F>\\([ \\t]*$"
+   "pattern": "^[ \\t]*pub\\ fn\\ restore_cache_snapshot_and_replay_tail<B,\\ F>\\([ \\t]*$",
+   "x-codeReality": {
+    "symbol": "rust-analyzer cargo nautilus-event-store 0.66.0 replay/restore_cache_snapshot_and_replay_tail()."
+   }
   },
   {
    "file": "crates/event_store/src/replay.rs",
-   "line": 1200,
+   "line": 1201,
    "title": "            └── restore_cache_snapshot_blob",
    "description": "graph ✓ 行號一致\n文檔錨 crates/event_store/src/replay.rs:1200\n註：blob decode＋雜湊驗證後套進 Cache",
-   "pattern": "^[ \\t]*pub\\ fn\\ restore_cache_snapshot_blob\\([ \\t]*$"
+   "pattern": "^[ \\t]*pub\\ fn\\ restore_cache_snapshot_blob\\([ \\t]*$",
+   "x-codeReality": {
+    "symbol": "rust-analyzer cargo nautilus-event-store 0.66.0 replay/restore_cache_snapshot_blob()."
+   }
   }
  ]
 }

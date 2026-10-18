@@ -30,10 +30,13 @@
   },
   {
    "file": "crates/execution/src/engine/mod.rs",
-   "line": 3716,
+   "line": 4590,
    "title": "三路結局：handle_position_update",
    "description": "`None` 或已關閉 → `open_position`（含 reduce-only 拒絕防護 :3733）、開放中且會反轉 → `flip_position`（**一筆 fill 拆成 close＋open 兩個事件**）、否則 → `update_position`。`PositionOpened::create` 直接繼承 `fill.ts_event` 作為事件時間（opened.rs:102）——docs「三種結局＋flip 拆分」的實作真身。",
-   "pattern": "^[ \\t]*fn\\ handle_position_update\\([ \\t]*$"
+   "pattern": "^[ \\t]*fn\\ handle_position_update\\([ \\t]*$",
+   "x-codeReality": {
+    "symbol": "rust-analyzer cargo nautilus-execution 0.66.0 engine/impl#[ExecutionEngine]handle_position_update()."
+   }
   },
   {
    "file": "crates/model/src/events/position/mod.rs",

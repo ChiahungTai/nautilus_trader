@@ -31,24 +31,33 @@
   },
   {
    "file": "crates/live/src/node/mod.rs",
-   "line": 2540,
+   "line": 2905,
    "title": "LiveNode::add_strategy：live 註冊入口",
    "description": "先 preflight external order claims / OMS override，:2578 委派 `self.kernel.trader.borrow_mut().add_strategy(strategy)`；Node 非 Idle 時拒絕新增——**註冊失敗不留半套 claims**。backtest 側同等入口在 `BacktestEngine::add_strategy`（見 ［Backtest 回測鏈］[Backtest 回測鏈：同一顆 kernel 的歷史資料驅動#1] 第 3 步的 kernel 結構）。",
-   "pattern": "^[ \\t]*pub\\ fn\\ add_strategy<T>\\(\\&mut\\ self,\\ mut\\ strategy:\\ T\\)\\ \\->\\ anyhow::Result<\\(\\)>[ \\t]*$"
+   "pattern": "^[ \\t]*pub\\ fn\\ add_strategy<T>\\(\\&mut\\ self,\\ mut\\ strategy:\\ T\\)\\ \\->\\ anyhow::Result<\\(\\)>[ \\t]*$",
+   "x-codeReality": {
+    "symbol": "rust-analyzer cargo nautilus-live 0.66.0 node/impl#[LiveNode]add_strategy()."
+   }
   },
   {
    "file": "crates/system/src/trader.rs",
-   "line": 738,
+   "line": 605,
    "title": "Trader::add_strategy：註冊即接線",
    "description": "一次完成四件事：① `prepare_strategy_for_registration`（:679——order ID tag 從 strategy_id 最後一個 hyphen 段派生、無 tag 自動派 `000` 起算、重複直接 bail）；② 向 portfolio register core；③ clock 預設 TimeEvent handler；④ :774-795 `TypedHandler` 訂閱 `events.order.{strategy_id}`/`events.position.{strategy_id}` topic——**後面所有事件回流的接線起點**（［訂單流］[訂單流：一張訂單的旅程（submit → risk → execution → fill 回報）#1] 第 12 步的消費端）。",
-   "pattern": "^[ \\t]*pub\\ fn\\ add_strategy<T>\\(\\&mut\\ self,\\ mut\\ strategy:\\ T\\)\\ \\->\\ anyhow::Result<\\(\\)>[ \\t]*$"
+   "pattern": "^[ \\t]*pub\\ fn\\ add_strategy<T>\\(\\&mut\\ self,\\ mut\\ strategy:\\ T\\)\\ \\->\\ anyhow::Result<\\(\\)>[ \\t]*$",
+   "x-codeReality": {
+    "symbol": "rust-analyzer cargo nautilus-system 0.66.0 trader/impl#[Trader]add_strategy()."
+   }
   },
   {
    "file": "crates/system/src/kernel.rs",
-   "line": 752,
+   "line": 860,
    "title": "Kernel::start_trader：啟動鏈源頭",
    "description": "load_state → order_emulator.start() → :772 `Trader::start_with_component_callbacks`；失敗立即 `stop_trader_after_start_failure` 回滾並存狀態。**live 在 clients 連線、instruments 進 cache 後才呼叫**；對照 :651 `Kernel::start`——backtest 的同步路徑（［Backtest 回測鏈］[Backtest 回測鏈：同一顆 kernel 的歷史資料驅動#1] 第 3 步）。上游編排 → ［LiveNode 生命週期］[LiveNode 生命週期：從 Python 合約到 Rust 事件迴圈#1]。",
-   "pattern": "^[ \\t]*pub\\ fn\\ start_trader\\(\\&mut\\ self\\)\\ \\->\\ anyhow::Result<\\(\\)>\\ \\{[ \\t]*$"
+   "pattern": "^[ \\t]*pub\\ fn\\ start_trader\\(\\&mut\\ self\\)\\ \\->\\ anyhow::Result<\\(\\)>\\ \\{[ \\t]*$",
+   "x-codeReality": {
+    "symbol": "rust-analyzer cargo nautilus-system 0.66.0 kernel/impl#[NautilusKernel]start_trader()."
+   }
   },
   {
    "file": "crates/common/src/component.rs",
@@ -59,17 +68,23 @@
   },
   {
    "file": "crates/trading/src/python/strategy.rs",
-   "line": 1057,
+   "line": 1105,
    "title": "縫點：雙層 on_start——Rust 家事先、Python 後",
    "description": "`impl DataActor for PyStrategyInner` 的 `on_start`：先跑 `Strategy::on_start(self)?`（Rust 預設：log ＋ `manage_gtd_expiry` 時 reactivate GTD timers），**然後才** `dispatch_on_start()`（:334，:336 `py_self.call_method0(py, \"on_start\")` 用弱引用回呼你的 override）。分層契約：**Rust 家事在使用者程式碼之前完成**。工具箱方法（如 `subscribe_bars` :2589）入口都有 `ensure_registered()`——註冊前用 `clock`/`cache` 會 raise 的機制就在這。",
-   "pattern": "^[ \\t]*fn\\ on_start\\(\\&mut\\ self\\)\\ \\->\\ anyhow::Result<\\(\\)>\\ \\{[ \\t]*$"
+   "pattern": "^[ \\t]*fn\\ on_start\\(\\&mut\\ self\\)\\ \\->\\ anyhow::Result<\\(\\)>\\ \\{[ \\t]*$",
+   "x-codeReality": {
+    "symbol": "rust-analyzer cargo nautilus-trading 0.66.0 python/strategy/impl#[PyStrategyInner][DataActor]on_start()."
+   }
   },
   {
    "file": "crates/trading/src/strategy/mod.rs",
-   "line": 1285,
+   "line": 1325,
    "title": "handle_order_event：specific → general 的 dispatch",
    "description": "事件回流的閘門：無條件 log，但 :1336 `if state != ComponentState::Running { return; }` 擋掉停機後事件（GTD timer 清理例外地在 gate 前執行，避免 timer 洩漏）；:1369-1388 match **先叫 specific handler（:1569 `on_order_filled` 等）再叫 general 的 `on_order_event`**。Python 端經 :574 `dispatch_on_order_filled`（`call_method1`）回你的 override——與第 1 步的 .pyi 合約閉環。",
-   "pattern": "^[ \\t]*fn\\ handle_order_event\\(\\&mut\\ self,\\ event:\\ OrderEventAny\\)[ \\t]*$"
+   "pattern": "^[ \\t]*fn\\ handle_order_event\\(\\&mut\\ self,\\ event:\\ OrderEventAny\\)[ \\t]*$",
+   "x-codeReality": {
+    "symbol": "rust-analyzer cargo nautilus-trading 0.66.0 strategy/Strategy#handle_order_event()."
+   }
   },
   {
    "file": "crates/trading/src/strategy/mod.rs",

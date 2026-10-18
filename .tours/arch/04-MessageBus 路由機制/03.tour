@@ -4,10 +4,13 @@
  "steps": [
   {
    "file": "crates/common/src/msgbus/api.rs",
-   "line": 243,
+   "line": 246,
    "title": "subscribe_any",
    "description": "graph ✓ 行號一致\n文檔錨 crates/common/src/msgbus/api.rs:243\n註：Any 軌訂閱（Python／custom 資料走此）",
-   "pattern": "^[ \\t]*pub\\ fn\\ subscribe_any\\([ \\t]*$"
+   "pattern": "^[ \\t]*pub\\ fn\\ subscribe_any\\([ \\t]*$",
+   "x-codeReality": {
+    "symbol": "rust-analyzer cargo nautilus-common 0.66.0 msgbus/api/subscribe_any()."
+   }
   },
   {
    "file": "crates/common/src/msgbus/core.rs",
@@ -21,21 +24,30 @@
    "line": 28,
    "title": "└── is_matching_backtracking",
    "description": "graph ✓ 行號一致\n文檔錨 crates/common/src/msgbus/matching.rs:28\n註：late 訂閱：掃既有 topic cache backfill",
-   "pattern": "^[ \\t]*pub\\ fn\\ is_matching_backtracking\\(topic:\\ MStr<Topic>,\\ pattern:\\ MStr<Pattern>\\)\\ \\->\\ bool\\ \\{[ \\t]*$"
+   "pattern": "^[ \\t]*pub\\ fn\\ is_matching_backtracking\\(topic:\\ MStr<Topic>,\\ pattern:\\ MStr<Pattern>\\)\\ \\->\\ bool\\ \\{[ \\t]*$",
+   "x-codeReality": {
+    "symbol": "rust-analyzer cargo nautilus-common 0.66.0 msgbus/matching/is_matching_backtracking()."
+   }
   },
   {
    "file": "crates/common/src/msgbus/api.rs",
-   "line": 948,
+   "line": 940,
    "title": "publish_any",
    "description": "graph ✓ 行號一致\n文檔錨 crates/common/src/msgbus/api.rs:948\n註：Any 軌發佈：fanout Any handlers＋CustomData egress",
-   "pattern": "^[ \\t]*pub\\ fn\\ publish_any\\(topic:\\ MStr<Topic>,\\ message:\\ \\&dyn\\ Any\\)\\ \\{[ \\t]*$"
+   "pattern": "^[ \\t]*pub\\ fn\\ publish_any\\(topic:\\ MStr<Topic>,\\ message:\\ \\&dyn\\ Any\\)\\ \\{[ \\t]*$",
+   "x-codeReality": {
+    "symbol": "rust-analyzer cargo nautilus-common 0.66.0 msgbus/api/publish_any()."
+   }
   },
   {
    "file": "crates/common/src/msgbus/core.rs",
-   "line": 768,
+   "line": 792,
    "title": "└── fill_matching_any_handlers",
    "description": "graph ✓ 行號一致\n文檔錨 crates/common/src/msgbus/core.rs:768\n註：topics cache 命中或全比對",
-   "pattern": "^[ \\t]*pub\\(crate\\)\\ fn\\ fill_matching_any_handlers\\([ \\t]*$"
+   "pattern": "^[ \\t]*pub\\(crate\\)\\ fn\\ fill_matching_any_handlers\\([ \\t]*$",
+   "x-codeReality": {
+    "symbol": "rust-analyzer cargo nautilus-common 0.66.0 msgbus/core/impl#[MessageBus]fill_matching_any_handlers()."
+   }
   },
   {
    "file": "crates/common/src/msgbus/core.rs",
@@ -49,14 +61,20 @@
    "line": 35,
    "title": "        └── is_matching",
    "description": "graph ✓ 行號一致\n文檔錨 crates/common/src/msgbus/matching.rs:35\n註：無萬用 fast path＝逐字相等",
-   "pattern": "^[ \\t]*pub\\ fn\\ is_matching\\(topic:\\ \\&\\[u8\\],\\ pattern:\\ \\&\\[u8\\]\\)\\ \\->\\ bool\\ \\{[ \\t]*$"
+   "pattern": "^[ \\t]*pub\\ fn\\ is_matching\\(topic:\\ \\&\\[u8\\],\\ pattern:\\ \\&\\[u8\\]\\)\\ \\->\\ bool\\ \\{[ \\t]*$",
+   "x-codeReality": {
+    "symbol": "rust-analyzer cargo nautilus-common 0.66.0 msgbus/matching/is_matching()."
+   }
   },
   {
    "file": "crates/common/src/msgbus/matching.rs",
    "line": 47,
    "title": "            └── is_matching_greedy",
    "description": "graph ✓ 行號一致\n文檔錨 crates/common/src/msgbus/matching.rs:47\n註：two-pointer＋回溯：* ＝ 0+ 任意字元（跨 .）；? ＝ 恰 1 字元",
-   "pattern": "^[ \\t]*fn\\ is_matching_greedy\\(topic:\\ \\&\\[u8\\],\\ pattern:\\ \\&\\[u8\\]\\)\\ \\->\\ bool\\ \\{[ \\t]*$"
+   "pattern": "^[ \\t]*fn\\ is_matching_greedy\\(topic:\\ \\&\\[u8\\],\\ pattern:\\ \\&\\[u8\\]\\)\\ \\->\\ bool\\ \\{[ \\t]*$",
+   "x-codeReality": {
+    "symbol": "rust-analyzer cargo nautilus-common 0.66.0 msgbus/matching/is_matching_greedy()."
+   }
   }
  ]
 }

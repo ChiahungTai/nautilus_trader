@@ -58,10 +58,13 @@
   },
   {
    "file": "crates/common/src/msgbus/api.rs",
-   "line": 948,
+   "line": 940,
    "title": "publish_any：untyped 通道＋external egress",
    "description": "untyped dispatch：thread-local buffer 取 handlers、`fill_matching_any_handlers` 配對後逐一 `handler.handle(message)`；尾端 :968 `message.downcast_ref::<CustomData>()` 成功還會 `forward_to_external_egress`——**custom data 可轉發到外部（跨節點）**，local dispatch 之後還往外送（v1 沒有的整合點）。與 typed router（`publish_bar` 等）平行的通道——［MessageBus］[MessageBus 路由：typed router、endpoint 與 topic 命名真相源#1] 的雙軌分離在此實體化。",
-   "pattern": "^[ \\t]*pub\\ fn\\ publish_any\\(topic:\\ MStr<Topic>,\\ message:\\ \\&dyn\\ Any\\)\\ \\{[ \\t]*$"
+   "pattern": "^[ \\t]*pub\\ fn\\ publish_any\\(topic:\\ MStr<Topic>,\\ message:\\ \\&dyn\\ Any\\)\\ \\{[ \\t]*$",
+   "x-codeReality": {
+    "symbol": "rust-analyzer cargo nautilus-common 0.66.0 msgbus/api/publish_any()."
+   }
   },
   {
    "file": "crates/common/src/actor/data_actor.rs",

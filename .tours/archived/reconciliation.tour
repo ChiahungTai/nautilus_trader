@@ -4,10 +4,13 @@
  "steps": [
   {
    "file": "crates/live/src/node/mod.rs",
-   "line": 764,
+   "line": 909,
    "title": "總入口：perform_startup_reconciliation（fail-closed）",
    "description": "`config.exec_engine.reconciliation` 為 false 時跳過（改 initialize wallet orders）；對每個 client 依序請求 mass status（:808 `.generate_mass_status(&client_id, lookback_mins)`），受 `timeout_reconciliation` 包夾——**逾時即 abort startup，對帳失敗會阻止 node 起跑**。`start()`（:432）與 `run()`（:1140）兩條啟動路徑都會呼叫。",
-   "pattern": "^[ \\t]*async\\ fn\\ perform_startup_reconciliation\\(\\&mut\\ self\\)\\ \\->\\ anyhow::Result<\\(\\)>\\ \\{[ \\t]*$"
+   "pattern": "^[ \\t]*async\\ fn\\ perform_startup_reconciliation\\(\\&mut\\ self\\)\\ \\->\\ anyhow::Result<\\(\\)>\\ \\{[ \\t]*$",
+   "x-codeReality": {
+    "symbol": "rust-analyzer cargo nautilus-live 0.66.0 node/impl#[LiveNode]perform_startup_reconciliation()."
+   }
   },
   {
    "file": "crates/common/src/clients/execution.rs",
@@ -32,17 +35,23 @@
   },
   {
    "file": "crates/execution/src/reconciliation/orders.rs",
-   "line": 339,
+   "line": 336,
    "title": "diff 純函式：reconcile_order_report_with_commission",
    "description": "「venue 報告 → 單一糾正事件」的核心判定：venue 報告處於 `PendingUpdate`/`PendingCancel` 時直接回 `None`——**未確認的 amend/cancel 不得驅動本地變異**；本地 status 與 filled_qty 一致時走細項檢查。manager 與 engine 兩側都複用這組純函式（live/backtest 共用邏輯的證據）。",
-   "pattern": "^[ \\t]*pub\\ fn\\ reconcile_order_report_with_commission\\([ \\t]*$"
+   "pattern": "^[ \\t]*pub\\ fn\\ reconcile_order_report_with_commission\\([ \\t]*$",
+   "x-codeReality": {
+    "symbol": "rust-analyzer cargo nautilus-execution 0.66.0 reconciliation/orders/reconcile_order_report_with_commission()."
+   }
   },
   {
    "file": "crates/execution/src/reconciliation/orders.rs",
-   "line": 55,
+   "line": 59,
    "title": "事件產出：generate_reconciliation_order_events",
    "description": "doc 註解完整說明時序約束：缺 `Accepted` 先補、確認型改量補 `OrderUpdated`、再補 status/fill 事件；`Updated` 對 pending venue 狀態**抑制**。產出的是**標準領域事件（`OrderEventAny`）**，不是專屬 reconciliation 事件型別——搭配 deterministic synthetic IDs（`create_inferred_reconciliation_trade_id`）。:78/:90 另有 snapshot/with_commission 變體（授權快照、fill void 偵測）。",
-   "pattern": "^[ \\t]*pub\\ fn\\ generate_reconciliation_order_events\\([ \\t]*$"
+   "pattern": "^[ \\t]*pub\\ fn\\ generate_reconciliation_order_events\\([ \\t]*$",
+   "x-codeReality": {
+    "symbol": "rust-analyzer cargo nautilus-execution 0.66.0 reconciliation/orders/generate_reconciliation_order_events()."
+   }
   },
   {
    "file": "crates/execution/src/reconciliation/orders.rs",
@@ -53,17 +62,23 @@
   },
   {
    "file": "crates/live/src/execution/manager.rs",
-   "line": 4027,
+   "line": 4667,
    "title": "歸屬三態：handle_external_order",
    "description": "`external_order_claims` 命中 → 用 claim 的 strategy_id 且無 tag（:4038-4049）；未認領 → `StrategyId::from(\"EXTERNAL\")` ＋ tag `VENUE`（真實 venue 單）或 `RECONCILIATION`（合成補償單）（:4050-4058，由 `is_synthetic` 旗標區分）。之後 node 端 `register_external_order`（node/mod.rs:849-860）把這些單註冊回 client 追蹤——docs「external order claims」段落的實作印證。",
-   "pattern": "^[ \\t]*fn\\ handle_external_order\\([ \\t]*$"
+   "pattern": "^[ \\t]*fn\\ handle_external_order\\([ \\t]*$",
+   "x-codeReality": {
+    "symbol": "rust-analyzer cargo nautilus-live 0.66.0 execution/manager/impl#[ExecutionManager]handle_external_order()."
+   }
   },
   {
    "file": "crates/live/src/execution/manager.rs",
-   "line": 3667,
+   "line": 4261,
    "title": "倉位對帳：容差 → 補償訂單的決策樹",
    "description": "`reconcile_position_report_netting`——彙總 cache 開倉量 vs `report.signed_decimal_qty`，先過容差（:3717）、`generate_missing_orders` 關閉則只記 log（:3722）、差異量經 precision rounding 歸零也跳過；零交叉/零快取/一般差異分別走 `reconcile_cross_zero_position` / `create_position_from_report` / `create_position_reconciliation_order`——**「倉位不一致 → 生成補償訂單」的完整決策樹**。",
-   "pattern": "^[ \\t]*fn\\ reconcile_position_report_netting\\([ \\t]*$"
+   "pattern": "^[ \\t]*fn\\ reconcile_position_report_netting\\([ \\t]*$",
+   "x-codeReality": {
+    "symbol": "rust-analyzer cargo nautilus-live 0.66.0 execution/manager/impl#[ExecutionManager]reconcile_position_report_netting()."
+   }
   },
   {
    "file": "crates/live/src/node/mod.rs",

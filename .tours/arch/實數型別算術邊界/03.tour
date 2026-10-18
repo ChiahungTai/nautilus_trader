@@ -4,31 +4,43 @@
  "steps": [
   {
    "file": "crates/model/src/accounts/base.rs",
-   "line": 193,
+   "line": 202,
    "title": "Account::try_update_commissions()",
    "description": "graph ✓ 行號一致\n文檔錨 crates/model/src/accounts/base.rs:193\n註：commission 累加——因 from_raw 不強制 canonical 而防禦",
-   "pattern": "^[ \\t]*pub\\ fn\\ try_update_commissions\\(\\&mut\\ self,\\ commission:\\ Money\\)\\ \\->\\ anyhow::Result<\\(\\)>\\ \\{[ \\t]*$"
+   "pattern": "^[ \\t]*pub\\ fn\\ try_update_commissions\\(\\&mut\\ self,\\ commission:\\ Money\\)\\ \\->\\ anyhow::Result<\\(\\)>\\ \\{[ \\t]*$",
+   "x-codeReality": {
+    "symbol": "rust-analyzer cargo nautilus-model 0.66.0 accounts/base/impl#[BaseAccount]try_update_commissions()."
+   }
   },
   {
    "file": "crates/model/src/types/money.rs",
-   "line": 301,
+   "line": 313,
    "title": "├── Money::normalized()",
    "description": "graph ✓ 行號一致\n文檔錨 crates/model/src/types/money.rs:301\n註：剝 sub-scale bits 回合法倍數（TODO 明言 v2 才移除）",
-   "pattern": "^[ \\t]*pub\\ fn\\ normalized\\(\\&self\\)\\ \\->\\ Self\\ \\{[ \\t]*$"
+   "pattern": "^[ \\t]*pub\\ fn\\ normalized\\(\\&self\\)\\ \\->\\ Self\\ \\{[ \\t]*$",
+   "x-codeReality": {
+    "symbol": "rust-analyzer cargo nautilus-model 0.66.0 types/money/impl#[Money]normalized()."
+   }
   },
   {
    "file": "crates/model/src/types/fixed.rs",
-   "line": 588,
+   "line": 734,
    "title": "│   └── correct_raw_i64()",
    "description": "graph ✓ 行號一致\n文檔錨 crates/model/src/types/fixed.rs:588\n註：修至最近合法倍數（half-away-from-zero）",
-   "pattern": "^[ \\t]*pub\\ fn\\ correct_raw_i64\\(raw:\\ i64,\\ precision:\\ u8\\)\\ \\->\\ i64\\ \\{[ \\t]*$"
+   "pattern": "^[ \\t]*pub\\ fn\\ correct_raw_i64\\(raw:\\ i64,\\ precision:\\ u8\\)\\ \\->\\ i64\\ \\{[ \\t]*$",
+   "x-codeReality": {
+    "symbol": "rust-analyzer cargo nautilus-model 0.66.0 types/fixed/correct_raw_i64()."
+   }
   },
   {
    "file": "crates/model/src/types/money.rs",
-   "line": 336,
+   "line": 378,
    "title": "└── Money::checked_add()",
    "description": "graph ✓ 行號一致\n文檔錨 crates/model/src/types/money.rs:336\n註：Option 面（None=溢位／混 scale）；currency 不合走 assert panic",
-   "pattern": "^[ \\t]*pub\\ fn\\ checked_add\\(self,\\ rhs:\\ Self\\)\\ \\->\\ Option<Self>\\ \\{[ \\t]*$"
+   "pattern": "^[ \\t]*pub\\ fn\\ checked_add\\(self,\\ rhs:\\ Self\\)\\ \\->\\ Option<Self>\\ \\{[ \\t]*$",
+   "x-codeReality": {
+    "symbol": "rust-analyzer cargo nautilus-model 0.66.0 types/money/impl#[Money]checked_add()."
+   }
   }
  ]
 }

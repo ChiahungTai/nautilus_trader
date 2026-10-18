@@ -4,17 +4,23 @@
  "steps": [
   {
    "file": "crates/cli/src/blockchain/sync.rs",
-   "line": 126,
+   "line": 125,
    "title": "run_sync_blocks",
    "description": "graph ✓ 行號一致\n文檔錨 crates/cli/src/blockchain/sync.rs:126\n註：區塊同步入口（from 預設 0；不需 RPC http url）",
-   "pattern": "^[ \\t]*pub\\(crate\\)\\ async\\ fn\\ run_sync_blocks\\([ \\t]*$"
+   "pattern": "^[ \\t]*pub\\(crate\\)\\ async\\ fn\\ run_sync_blocks\\([ \\t]*$",
+   "x-codeReality": {
+    "symbol": "rust-analyzer cargo nautilus-cli 0.66.0 blockchain/sync/run_sync_blocks()."
+   }
   },
   {
    "file": "crates/adapters/blockchain/src/data/core.rs",
-   "line": 315,
+   "line": 323,
    "title": "└── sync_blocks_checked",
    "description": "graph ✓ 行號一致\n文檔錨 crates/adapters/blockchain/src/data/core.rs:315\n註：hypersync 抓塊→cache 寫入（範圍檢查版）",
-   "pattern": "^[ \\t]*pub\\ async\\ fn\\ sync_blocks_checked\\([ \\t]*$"
+   "pattern": "^[ \\t]*pub\\ async\\ fn\\ sync_blocks_checked\\([ \\t]*$",
+   "x-codeReality": {
+    "symbol": "rust-analyzer cargo nautilus-blockchain 0.66.0 data/core/impl#[BlockchainDataClientCore]sync_blocks_checked()."
+   }
   }
  ]
 }

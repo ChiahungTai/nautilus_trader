@@ -25,24 +25,33 @@
   },
   {
    "file": "crates/serialization/src/arrow/bar.rs",
-   "line": 209,
+   "line": 195,
    "title": "        └── Bar::decode_data_batch()",
    "description": "graph ✓ 行號一致\n文檔錨 crates/serialization/src/arrow/bar.rs:209\n註：解成 Data enum 供 KMerge",
-   "pattern": "^[ \\t]*fn\\ decode_data_batch\\([ \\t]*$"
+   "pattern": "^[ \\t]*fn\\ decode_data_batch\\([ \\t]*$",
+   "x-codeReality": {
+    "symbol": "rust-analyzer cargo nautilus-serialization 0.66.0 arrow/bar/impl#[Bar][DecodeDataFromRecordBatch]decode_data_batch()."
+   }
   },
   {
    "file": "crates/serialization/src/arrow/bar.rs",
-   "line": 135,
+   "line": 143,
    "title": "            └── Bar::decode_batch()",
    "description": "graph ✓ 行號一致\n文檔錨 crates/serialization/src/arrow/bar.rs:135\n註：主解碼",
-   "pattern": "^[ \\t]*fn\\ decode_batch\\([ \\t]*$"
+   "pattern": "^[ \\t]*fn\\ decode_batch\\([ \\t]*$",
+   "x-codeReality": {
+    "symbol": "rust-analyzer cargo nautilus-serialization 0.66.0 arrow/bar/impl#[Bar][DecodeFromRecordBatch]decode_batch()."
+   }
   },
   {
    "file": "crates/serialization/src/arrow/bar.rs",
-   "line": 54,
+   "line": 52,
    "title": "                ├── parse_metadata",
    "description": "graph ✓ 行號一致\n文檔錨 crates/serialization/src/arrow/bar.rs:54\n註：字串→BarType+雙精度；缺 key 即錯",
-   "pattern": "^[ \\t]*fn\\ parse_metadata\\(metadata:\\ \\&HashMap<String,\\ String>\\)\\ \\->\\ Result<\\(BarType,\\ u8,\\ u8\\),\\ EncodingError>\\ \\{[ \\t]*$"
+   "pattern": "^[ \\t]*fn\\ parse_metadata\\(metadata:\\ \\&HashMap<String,\\ String>\\)\\ \\->\\ Result<\\(BarType,\\ u8,\\ u8\\),\\ EncodingError>\\ \\{[ \\t]*$",
+   "x-codeReality": {
+    "symbol": "rust-analyzer cargo nautilus-serialization 0.66.0 arrow/bar/parse_metadata()."
+   }
   },
   {
    "file": "crates/serialization/src/arrow/mod.rs",

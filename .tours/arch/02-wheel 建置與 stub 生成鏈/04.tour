@@ -4,17 +4,23 @@
  "steps": [
   {
    "file": "python/generate_stubs.py",
-   "line": 3208,
+   "line": 3289,
    "title": "main",
    "description": "graph ✓ 行號一致\n文檔錨 python/generate_stubs.py:3208\n註：修 drift＝make py-stubs 重跑（路徑同場景 1）",
-   "pattern": "^[ \\t]*def\\ main\\(\\)\\ \\->\\ int:[ \\t]*$"
+   "pattern": "^[ \\t]*def\\ main\\(\\)\\ \\->\\ int:[ \\t]*$",
+   "x-codeReality": {
+    "symbol": "pyrefly python nautilus_trader 0.0.0 `python.generate_stubs`/main()."
+   }
   },
   {
    "file": "python/generate_stubs.py",
-   "line": 293,
+   "line": 361,
    "title": "└── generate_stubs",
    "description": "graph ✓ 行號一致\n文檔錨 python/generate_stubs.py:293\n註：重寫 .pyi；stage／commit 後 gate 轉綠",
-   "pattern": "^[ \\t]*def\\ generate_stubs\\(\\)\\ \\->\\ bool:[ \\t]*$"
+   "pattern": "^[ \\t]*def\\ generate_stubs\\(\\)\\ \\->\\ bool:[ \\t]*$",
+   "x-codeReality": {
+    "symbol": "pyrefly python nautilus_trader 0.0.0 `python.generate_stubs`/generate_stubs()."
+   }
   }
  ]
 }

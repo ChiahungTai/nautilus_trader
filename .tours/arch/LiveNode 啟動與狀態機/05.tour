@@ -4,10 +4,13 @@
  "steps": [
   {
    "file": "crates/live/src/node/mod.rs",
-   "line": 2188,
+   "line": 2504,
    "title": "initiate_shutdown",
    "description": "graph ✓ 行號一致\n文檔錨 crates/live/src/node/mod.rs:2188\n註：三觸發收斂點（SIGINT/SIGTERM/handle.stop）：stop→grace deadline→ShuttingDown",
-   "pattern": "^[ \\t]*fn\\ initiate_shutdown\\(\\&mut\\ self\\)\\ \\{[ \\t]*$"
+   "pattern": "^[ \\t]*fn\\ initiate_shutdown\\(\\&mut\\ self\\)\\ \\{[ \\t]*$",
+   "x-codeReality": {
+    "symbol": "rust-analyzer cargo nautilus-live 0.66.0 node/impl#[LiveNode]initiate_shutdown()."
+   }
   },
   {
    "file": "crates/system/src/kernel.rs",
@@ -18,24 +21,33 @@
   },
   {
    "file": "crates/live/src/node/mod.rs",
-   "line": 2201,
+   "line": 2518,
    "title": "├── finalize_stop",
    "description": "graph ✓ 行號一致\n文檔錨 crates/live/src/node/mod.rs:2201\n註：收尾主體；三段錯誤「彙總不短路」最後一次 bail",
-   "pattern": "^[ \\t]*async\\ fn\\ finalize_stop\\(\\&mut\\ self\\)\\ \\->\\ anyhow::Result<\\(\\)>\\ \\{[ \\t]*$"
+   "pattern": "^[ \\t]*async\\ fn\\ finalize_stop\\(\\&mut\\ self\\)\\ \\->\\ anyhow::Result<\\(\\)>\\ \\{[ \\t]*$",
+   "x-codeReality": {
+    "symbol": "rust-analyzer cargo nautilus-live 0.66.0 node/impl#[LiveNode]finalize_stop()."
+   }
   },
   {
    "file": "crates/system/src/kernel.rs",
-   "line": 1024,
+   "line": 1211,
    "title": "│   ├── NautilusKernel::disconnect_clients",
    "description": "graph ✓ 行號一致\n文檔錨 crates/system/src/kernel.rs:1024\n註：data/exec 兩引擎 futures::join 斷線",
-   "pattern": "^[ \\t]*pub\\ async\\ fn\\ disconnect_clients\\(\\&mut\\ self\\)\\ \\->\\ anyhow::Result<\\(\\)>\\ \\{[ \\t]*$"
+   "pattern": "^[ \\t]*pub\\ async\\ fn\\ disconnect_clients\\(\\&mut\\ self\\)\\ \\->\\ anyhow::Result<\\(\\)>\\ \\{[ \\t]*$",
+   "x-codeReality": {
+    "symbol": "rust-analyzer cargo nautilus-system 0.66.0 kernel/impl#[NautilusKernel]disconnect_clients()."
+   }
   },
   {
    "file": "crates/live/src/node/mod.rs",
-   "line": 687,
+   "line": 832,
    "title": "│   ├── await_engines_disconnected",
    "description": "graph ✓ 行號一致\n文檔錨 crates/live/src/node/mod.rs:687\n註：100ms 輪詢全斷線（逾時僅記錄不中斷後續）",
-   "pattern": "^[ \\t]*async\\ fn\\ await_engines_disconnected\\(\\&self,\\ deadline:\\ dst::time::Instant\\)\\ \\->\\ anyhow::Result<\\(\\)>\\ \\{[ \\t]*$"
+   "pattern": "^[ \\t]*async\\ fn\\ await_engines_disconnected\\(\\&self,\\ deadline:\\ dst::time::Instant\\)\\ \\->\\ anyhow::Result<\\(\\)>\\ \\{[ \\t]*$",
+   "x-codeReality": {
+    "symbol": "rust-analyzer cargo nautilus-live 0.66.0 node/impl#[LiveNode]await_engines_disconnected()."
+   }
   },
   {
    "file": "crates/system/src/kernel.rs",
@@ -46,10 +58,13 @@
   },
   {
    "file": "crates/live/src/node/mod.rs",
-   "line": 2243,
+   "line": 2581,
    "title": "├── drain_channels",
    "description": "graph ✓ 行號一致\n文檔錨 crates/live/src/node/mod.rs:2243\n註：七通道 try_recv 清空（finalize 期間新到的事件）",
-   "pattern": "^[ \\t]*fn\\ drain_channels\\([ \\t]*$"
+   "pattern": "^[ \\t]*fn\\ drain_channels\\([ \\t]*$",
+   "x-codeReality": {
+    "symbol": "rust-analyzer cargo nautilus-live 0.66.0 node/impl#[LiveNode]drain_channels()."
+   }
   },
   {
    "file": "crates/live/src/node/mod.rs",

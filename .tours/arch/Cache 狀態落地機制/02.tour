@@ -11,24 +11,33 @@
   },
   {
    "file": "crates/common/src/cache/mod.rs",
-   "line": 4123,
+   "line": 2312,
    "title": "└── Cache::add_quote()",
    "description": "graph ✓ 行號一致\n文檔錨 crates/common/src/cache/mod.rs:4123\n註：save_market_data gate→記憶體 BoundedVecDeque push_front（capacity 截斷）",
-   "pattern": "^[ \\t]*pub\\ fn\\ add_quote\\(\\&mut\\ self,\\ quote:\\ QuoteTick\\)\\ \\->\\ anyhow::Result<\\(\\)>\\ \\{[ \\t]*$"
+   "pattern": "^[ \\t]*pub\\ fn\\ add_quote\\(\\&mut\\ self,\\ quote:\\ QuoteTick\\)\\ \\->\\ anyhow::Result<\\(\\)>\\ \\{[ \\t]*$",
+   "x-codeReality": {
+    "symbol": "rust-analyzer cargo nautilus-common 0.66.0 cache/impl#[Cache]add_quote()."
+   }
   },
   {
    "file": "crates/infrastructure/src/redis/cache.rs",
-   "line": 1710,
+   "line": 1764,
    "title": "    ├── RedisCacheDatabaseAdapter::add_quote()",
    "description": "graph ✓ 行號一致\n文檔錨 crates/infrastructure/src/redis/cache.rs:1710\n註：Redis backing：一律 bail「not supported」",
-   "pattern": "^[ \\t]*fn\\ add_quote\\(\\&self,\\ _quote:\\ \\&QuoteTick\\)\\ \\->\\ anyhow::Result<\\(\\)>\\ \\{[ \\t]*$"
+   "pattern": "^[ \\t]*fn\\ add_quote\\(\\&self,\\ _quote:\\ \\&QuoteTick\\)\\ \\->\\ anyhow::Result<\\(\\)>\\ \\{[ \\t]*$",
+   "x-codeReality": {
+    "symbol": "rust-analyzer cargo nautilus-infrastructure 0.66.0 redis/cache/impl#[RedisCacheDatabaseAdapter][CacheDatabaseAdapter]add_quote()."
+   }
   },
   {
    "file": "crates/infrastructure/src/sql/cache.rs",
-   "line": 898,
+   "line": 1111,
    "title": "    └── PostgresCacheDatabase::add_quote()",
    "description": "graph ✓ 行號一致\n文檔錨 crates/infrastructure/src/sql/cache.rs:898\n註：Postgres backing：AddQuote 查詢入 channel（支援）",
-   "pattern": "^[ \\t]*fn\\ add_quote\\(\\&self,\\ quote:\\ \\&QuoteTick\\)\\ \\->\\ anyhow::Result<\\(\\)>\\ \\{[ \\t]*$"
+   "pattern": "^[ \\t]*fn\\ add_quote\\(\\&self,\\ quote:\\ \\&QuoteTick\\)\\ \\->\\ anyhow::Result<\\(\\)>\\ \\{[ \\t]*$",
+   "x-codeReality": {
+    "symbol": "rust-analyzer cargo nautilus-infrastructure 0.66.0 sql/cache/impl#[PostgresCacheDatabase][CacheDatabaseAdapter]add_quote()."
+   }
   }
  ]
 }

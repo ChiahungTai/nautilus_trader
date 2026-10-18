@@ -58,10 +58,13 @@
   },
   {
    "file": "crates/network/src/websocket/client.rs",
-   "line": 2991,
+   "line": 3487,
    "title": "send_text：成功 ≠ 送達（下單路徑關鍵語義）",
    "description": "三步：:2992 `check_not_terminal` → :2994 `await_rate_limit_or_closed` → :2995 `wait_for_active` → :3000 `writer_tx.send(WriterCommand::Send(msg))`——**入隊即返回**；writer 保證 FIFO、reconnect 後 replay application frames（in-memory，非 durable 非 exactly-once）。:3020 `send_text_on_connection` 是 **epoch 綁定版**——ownership 變了就 fail、timeout 後 delivery 未定**不可盲目重試**（［訂單流］[訂單流：一張訂單的旅程（submit → risk → execution → fill 回報）#1] 第 6 步 bybit submit 的底層語義）。",
-   "pattern": "^[ \\t]*pub\\ async\\ fn\\ send_text\\(\\&self,\\ data:\\ String,\\ keys:\\ Option<\\&\\[Ustr\\]>\\)\\ \\->\\ Result<\\(\\),\\ SendError>\\ \\{[ \\t]*$"
+   "pattern": "^[ \\t]*pub\\ async\\ fn\\ send_text\\(\\&self,\\ data:\\ String,\\ keys:\\ Option<\\&\\[Ustr\\]>\\)\\ \\->\\ Result<\\(\\),\\ SendError>\\ \\{[ \\t]*$",
+   "x-codeReality": {
+    "symbol": "rust-analyzer cargo nautilus-network 0.66.0 websocket/client/impl#[WebSocketClient]send_text()."
+   }
   },
   {
    "file": "crates/network/src/socket/client.rs",

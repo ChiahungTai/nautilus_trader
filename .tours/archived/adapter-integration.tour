@@ -39,10 +39,13 @@
   },
   {
    "file": "crates/adapters/bybit/src/execution.rs",
-   "line": 1140,
+   "line": 1263,
    "title": "submit_order：先事件、後傳輸",
    "description": "從 cache 取回 order（:1141）、參數驗證失敗就 `emit_order_denied`（:1155 等），全部通過後 :1199 `self.emitter.emit_order_submitted(&order);`——**`OrderSubmitted` 只表示「開始送單」，venue 還沒接受**（docs 的行為契約）。驗證前移、先事件後傳輸的模式是 adapter 通用形（［訂單流］[訂單流：一張訂單的旅程（submit → risk → execution → fill 回報）#1] 第 6 步的下游視角）。",
-   "pattern": "^[ \\t]*fn\\ submit_order\\(\\&self,\\ cmd:\\ SubmitOrder\\)\\ \\->\\ anyhow::Result<\\(\\)>\\ \\{[ \\t]*$"
+   "pattern": "^[ \\t]*fn\\ submit_order\\(\\&self,\\ cmd:\\ SubmitOrder\\)\\ \\->\\ anyhow::Result<\\(\\)>\\ \\{[ \\t]*$",
+   "x-codeReality": {
+    "symbol": "rust-analyzer cargo nautilus-bybit 0.66.0 execution/impl#[BybitExecutionClient][ExecutionClient]submit_order()."
+   }
   },
   {
    "file": "crates/adapters/bybit/src/execution.rs",

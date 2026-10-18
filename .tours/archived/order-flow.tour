@@ -10,17 +10,23 @@
   },
   {
    "file": "crates/trading/src/strategy/mod.rs",
-   "line": 143,
+   "line": 175,
    "title": "Strategy::submit_order：真身與三路分岔",
    "description": "trait 預設方法（非 Python 類）：:159 檢查 `OrderStatus::Initialized`、:189 `cache.add_order(...)`、:194 組 `SubmitOrder` command。**關鍵分岔在 :209-215**：emulation trigger → OrderEmulator、帶 `exec_algorithm_id` → `{id}.execute` endpoint、預設 → `send_risk_command`——三條前置路由。cancel/query 不經 RiskEngine。",
-   "pattern": "^[ \\t]*fn\\ submit_order\\([ \\t]*$"
+   "pattern": "^[ \\t]*fn\\ submit_order\\([ \\t]*$",
+   "x-codeReality": {
+    "symbol": "rust-analyzer cargo nautilus-trading 0.66.0 strategy/Strategy#submit_order()."
+   }
   },
   {
    "file": "crates/risk/src/engine/mod.rs",
-   "line": 580,
+   "line": 587,
    "title": "RiskEngine::handle_submit_order：本地驗證鏈",
    "description": ":581 `bypass` 直送 execution；之後依序檢查：reduce-only 是否會加倉（:598-624）、instrument 存在（:626-640）、`check_order`/`check_orders_risk`（:642-648）、:651 `execution_gateway`（TradingState 與節流）。deny 時走 `deny_order`——:2097 `OrderDenied::new(...)` 直接送到 `exec_engine_process` endpoint（:2108-2109），**所以 deny 也會回流到 strategy 的 `on_order_denied`**。",
-   "pattern": "^[ \\t]*fn\\ handle_submit_order\\(\\&mut\\ self,\\ command:\\ SubmitOrder\\)\\ \\{[ \\t]*$"
+   "pattern": "^[ \\t]*fn\\ handle_submit_order\\(\\&mut\\ self,\\ command:\\ SubmitOrder\\)\\ \\{[ \\t]*$",
+   "x-codeReality": {
+    "symbol": "rust-analyzer cargo nautilus-risk 0.66.0 engine/impl#[RiskEngine]handle_submit_order()."
+   }
   },
   {
    "file": "crates/execution/src/engine/mod.rs",
@@ -38,10 +44,13 @@
   },
   {
    "file": "crates/adapters/bybit/src/execution.rs",
-   "line": 1140,
+   "line": 1263,
    "title": "下游一（live）：Bybit adapter 的 submit_order",
    "description": "live 下游代表性寫法：先做 venue 端驗證（side/order type/TP-SL 參數，失敗就 `emit_order_denied`）→ :1199 同步 `emit_order_submitted` → :1256 `spawn_task(\"submit_order_http\", ...)` **非同步**發 HTTP → :1281-1291 可證實的失敗才 `emit_order_rejected_event`。對應 docs「Command outcomes」：**未知結果保持 in-flight，不發明 rejection**。",
-   "pattern": "^[ \\t]*fn\\ submit_order\\(\\&self,\\ cmd:\\ SubmitOrder\\)\\ \\->\\ anyhow::Result<\\(\\)>\\ \\{[ \\t]*$"
+   "pattern": "^[ \\t]*fn\\ submit_order\\(\\&self,\\ cmd:\\ SubmitOrder\\)\\ \\->\\ anyhow::Result<\\(\\)>\\ \\{[ \\t]*$",
+   "x-codeReality": {
+    "symbol": "rust-analyzer cargo nautilus-bybit 0.66.0 execution/impl#[BybitExecutionClient][ExecutionClient]submit_order()."
+   }
   },
   {
    "file": "crates/backtest/src/execution_client.rs",
@@ -52,10 +61,13 @@
   },
   {
    "file": "crates/execution/src/matching_engine/mod.rs",
-   "line": 2657,
+   "line": 2996,
    "title": "撮合真相（一）：process_order——交易所視角",
    "description": "冪等檢查（:2659）、市場狀態/合約到期/contingent 驗證（:2672 起 `'validate:` 區塊），通過才 acceptance（沿途 `generate_order_submitted`/`generate_order_accepted`）。**matching engine 真身在 crates/execution**（不在 backtest crate）——backtest venue 只是 per-instrument 持有並轉發。通過與否在這裡變成**事件**而非 exception。",
-   "pattern": "^[ \\t]*pub\\ fn\\ process_order\\(\\&mut\\ self,\\ order:\\ \\&mut\\ OrderAny,\\ account_id:\\ AccountId\\)\\ \\{[ \\t]*$"
+   "pattern": "^[ \\t]*pub\\ fn\\ process_order\\(\\&mut\\ self,\\ order:\\ \\&mut\\ OrderAny,\\ account_id:\\ AccountId\\)\\ \\{[ \\t]*$",
+   "x-codeReality": {
+    "symbol": "rust-analyzer cargo nautilus-execution 0.66.0 matching_engine/impl#[OrderMatchingEngine]process_order()."
+   }
   },
   {
    "file": "crates/execution/src/matching_engine/mod.rs",

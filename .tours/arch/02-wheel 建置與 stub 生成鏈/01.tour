@@ -4,80 +4,113 @@
  "steps": [
   {
    "file": "python/generate_stubs.py",
-   "line": 3208,
+   "line": 3289,
    "title": "main",
    "description": "graph ✓ 行號一致\n文檔錨 python/generate_stubs.py:3208\n註：action 預設 stubs：docstring→stub 兩段前置（build/all 才建 extension）",
-   "pattern": "^[ \\t]*def\\ main\\(\\)\\ \\->\\ int:[ \\t]*$"
+   "pattern": "^[ \\t]*def\\ main\\(\\)\\ \\->\\ int:[ \\t]*$",
+   "x-codeReality": {
+    "symbol": "pyrefly python nautilus_trader 0.0.0 `python.generate_stubs`/main()."
+   }
   },
   {
    "file": "python/generate_docstrings.py",
-   "line": 478,
+   "line": 495,
    "title": "├── main",
    "description": "graph ✓ 行號一致\n文檔錨 python/generate_docstrings.py:478\n註：掃各 crate src/python：底層 Rust 文檔→回寫 PyO3 doc comments",
-   "pattern": "^[ \\t]*def\\ main\\(\\)\\ \\->\\ None:[ \\t]*$"
+   "pattern": "^[ \\t]*def\\ main\\(\\)\\ \\->\\ None:[ \\t]*$",
+   "x-codeReality": {
+    "symbol": "pyrefly python nautilus_trader 0.0.0 `python.generate_docstrings`/main()."
+   }
   },
   {
    "file": "python/generate_stubs.py",
-   "line": 293,
+   "line": 361,
    "title": "├── generate_stubs",
    "description": "graph ✓ 行號一致\n文檔錨 python/generate_stubs.py:293\n註：stub 生成總編排：組 cargo 命令→執行→七大後處理",
-   "pattern": "^[ \\t]*def\\ generate_stubs\\(\\)\\ \\->\\ bool:[ \\t]*$"
+   "pattern": "^[ \\t]*def\\ generate_stubs\\(\\)\\ \\->\\ bool:[ \\t]*$",
+   "x-codeReality": {
+    "symbol": "pyrefly python nautilus_trader 0.0.0 `python.generate_stubs`/generate_stubs()."
+   }
   },
   {
    "file": "python/generate_stubs.py",
-   "line": 265,
+   "line": 335,
    "title": "│   ├── load_pyproject",
    "description": "graph ✓ 行號一致\n文檔錨 python/generate_stubs.py:265\n註：讀 python/pyproject.toml（module-name／maturin features）",
-   "pattern": "^[ \\t]*def\\ load_pyproject\\(\\)\\ \\->\\ dict:[ \\t]*$"
+   "pattern": "^[ \\t]*def\\ load_pyproject\\(\\)\\ \\->\\ dict:[ \\t]*$",
+   "x-codeReality": {
+    "symbol": "pyrefly python nautilus_trader 0.0.0 `python.generate_stubs`/load_pyproject()."
+   }
   },
   {
    "file": "python/generate_stubs.py",
-   "line": 274,
+   "line": 344,
    "title": "│   ├── resolve_python_stub_root",
    "description": "graph ✓ 行號一致\n文檔錨 python/generate_stubs.py:274\n註：maturin python-source 決定 .pyi 落地根目錄",
-   "pattern": "^[ \\t]*def\\ resolve_python_stub_root\\(pyproject:\\ dict\\)\\ \\->\\ Path:[ \\t]*$"
+   "pattern": "^[ \\t]*def\\ resolve_python_stub_root\\(pyproject:\\ dict\\)\\ \\->\\ Path:[ \\t]*$",
+   "x-codeReality": {
+    "symbol": "pyrefly python nautilus_trader 0.0.0 `python.generate_stubs`/resolve_python_stub_root()."
+   }
   },
   {
    "file": "python/generate_stubs.py",
-   "line": 367,
+   "line": 435,
    "title": "│   ├── stub_generator_command",
    "description": "graph ✓ 行號一致\n文檔錨 python/generate_stubs.py:367\n註：組 cargo run --bin python-stub-gen --profile nextest",
-   "pattern": "^[ \\t]*def\\ stub_generator_command\\(cargo_features:\\ list\\[str\\]\\)\\ \\->\\ list\\[str\\]:[ \\t]*$"
+   "pattern": "^[ \\t]*def\\ stub_generator_command\\(cargo_features:\\ list\\[str\\]\\)\\ \\->\\ list\\[str\\]:[ \\t]*$",
+   "x-codeReality": {
+    "symbol": "pyrefly python nautilus_trader 0.0.0 `python.generate_stubs`/stub_generator_command()."
+   }
   },
   {
    "file": "python/generate_stubs.py",
-   "line": 240,
+   "line": 311,
    "title": "│   ├── python_libdir_env",
    "description": "graph ✓ 行號一致\n文檔錨 python/generate_stubs.py:240\n註：注 DYLD/LD_LIBRARY_PATH 讓 binary 找 libpython",
-   "pattern": "^[ \\t]*def\\ python_libdir_env\\(\\)\\ \\->\\ dict\\[str,\\ str\\]:[ \\t]*$"
+   "pattern": "^[ \\t]*def\\ python_libdir_env\\(\\)\\ \\->\\ dict\\[str,\\ str\\]:[ \\t]*$",
+   "x-codeReality": {
+    "symbol": "pyrefly python nautilus_trader 0.0.0 `python.generate_stubs`/python_libdir_env()."
+   }
   },
   {
    "file": "python/generate_stubs.py",
-   "line": 212,
+   "line": 269,
    "title": "│   └── run_command",
    "description": "graph ✓ 行號一致\n文檔錨 python/generate_stubs.py:212\n註：subprocess 執行 cargo；非零碼 raise CalledProcessError",
-   "pattern": "^[ \\t]*def\\ run_command\\([ \\t]*$"
+   "pattern": "^[ \\t]*def\\ run_command\\([ \\t]*$",
+   "x-codeReality": {
+    "symbol": "pyrefly python nautilus_trader 0.0.0 `python.generate_stubs`/run_command()."
+   }
   },
   {
    "file": "crates/pyo3/bin/stub_gen.rs",
    "line": 18,
    "title": "│       └── main",
    "description": "graph ✓ 行號一致\n文檔錨 crates/pyo3/bin/stub_gen.rs:18\n註：python-stub-gen binary：stub_info()?.generate()? 兩步",
-   "pattern": "^[ \\t]*fn\\ main\\(\\)\\ \\->\\ Result<\\(\\)>\\ \\{[ \\t]*$"
+   "pattern": "^[ \\t]*fn\\ main\\(\\)\\ \\->\\ Result<\\(\\)>\\ \\{[ \\t]*$",
+   "x-codeReality": {
+    "symbol": "rust-analyzer cargo nautilus-pyo3 0.66.0 main()."
+   }
   },
   {
    "file": "crates/pyo3/src/lib.rs",
-   "line": 316,
+   "line": 327,
    "title": "│           └── stub_info",
    "description": "graph ✓ 行號一致\n文檔錨 crates/pyo3/src/lib.rs:316\n註：StubInfo::from_pyproject_toml（讀 ../python/pyproject.toml）",
-   "pattern": "^[ \\t]*pub\\ fn\\ stub_info\\(\\)\\ \\->\\ pyo3_stub_gen::Result<pyo3_stub_gen::StubInfo>\\ \\{[ \\t]*$"
+   "pattern": "^[ \\t]*pub\\ fn\\ stub_info\\(\\)\\ \\->\\ pyo3_stub_gen::Result<pyo3_stub_gen::StubInfo>\\ \\{[ \\t]*$",
+   "x-codeReality": {
+    "symbol": "rust-analyzer cargo nautilus-pyo3 0.66.0 stub_info()."
+   }
   },
   {
    "file": "python/generate_stubs.py",
-   "line": 3196,
+   "line": 3277,
    "title": "└── build_extension",
    "description": "graph ✓ 行號一致\n文檔錨 python/generate_stubs.py:3196\n註：僅 action=build/all：maturin develop --release",
-   "pattern": "^[ \\t]*def\\ build_extension\\(\\)\\ \\->\\ bool:[ \\t]*$"
+   "pattern": "^[ \\t]*def\\ build_extension\\(\\)\\ \\->\\ bool:[ \\t]*$",
+   "x-codeReality": {
+    "symbol": "pyrefly python nautilus_trader 0.0.0 `python.generate_stubs`/build_extension()."
+   }
   }
  ]
 }

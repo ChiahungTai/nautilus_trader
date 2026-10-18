@@ -4,31 +4,43 @@
  "steps": [
   {
    "file": "crates/system/src/kernel.rs",
-   "line": 239,
+   "line": 360,
    "title": "new_with_dependencies()",
    "description": "graph ✓ 行號一致\n文檔錨 crates/system/src/kernel.rs:239\n註：kernel 建構主入口（config.environment() 決定 clock 來源）",
-   "pattern": "^[ \\t]*pub\\ fn\\ new_with_dependencies<T:\\ NautilusKernelConfig\\ \\+\\ 'static>\\([ \\t]*$"
+   "pattern": "^[ \\t]*pub\\ fn\\ new_with_dependencies<T:\\ NautilusKernelConfig\\ \\+\\ 'static>\\([ \\t]*$",
+   "x-codeReality": {
+    "symbol": "rust-analyzer cargo nautilus-system 0.66.0 kernel/impl#[NautilusKernel]new_with_dependencies()."
+   }
   },
   {
    "file": "crates/system/src/clock_factory.rs",
    "line": 60,
    "title": "└── ClockFactory::for_environment()",
    "description": "graph ✓ 行號一致\n文檔錨 crates/system/src/clock_factory.rs:60\n註：Backtest→TestClock；Live／Sandbox→LiveClock",
-   "pattern": "^[ \\t]*pub\\ fn\\ for_environment\\(environment:\\ Environment\\)\\ \\->\\ Self\\ \\{[ \\t]*$"
+   "pattern": "^[ \\t]*pub\\ fn\\ for_environment\\(environment:\\ Environment\\)\\ \\->\\ Self\\ \\{[ \\t]*$",
+   "x-codeReality": {
+    "symbol": "rust-analyzer cargo nautilus-system 0.66.0 clock_factory/impl#[ClockFactory]for_environment()."
+   }
   },
   {
    "file": "crates/system/src/clock_factory.rs",
    "line": 69,
    "title": "    ├── ClockFactory::clock()",
    "description": "graph ✓ 行號一致\n文檔錨 crates/system/src/clock_factory.rs:69\n註：primary clock（OnceCell 惰性、kernel 共享）",
-   "pattern": "^[ \\t]*pub\\ fn\\ clock\\(\\&self\\)\\ \\->\\ Rc<RefCell<dyn\\ Clock>>\\ \\{[ \\t]*$"
+   "pattern": "^[ \\t]*pub\\ fn\\ clock\\(\\&self\\)\\ \\->\\ Rc<RefCell<dyn\\ Clock>>\\ \\{[ \\t]*$",
+   "x-codeReality": {
+    "symbol": "rust-analyzer cargo nautilus-system 0.66.0 clock_factory/impl#[ClockFactory]clock()."
+   }
   },
   {
    "file": "crates/system/src/clock_factory.rs",
    "line": 75,
    "title": "    └── ClockFactory::create_component_clock()",
    "description": "graph ✓ 行號一致\n文檔錨 crates/system/src/clock_factory.rs:75\n註：每組件 fresh clock（callback 註冊隔離）",
-   "pattern": "^[ \\t]*pub\\ fn\\ create_component_clock\\(\\&self\\)\\ \\->\\ Rc<RefCell<dyn\\ Clock>>\\ \\{[ \\t]*$"
+   "pattern": "^[ \\t]*pub\\ fn\\ create_component_clock\\(\\&self\\)\\ \\->\\ Rc<RefCell<dyn\\ Clock>>\\ \\{[ \\t]*$",
+   "x-codeReality": {
+    "symbol": "rust-analyzer cargo nautilus-system 0.66.0 clock_factory/impl#[ClockFactory]create_component_clock()."
+   }
   }
  ]
 }

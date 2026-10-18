@@ -32,17 +32,23 @@
   },
   {
    "file": "crates/serialization/src/arrow/bar.rs",
-   "line": 129,
+   "line": 137,
    "title": "    │   │   └── Bar::metadata()",
    "description": "graph ✓ 行號一致\n文檔錨 crates/serialization/src/arrow/bar.rs:129\n註：值級：open/volume precision 上報",
-   "pattern": "^[ \\t]*fn\\ metadata\\(\\&self\\)\\ \\->\\ HashMap<String,\\ String>\\ \\{[ \\t]*$"
+   "pattern": "^[ \\t]*fn\\ metadata\\(\\&self\\)\\ \\->\\ HashMap<String,\\ String>\\ \\{[ \\t]*$",
+   "x-codeReality": {
+    "symbol": "rust-analyzer cargo nautilus-serialization 0.66.0 arrow/bar/impl#[Bar][EncodeToRecordBatch]metadata()."
+   }
   },
   {
    "file": "crates/model/src/data/bar.rs",
-   "line": 1134,
+   "line": 1257,
    "title": "    │   │       └── Bar::get_metadata()",
    "description": "graph ✓ 行號一致\n文檔錨 crates/model/src/data/bar.rs:1134\n註：bar_type+instrument_id+雙精度→HashMap",
-   "pattern": "^[ \\t]*pub\\ fn\\ get_metadata\\([ \\t]*$"
+   "pattern": "^[ \\t]*pub\\ fn\\ get_metadata\\([ \\t]*$",
+   "x-codeReality": {
+    "symbol": "rust-analyzer cargo nautilus-model 0.66.0 data/bar/impl#[Bar]get_metadata()."
+   }
   },
   {
    "file": "crates/serialization/src/arrow/bar.rs",

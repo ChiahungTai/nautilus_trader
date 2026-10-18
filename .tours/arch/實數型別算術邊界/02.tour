@@ -4,31 +4,43 @@
  "steps": [
   {
    "file": "crates/model/src/types/price.rs",
-   "line": 229,
+   "line": 236,
    "title": "Price::from_raw()",
    "description": "graph ✓ 行號一致\n文檔錨 crates/model/src/types/price.rs:229\n註：raw 直構：range assert＋精度 panic；spurious-bits 檢查整段註解",
-   "pattern": "^[ \\t]*pub\\ fn\\ from_raw\\(raw:\\ PriceRaw,\\ precision:\\ u8\\)\\ \\->\\ Self\\ \\{[ \\t]*$"
+   "pattern": "^[ \\t]*pub\\ fn\\ from_raw\\(raw:\\ PriceRaw,\\ precision:\\ u8\\)\\ \\->\\ Self\\ \\{[ \\t]*$",
+   "x-codeReality": {
+    "symbol": "rust-analyzer cargo nautilus-model 0.66.0 types/price/impl#[Price]from_raw()."
+   }
   },
   {
    "file": "crates/model/src/types/fixed.rs",
-   "line": 201,
+   "line": 195,
    "title": "├── check_fixed_precision()",
    "description": "graph ✓ 行號一致\n文檔錨 crates/model/src/types/fixed.rs:201\n註：precision 超限在此展開為 panic（expect_display）",
-   "pattern": "^[ \\t]*pub\\ fn\\ check_fixed_precision\\(precision:\\ u8\\)\\ \\->\\ CorrectnessResult<\\(\\)>\\ \\{[ \\t]*$"
+   "pattern": "^[ \\t]*pub\\ fn\\ check_fixed_precision\\(precision:\\ u8\\)\\ \\->\\ CorrectnessResult<\\(\\)>\\ \\{[ \\t]*$",
+   "x-codeReality": {
+    "symbol": "rust-analyzer cargo nautilus-model 0.66.0 types/fixed/check_fixed_precision()."
+   }
   },
   {
    "file": "crates/model/src/types/fixed.rs",
-   "line": 467,
+   "line": 613,
    "title": "└── check_fixed_raw_i64()",
    "description": "graph ✓ 行號一致\n文檔錨 crates/model/src/types/fixed.rs:467\n註：spurious-bits 檢查——from_raw 未接線（TODO: Enforce in v2）",
-   "pattern": "^[ \\t]*pub\\ fn\\ check_fixed_raw_i64\\(raw:\\ i64,\\ precision:\\ u8\\)\\ \\->\\ anyhow::Result<\\(\\)>\\ \\{[ \\t]*$"
+   "pattern": "^[ \\t]*pub\\ fn\\ check_fixed_raw_i64\\(raw:\\ i64,\\ precision:\\ u8\\)\\ \\->\\ anyhow::Result<\\(\\)>\\ \\{[ \\t]*$",
+   "x-codeReality": {
+    "symbol": "rust-analyzer cargo nautilus-model 0.66.0 types/fixed/check_fixed_raw_i64()."
+   }
   },
   {
    "file": "crates/model/src/types/fixed.rs",
-   "line": 306,
+   "line": 460,
    "title": "    └── should_skip_validation()",
    "description": "graph ✓ 行號一致\n文檔錨 crates/model/src/types/fixed.rs:306\n註：precision≥FIXED_PRECISION 一律跳過（無位可驗）",
-   "pattern": "^[ \\t]*fn\\ should_skip_validation\\(precision:\\ u8\\)\\ \\->\\ bool\\ \\{[ \\t]*$"
+   "pattern": "^[ \\t]*fn\\ should_skip_validation\\(precision:\\ u8\\)\\ \\->\\ bool\\ \\{[ \\t]*$",
+   "x-codeReality": {
+    "symbol": "rust-analyzer cargo nautilus-model 0.66.0 types/fixed/should_skip_validation()."
+   }
   }
  ]
 }

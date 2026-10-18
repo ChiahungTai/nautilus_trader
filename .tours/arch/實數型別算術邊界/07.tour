@@ -18,24 +18,33 @@
   },
   {
    "file": "crates/model/src/types/fixed.rs",
-   "line": 623,
+   "line": 769,
    "title": "│   └── correct_price_raw()",
    "description": "graph ✓ 行號一致\n文檔錨 crates/model/src/types/fixed.rs:623\n註：PriceRaw 型別 wrapper（cfg 分派 i128/i64）",
-   "pattern": "^[ \\t]*pub\\ fn\\ correct_price_raw\\(raw:\\ PriceRaw,\\ precision:\\ u8\\)\\ \\->\\ PriceRaw\\ \\{[ \\t]*$"
+   "pattern": "^[ \\t]*pub\\ fn\\ correct_price_raw\\(raw:\\ PriceRaw,\\ precision:\\ u8\\)\\ \\->\\ PriceRaw\\ \\{[ \\t]*$",
+   "x-codeReality": {
+    "symbol": "rust-analyzer cargo nautilus-model 0.66.0 types/fixed/correct_price_raw()."
+   }
   },
   {
    "file": "crates/model/src/types/fixed.rs",
-   "line": 588,
+   "line": 734,
    "title": "│       └── correct_raw_i64()",
    "description": "graph ✓ 行號一致\n文檔錨 crates/model/src/types/fixed.rs:588\n註：修至最近合法倍數（half-away-from-zero）",
-   "pattern": "^[ \\t]*pub\\ fn\\ correct_raw_i64\\(raw:\\ i64,\\ precision:\\ u8\\)\\ \\->\\ i64\\ \\{[ \\t]*$"
+   "pattern": "^[ \\t]*pub\\ fn\\ correct_raw_i64\\(raw:\\ i64,\\ precision:\\ u8\\)\\ \\->\\ i64\\ \\{[ \\t]*$",
+   "x-codeReality": {
+    "symbol": "rust-analyzer cargo nautilus-model 0.66.0 types/fixed/correct_raw_i64()."
+   }
   },
   {
    "file": "crates/model/src/types/price.rs",
-   "line": 266,
+   "line": 273,
    "title": "└── Price::from_raw_checked()",
    "description": "graph ✓ 行號一致\n文檔錨 crates/model/src/types/price.rs:266\n註：修後 raw 的 bounds 檢查（Err 非 panic）",
-   "pattern": "^[ \\t]*pub\\ fn\\ from_raw_checked\\(raw:\\ PriceRaw,\\ precision:\\ u8\\)\\ \\->\\ CorrectnessResult<Self>\\ \\{[ \\t]*$"
+   "pattern": "^[ \\t]*pub\\ fn\\ from_raw_checked\\(raw:\\ PriceRaw,\\ precision:\\ u8\\)\\ \\->\\ CorrectnessResult<Self>\\ \\{[ \\t]*$",
+   "x-codeReality": {
+    "symbol": "rust-analyzer cargo nautilus-model 0.66.0 types/price/impl#[Price]from_raw_checked()."
+   }
   }
  ]
 }

@@ -45,10 +45,13 @@
   },
   {
    "file": "crates/model/src/types/fixed.rs",
-   "line": 442,
+   "line": 588,
    "title": "check_fixed_raw_i128：spurious bits 防線（未完全接線）",
    "description": "驗證 raw 是 10^(FIXED_PRECISION−precision) 的倍數（**非倍數代表上游 scaling 錯誤——fail-fast 而非靜默接受損壞數據**）；配套 `correct_raw_i128`（:552）把髒 raw 修回最近有效倍數，供 Arrow decode 修 legacy catalog 的浮點誤差資料。**陷阱**：`from_raw` 家族內的呼叫目前被註解掉、留 `TODO: Enforce spurious bits validation in v2`（price.rs:245-251 等）——驗證現在主要服務 Arrow decode 路徑。",
-   "pattern": "^[ \\t]*pub\\ fn\\ check_fixed_raw_i128\\(raw:\\ i128,\\ precision:\\ u8\\)\\ \\->\\ anyhow::Result<\\(\\)>\\ \\{[ \\t]*$"
+   "pattern": "^[ \\t]*pub\\ fn\\ check_fixed_raw_i128\\(raw:\\ i128,\\ precision:\\ u8\\)\\ \\->\\ anyhow::Result<\\(\\)>\\ \\{[ \\t]*$",
+   "x-codeReality": {
+    "symbol": "rust-analyzer cargo nautilus-model 0.66.0 types/fixed/check_fixed_raw_i128()."
+   }
   },
   {
    "file": "crates/model/src/types/price.rs",
@@ -82,7 +85,10 @@
    "line": 98,
    "title": "Python 邊界：__add__ 的 numeric tower＆縫點",
    "description": "三路分派：`PyFloat` → f64 算術、`Price` → `checked_add`（None 轉 `ArithmeticError::Overflow` 例外）、int/Decimal → `checked_decimal`。**雙軌錯誤風格**：Rust operator 是 checked＋expect panic（crash-only）、PyO3 的 checked_* 家族把 None 轉成 Python 例外——**Python 使用者看到的是例外不是 panic**。縫點：python/nautilus_trader/model/__init__.pyi:6077 `class Price`（:6078 `__init__(value: float, precision: int)`、:6100 `raw()` property、:6121 `checked_add`）↔ 兩處真身：struct 在 types/price.rs:169、PyO3 建構在 python/types/price.rs:51（`py_new` 直呼 `new_checked`）。\n\n系列導航：PnL 公式的下游 → ［Portfolio 與會計］[Portfolio 與會計：成交如何變成損益#1]；Price 的精度約束 → ［Instruments 與 synthetics］[Instruments 與 synthetics：可交易標的的定義層#1]；Arrow decode 的修復用途 → ［Serialization］[Serialization：Arrow 列存與 Cap'n Proto/SBE 線格式#1]。",
-   "pattern": "^[ \\t]*fn\\ __add__\\(\\&self,\\ other:\\ \\&Bound<'_,\\ PyAny>,\\ py:\\ Python\\)\\ \\->\\ PyResult<Py<PyAny>>\\ \\{[ \\t]*$"
+   "pattern": "^[ \\t]*fn\\ __add__\\(\\&self,\\ other:\\ \\&Bound<'_,\\ PyAny>,\\ py:\\ Python\\)\\ \\->\\ PyResult<Py<PyAny>>\\ \\{[ \\t]*$",
+   "x-codeReality": {
+    "symbol": "rust-analyzer cargo nautilus-model 0.66.0 python/types/price/impl#[Price]__add__()."
+   }
   }
  ]
 }

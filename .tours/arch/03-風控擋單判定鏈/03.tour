@@ -4,17 +4,23 @@
  "steps": [
   {
    "file": "crates/risk/src/engine/mod.rs",
-   "line": 557,
+   "line": 562,
    "title": "handle_command",
    "description": "graph ✓ 行號一致\n文檔錨 crates/risk/src/engine/mod.rs:557\n註：submit 與 modify 兩路各自進入對應閘門",
-   "pattern": "^[ \\t]*fn\\ handle_command\\(\\&mut\\ self,\\ command:\\ TradingCommand\\)\\ \\{[ \\t]*$"
+   "pattern": "^[ \\t]*fn\\ handle_command\\(\\&mut\\ self,\\ command:\\ TradingCommand\\)\\ \\{[ \\t]*$",
+   "x-codeReality": {
+    "symbol": "rust-analyzer cargo nautilus-risk 0.66.0 engine/impl#[RiskEngine]handle_command()."
+   }
   },
   {
    "file": "crates/risk/src/engine/mod.rs",
-   "line": 580,
+   "line": 587,
    "title": "├── handle_submit_order",
    "description": "graph ✓ 行號一致\n文檔錨 crates/risk/src/engine/mod.rs:580\n註：submit 側：全部檢查通過後進閘門 :651",
-   "pattern": "^[ \\t]*fn\\ handle_submit_order\\(\\&mut\\ self,\\ command:\\ SubmitOrder\\)\\ \\{[ \\t]*$"
+   "pattern": "^[ \\t]*fn\\ handle_submit_order\\(\\&mut\\ self,\\ command:\\ SubmitOrder\\)\\ \\{[ \\t]*$",
+   "x-codeReality": {
+    "symbol": "rust-analyzer cargo nautilus-risk 0.66.0 engine/impl#[RiskEngine]handle_submit_order()."
+   }
   },
   {
    "file": "crates/risk/src/engine/mod.rs",
@@ -25,38 +31,53 @@
   },
   {
    "file": "crates/risk/src/engine/mod.rs",
-   "line": 2075,
+   "line": 1827,
    "title": "│       ├── deny_order",
    "description": "graph ✓ 行號一致\n文檔錨 crates/risk/src/engine/mod.rs:2075\n註：TradingHalted :2152／TradingStateReducing :2179",
-   "pattern": "^[ \\t]*fn\\ deny_order\\(\\&self,\\ order:\\ \\&OrderAny,\\ reason:\\ \\&str\\)\\ \\{[ \\t]*$"
+   "pattern": "^[ \\t]*fn\\ deny_order\\(\\&self,\\ order:\\ \\&OrderAny,\\ reason:\\ \\&str\\)\\ \\{[ \\t]*$",
+   "x-codeReality": {
+    "symbol": "rust-analyzer cargo nautilus-risk 0.66.0 engine/impl#[RiskEngine]deny_order()."
+   }
   },
   {
    "file": "crates/common/src/throttler.rs",
-   "line": 501,
+   "line": 453,
    "title": "│       └── send",
    "description": "graph ✓ 行號一致\n文檔錨 crates/common/src/throttler.rs:501\n註：Reducing 減倉向與 Active 都照常過節流器",
-   "pattern": "^[ \\t]*pub\\ fn\\ send\\(\\&mut\\ self,\\ msg:\\ T\\)[ \\t]*$"
+   "pattern": "^[ \\t]*pub\\ fn\\ send\\(\\&mut\\ self,\\ msg:\\ T\\)[ \\t]*$",
+   "x-codeReality": {
+    "symbol": "rust-analyzer cargo nautilus-common 0.66.0 throttler/impl#[`Throttler<T, F>`]send()."
+   }
   },
   {
    "file": "crates/risk/src/engine/mod.rs",
-   "line": 741,
+   "line": 870,
    "title": "└── handle_modify_order",
    "description": "graph ✓ 行號一致\n文檔錨 crates/risk/src/engine/mod.rs:741\n註：modify 側：閘門在驗證函式內",
-   "pattern": "^[ \\t]*fn\\ handle_modify_order\\(\\&mut\\ self,\\ command:\\ ModifyOrder\\)\\ \\{[ \\t]*$"
+   "pattern": "^[ \\t]*fn\\ handle_modify_order\\(\\&mut\\ self,\\ command:\\ ModifyOrder\\)\\ \\{[ \\t]*$",
+   "x-codeReality": {
+    "symbol": "rust-analyzer cargo nautilus-risk 0.66.0 engine/impl#[RiskEngine]handle_modify_order()."
+   }
   },
   {
    "file": "crates/risk/src/engine/mod.rs",
-   "line": 830,
+   "line": 981,
    "title": "    └── validate_modify_order",
    "description": "graph ✓ 行號一致\n文檔錨 crates/risk/src/engine/mod.rs:830\n註：Halted :905 全擋／Reducing :909 檔會增加曝險的量增",
-   "pattern": "^[ \\t]*fn\\ validate_modify_order\\(\\&self,\\ command:\\ \\&ModifyOrder\\)\\ \\->\\ bool\\ \\{[ \\t]*$"
+   "pattern": "^[ \\t]*fn\\ validate_modify_order\\(\\&self,\\ command:\\ \\&ModifyOrder\\)\\ \\->\\ bool\\ \\{[ \\t]*$",
+   "x-codeReality": {
+    "symbol": "rust-analyzer cargo nautilus-risk 0.66.0 engine/impl#[RiskEngine]validate_modify_order()."
+   }
   },
   {
    "file": "crates/risk/src/engine/mod.rs",
-   "line": 2120,
+   "line": 1872,
    "title": "        └── reject_modify_order",
    "description": "graph ✓ 行號一致\n文檔錨 crates/risk/src/engine/mod.rs:2120\n註：兩態拒絕都走 OrderModifyRejected",
-   "pattern": "^[ \\t]*fn\\ reject_modify_order\\(\\&self,\\ order:\\ \\&OrderAny,\\ reason:\\ \\&str\\)\\ \\{[ \\t]*$"
+   "pattern": "^[ \\t]*fn\\ reject_modify_order\\(\\&self,\\ order:\\ \\&OrderAny,\\ reason:\\ \\&str\\)\\ \\{[ \\t]*$",
+   "x-codeReality": {
+    "symbol": "rust-analyzer cargo nautilus-risk 0.66.0 engine/impl#[RiskEngine]reject_modify_order()."
+   }
   }
  ]
 }

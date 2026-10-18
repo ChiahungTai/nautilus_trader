@@ -38,38 +38,53 @@
   },
   {
    "file": "crates/common/src/msgbus/api.rs",
-   "line": 358,
+   "line": 360,
    "title": "subscribe_bars：typed facade 的長相",
    "description": "三行程式：`get_message_bus().borrow_mut().router_bars.subscribe(pattern, handler, priority.unwrap_or(0))`——**直接指進 MessageBus 的 `router_bars` 欄位**。同型 API 遍布整檔（subscribe_quotes :334、subscribe_order_events :439 等）：每種型別一對專用函式、沒有泛型對外暴露、沒有字串查表——這是「typed router」最具體的呼叫面。",
-   "pattern": "^[ \\t]*pub\\ fn\\ subscribe_bars\\(pattern:\\ MStr<Pattern>,\\ handler:\\ TypedHandler<Bar>,\\ priority:\\ Option<u32>\\)\\ \\{[ \\t]*$"
+   "pattern": "^[ \\t]*pub\\ fn\\ subscribe_bars\\(pattern:\\ MStr<Pattern>,\\ handler:\\ TypedHandler<Bar>,\\ priority:\\ Option<u32>\\)\\ \\{[ \\t]*$",
+   "x-codeReality": {
+    "symbol": "rust-analyzer cargo nautilus-common 0.66.0 msgbus/api/subscribe_bars()."
+   }
   },
   {
    "file": "crates/common/src/msgbus/api.rs",
-   "line": 1084,
+   "line": 1070,
    "title": "publish_bar：typed publish＋external egress 一條龍",
    "description": "委派 `publish_typed` 填 buffer 經 `router_bars.fill_matching_handlers` 分派，隨後 :1092 `forward_to_external_egress(topic, BusPayloadType::Bar, bar)` 把可序列化型別**同步**送往外部 stream（Redis 等）——in-process 分派與跨節點 egress 在同一個 API 完成。對照 `publish_any`（:948）只有 downcast 成 `CustomData` 成功才轉發 egress。",
-   "pattern": "^[ \\t]*pub\\ fn\\ publish_bar\\(topic:\\ MStr<Topic>,\\ bar:\\ \\&Bar\\)\\ \\{[ \\t]*$"
+   "pattern": "^[ \\t]*pub\\ fn\\ publish_bar\\(topic:\\ MStr<Topic>,\\ bar:\\ \\&Bar\\)\\ \\{[ \\t]*$",
+   "x-codeReality": {
+    "symbol": "rust-analyzer cargo nautilus-common 0.66.0 msgbus/api/publish_bar()."
+   }
   },
   {
    "file": "crates/common/src/msgbus/api.rs",
-   "line": 1303,
+   "line": 1289,
    "title": "publish_typed：re-entrancy 的分派機器",
    "description": "核心骨架：:1312 `tls.with_borrow_mut(std::mem::take)` 取出 thread-local handler buffer → :1316-1320 **在 borrow scope 內**填 buffer → **scope 結束後才**逐一 `handler.handle(message)`（:1322）。註解明言「Borrow scope ends before dispatch to support re-entrant publishes」——**handler 內可以再 publish**（strategy 在 on_bar 裡下單就是靠這個）；TLS buffer 複用（cap 64）讓熱路徑零配置。invariants（:1298-1301）：fill 期間不可再 publish。",
-   "pattern": "^[ \\t]*fn\\ publish_typed<T:\\ 'static>\\([ \\t]*$"
+   "pattern": "^[ \\t]*fn\\ publish_typed<T:\\ 'static>\\([ \\t]*$",
+   "x-codeReality": {
+    "symbol": "rust-analyzer cargo nautilus-common 0.66.0 msgbus/api/publish_typed()."
+   }
   },
   {
    "file": "crates/common/src/msgbus/matching.rs",
    "line": 35,
    "title": "is_matching：萬用字元的真實語義",
    "description": "先走無萬用字元的 fast path（:37 bytes 比較），否則 :41 `is_matching_greedy` two-pointer 貪婪回溯（O(n+m) 典型）。測試表（:91-97）實證：**`*` 匹配零或多字元（字元級，非 segment 級——`data.*` 能匹配整個 `data.quotes.BINANCE`）、`?` 恰一字元、不支援 `［seq］` 字元集**。typed 的 `fill_matching_handlers`（typed_router.rs:348）與 untyped 的路徑都呼叫它。",
-   "pattern": "^[ \\t]*pub\\ fn\\ is_matching\\(topic:\\ \\&\\[u8\\],\\ pattern:\\ \\&\\[u8\\]\\)\\ \\->\\ bool\\ \\{[ \\t]*$"
+   "pattern": "^[ \\t]*pub\\ fn\\ is_matching\\(topic:\\ \\&\\[u8\\],\\ pattern:\\ \\&\\[u8\\]\\)\\ \\->\\ bool\\ \\{[ \\t]*$",
+   "x-codeReality": {
+    "symbol": "rust-analyzer cargo nautilus-common 0.66.0 msgbus/matching/is_matching()."
+   }
   },
   {
    "file": "crates/common/src/msgbus/api.rs",
-   "line": 948,
+   "line": 940,
    "title": "publish_any：untyped 逃生口（與最大陷阱）",
    "description": "`pub fn publish_any(topic: MStr<Topic>, message: &dyn Any)`——走 MessageBus 的 `topics` map（**非任何 typed router**），custom data 與 Python interop 的唯一通道。**本 tour 最重要的陷阱**（core.rs:65-72 模組文檔）：typed publish 配 Any subscribe（或反之）**不會報錯，訊息直接消失**——「Mixing them causes silent message loss」。寫 custom data 時沿 ［資料流］[資料流：一個 Bar 的旅程（subscribe_bars → DataEngine → on_bar）#1] 第 12 步的 `handle_data` → `on_data` 路徑走才安全。",
-   "pattern": "^[ \\t]*pub\\ fn\\ publish_any\\(topic:\\ MStr<Topic>,\\ message:\\ \\&dyn\\ Any\\)\\ \\{[ \\t]*$"
+   "pattern": "^[ \\t]*pub\\ fn\\ publish_any\\(topic:\\ MStr<Topic>,\\ message:\\ \\&dyn\\ Any\\)\\ \\{[ \\t]*$",
+   "x-codeReality": {
+    "symbol": "rust-analyzer cargo nautilus-common 0.66.0 msgbus/api/publish_any()."
+   }
   },
   {
    "file": "crates/data/src/engine/mod.rs",

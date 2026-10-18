@@ -70,17 +70,23 @@
   },
   {
    "file": "crates/model/src/orderbook/book.rs",
-   "line": 719,
+   "line": 769,
    "title": "filtered_view：淨流動性視圖",
    "description": "簽名帶五個過濾參數：`own_book`、`depth`、`status`、`accepted_buffer_ns`、`now`——內部先 `bids/asks_filtered_as_map`（:653/:687，`filter_quantities` 的 max(0) 扣減）再重建成新 `OrderBook`（:763）。**扣掉自身掛單後回傳完整 OrderBook**，所有分析方法（`get_avg_px_for_quantity` 等）直接可用；status/accepted-buffer 過濾處理「掛單還沒出現在公共饋流」的競態。",
-   "pattern": "^[ \\t]*pub\\ fn\\ filtered_view\\([ \\t]*$"
+   "pattern": "^[ \\t]*pub\\ fn\\ filtered_view\\([ \\t]*$",
+   "x-codeReality": {
+    "symbol": "rust-analyzer cargo nautilus-model 0.66.0 orderbook/book/impl#[OrderBook]filtered_view()."
+   }
   },
   {
    "file": "crates/model/src/orderbook/own.rs",
    "line": 480,
    "title": "binary markets：combined_with_opposite（1−p parity）＆縫點",
    "description": "拒絕相同 instrument_id（:481-486）；把 opposite 的 asks 翻成 bids、bids 翻成 asks，價格經 `transform_opposite_order`（:554 `Decimal::ONE - price`）parity 轉換後併入 clone——**NO 的 0.40 買單等價 YES 的 0.60 賣單**，合併後的 own book 直接餵 `filtered_view` 過濾公共書。**縫點**：python/nautilus_trader/model/__init__.pyi:3945 的 `filtered_view` ↔ 本檔 :719——注意**非機械映射的改名**：Rust `*_as_map` → Python `*_to_dict`、參數 `now` → `ts_now`；Python `apply_delta` 回 `None`（Rust 是 `Result`）；`BookLadder`/`pre_process_order` 為 `pub(crate)` 不暴露。`OwnOrderBook` 合約在 pyi:5045 起（`combined_with_opposite` :5092）。\n\n系列導航：deltas 訂閱路徑 → ［資料流］[資料流：一個 Bar 的旅程（subscribe_bars → DataEngine → on_bar）#1]；撮合消費 → ［Backtest 回測鏈］[Backtest 回測鏈：同一顆 kernel 的歷史資料驅動#1]；own book 的事件來源 → ［訂單流］[訂單流：一張訂單的旅程（submit → risk → execution → fill 回報）#1]。",
-   "pattern": "^[ \\t]*pub\\ fn\\ combined_with_opposite\\(\\&self,\\ opposite:\\ \\&Self\\)\\ \\->\\ Result<Self,\\ BookViewError>\\ \\{[ \\t]*$"
+   "pattern": "^[ \\t]*pub\\ fn\\ combined_with_opposite\\(\\&self,\\ opposite:\\ \\&Self\\)\\ \\->\\ Result<Self,\\ BookViewError>\\ \\{[ \\t]*$",
+   "x-codeReality": {
+    "symbol": "rust-analyzer cargo nautilus-model 0.66.0 orderbook/own/impl#[OwnOrderBook]combined_with_opposite()."
+   }
   }
  ]
 }

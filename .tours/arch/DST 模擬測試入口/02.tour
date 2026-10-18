@@ -14,14 +14,20 @@
    "line": 134,
    "title": "└── nanos_since_unix_epoch()",
    "description": "graph ✓ 行號一致\n文檔錨 crates/core/src/time.rs:134\n註：seam u64 nanos 版（LiveClock／kernel 時間戳消費端）",
-   "pattern": "^[ \\t]*pub\\ fn\\ nanos_since_unix_epoch\\(\\)\\ \\->\\ u64\\ \\{[ \\t]*$"
+   "pattern": "^[ \\t]*pub\\ fn\\ nanos_since_unix_epoch\\(\\)\\ \\->\\ u64\\ \\{[ \\t]*$",
+   "x-codeReality": {
+    "symbol": "rust-analyzer cargo nautilus-core 0.66.0 time/nanos_since_unix_epoch()."
+   }
   },
   {
    "file": "crates/core/src/time.rs",
    "line": 84,
    "title": "    └── duration_since_unix_epoch()",
    "description": "graph ✓ 行號一致\n文檔錨 crates/core/src/time.rs:84\n註：seam 公開入口；pre-epoch 系統時間走 expect panic",
-   "pattern": "^[ \\t]*pub\\ fn\\ duration_since_unix_epoch\\(\\)\\ \\->\\ Duration\\ \\{[ \\t]*$"
+   "pattern": "^[ \\t]*pub\\ fn\\ duration_since_unix_epoch\\(\\)\\ \\->\\ Duration\\ \\{[ \\t]*$",
+   "x-codeReality": {
+    "symbol": "rust-analyzer cargo nautilus-core 0.66.0 time/duration_since_unix_epoch()."
+   }
   },
   {
    "file": "crates/core/src/time.rs",

@@ -4,59 +4,83 @@
  "steps": [
   {
    "file": "crates/infrastructure/src/redis/cache.rs",
-   "line": 1808,
+   "line": 1877,
    "title": "RedisCacheDatabaseAdapter::update_order()",
    "description": "graph ✓ 行號一致\n文檔錨 crates/infrastructure/src/redis/cache.rs:1808\n註：trait 進入點：序列化→UpdateOrder 命令",
-   "pattern": "^[ \\t]*fn\\ update_order\\(\\&self,\\ order_event:\\ \\&OrderEventAny\\)\\ \\->\\ anyhow::Result<\\(\\)>\\ \\{[ \\t]*$"
+   "pattern": "^[ \\t]*fn\\ update_order\\(\\&self,\\ order_event:\\ \\&OrderEventAny\\)\\ \\->\\ anyhow::Result<\\(\\)>\\ \\{[ \\t]*$",
+   "x-codeReality": {
+    "symbol": "rust-analyzer cargo nautilus-infrastructure 0.66.0 redis/cache/impl#[RedisCacheDatabaseAdapter][CacheDatabaseAdapter]update_order()."
+   }
   },
   {
    "file": "crates/infrastructure/src/redis/queries.rs",
-   "line": 77,
+   "line": 132,
    "title": "├── DatabaseQueries::serialize_payload()",
    "description": "graph ✓ 行號一致\n文檔錨 crates/infrastructure/src/redis/queries.rs:77\n註：JSON/MsgPack 序列化（時間戳轉換；SBE/Capnp bail）",
-   "pattern": "^[ \\t]*pub\\ fn\\ serialize_payload<T:\\ Serialize>\\([ \\t]*$"
+   "pattern": "^[ \\t]*pub\\ fn\\ serialize_payload<T:\\ Serialize>\\([ \\t]*$",
+   "x-codeReality": {
+    "symbol": "rust-analyzer cargo nautilus-infrastructure 0.66.0 redis/queries/impl#[DatabaseQueries]serialize_payload()."
+   }
   },
   {
    "file": "crates/infrastructure/src/redis/cache.rs",
-   "line": 651,
+   "line": 664,
    "title": "└── process_commands",
    "description": "graph ✓ 行號一致\n文檔錨 crates/infrastructure/src/redis/cache.rs:651\n註：背景 WRITE task（channel 對岸）：buffer＋flush_timer select 迴圈",
-   "pattern": "^[ \\t]*async\\ fn\\ process_commands\\([ \\t]*$"
+   "pattern": "^[ \\t]*async\\ fn\\ process_commands\\([ \\t]*$",
+   "x-codeReality": {
+    "symbol": "rust-analyzer cargo nautilus-infrastructure 0.66.0 redis/cache/process_commands()."
+   }
   },
   {
    "file": "crates/infrastructure/src/redis/cache.rs",
-   "line": 710,
+   "line": 723,
    "title": "    ├── handle_command",
    "description": "graph ✓ 行號一致\n文檔錨 crates/infrastructure/src/redis/cache.rs:710\n註：buffer_interval=0 即時 drain；Close/Flush 是僅有的同步回覆分支",
-   "pattern": "^[ \\t]*async\\ fn\\ handle_command\\([ \\t]*$"
+   "pattern": "^[ \\t]*async\\ fn\\ handle_command\\([ \\t]*$",
+   "x-codeReality": {
+    "symbol": "rust-analyzer cargo nautilus-infrastructure 0.66.0 redis/cache/handle_command()."
+   }
   },
   {
    "file": "crates/infrastructure/src/redis/cache.rs",
-   "line": 771,
+   "line": 784,
    "title": "    ├── drain_buffer",
    "description": "graph ✓ 行號一致\n文檔錨 crates/infrastructure/src/redis/cache.rs:771\n註：命令→atomic pipeline 組裝（Insert/Update/Delete/ReplaceList）",
-   "pattern": "^[ \\t]*async\\ fn\\ drain_buffer\\([ \\t]*$"
+   "pattern": "^[ \\t]*async\\ fn\\ drain_buffer\\([ \\t]*$",
+   "x-codeReality": {
+    "symbol": "rust-analyzer cargo nautilus-infrastructure 0.66.0 redis/cache/drain_buffer()."
+   }
   },
   {
    "file": "crates/infrastructure/src/redis/cache.rs",
-   "line": 935,
+   "line": 948,
    "title": "    │   ├── insert",
    "description": "graph ✓ 行號一致\n文檔錨 crates/infrastructure/src/redis/cache.rs:935\n註：collection 分派→SET/SADD/HSET/RPUSH（:975-:989）",
-   "pattern": "^[ \\t]*fn\\ insert\\(pipe:\\ \\&mut\\ Pipeline,\\ collection:\\ \\&str,\\ key:\\ \\&str,\\ value:\\ \\&\\[Bytes\\]\\)\\ \\->\\ anyhow::Result<\\(\\)>\\ \\{[ \\t]*$"
+   "pattern": "^[ \\t]*fn\\ insert\\(pipe:\\ \\&mut\\ Pipeline,\\ collection:\\ \\&str,\\ key:\\ \\&str,\\ value:\\ \\&\\[Bytes\\]\\)\\ \\->\\ anyhow::Result<\\(\\)>\\ \\{[ \\t]*$",
+   "x-codeReality": {
+    "symbol": "rust-analyzer cargo nautilus-infrastructure 0.66.0 redis/cache/insert()."
+   }
   },
   {
    "file": "crates/infrastructure/src/redis/cache.rs",
-   "line": 887,
+   "line": 900,
    "title": "    │   └── update_order_event_log",
    "description": "graph ✓ 行號一致\n文檔錨 crates/infrastructure/src/redis/cache.rs:887\n註：UpdateOrder 專路：LRANGE 全歷史→重建→索引更新（非 pipeline）",
-   "pattern": "^[ \\t]*async\\ fn\\ update_order_event_log\\([ \\t]*$"
+   "pattern": "^[ \\t]*async\\ fn\\ update_order_event_log\\([ \\t]*$",
+   "x-codeReality": {
+    "symbol": "rust-analyzer cargo nautilus-infrastructure 0.66.0 redis/cache/update_order_event_log()."
+   }
   },
   {
    "file": "crates/infrastructure/src/redis/cache.rs",
-   "line": 869,
+   "line": 882,
    "title": "    └── flush_pending_pipeline",
    "description": "graph ✓ 行號一致\n文檔錨 crates/infrastructure/src/redis/cache.rs:869\n註：pipeline.query_async——真正打 Redis 的那一行",
-   "pattern": "^[ \\t]*async\\ fn\\ flush_pending_pipeline\\([ \\t]*$"
+   "pattern": "^[ \\t]*async\\ fn\\ flush_pending_pipeline\\([ \\t]*$",
+   "x-codeReality": {
+    "symbol": "rust-analyzer cargo nautilus-infrastructure 0.66.0 redis/cache/flush_pending_pipeline()."
+   }
   }
  ]
 }

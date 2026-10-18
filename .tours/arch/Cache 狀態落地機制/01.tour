@@ -4,24 +4,33 @@
  "steps": [
   {
    "file": "crates/execution/src/engine/mod.rs",
-   "line": 2479,
+   "line": 3119,
    "title": "handle_event_with_position_application",
    "description": "graph ✓ 行號一致\n文檔錨 crates/execution/src/engine/mod.rs:2479\n註：事件主邏輯：client/venue ID 解析＋leg-fill 特例",
-   "pattern": "^[ \\t]*fn\\ handle_event_with_position_application\\([ \\t]*$"
+   "pattern": "^[ \\t]*fn\\ handle_event_with_position_application\\([ \\t]*$",
+   "x-codeReality": {
+    "symbol": "rust-analyzer cargo nautilus-execution 0.66.0 engine/impl#[ExecutionEngine]handle_event_with_position_application()."
+   }
   },
   {
    "file": "crates/execution/src/engine/mod.rs",
-   "line": 3143,
+   "line": 3983,
    "title": "└── update_cached_order",
    "description": "graph ✓ 行號一致\n文檔錨 crates/execution/src/engine/mod.rs:3143\n註：呼叫 cache 更新＋封閉單狀態機錯誤容忍",
-   "pattern": "^[ \\t]*fn\\ update_cached_order\\([ \\t]*$"
+   "pattern": "^[ \\t]*fn\\ update_cached_order\\([ \\t]*$",
+   "x-codeReality": {
+    "symbol": "rust-analyzer cargo nautilus-execution 0.66.0 engine/impl#[ExecutionEngine]update_cached_order()."
+   }
   },
   {
    "file": "crates/common/src/cache/mod.rs",
-   "line": 4991,
+   "line": 3436,
    "title": "    └── Cache::update_order()",
    "description": "graph ✓ 行號一致\n文檔錨 crates/common/src/cache/mod.rs:4991\n註：snapshot-apply-swap：clone→apply→swap 回 canonical cell（:5014-5024）",
-   "pattern": "^[ \\t]*pub\\ fn\\ update_order\\(\\&mut\\ self,\\ event:\\ \\&OrderEventAny\\)\\ \\->\\ anyhow::Result<OrderAny>\\ \\{[ \\t]*$"
+   "pattern": "^[ \\t]*pub\\ fn\\ update_order\\(\\&mut\\ self,\\ event:\\ \\&OrderEventAny\\)\\ \\->\\ anyhow::Result<OrderAny>\\ \\{[ \\t]*$",
+   "x-codeReality": {
+    "symbol": "rust-analyzer cargo nautilus-common 0.66.0 cache/impl#[Cache]update_order()."
+   }
   },
   {
    "file": "crates/model/src/orders/mod.rs",
@@ -32,24 +41,33 @@
   },
   {
    "file": "crates/common/src/cache/mod.rs",
-   "line": 5033,
+   "line": 3482,
    "title": "        └── Cache::refresh_order()",
    "description": "graph ✓ 行號一致\n文檔錨 crates/common/src/cache/mod.rs:5033\n註：全二級索引刷新＋write-through DB",
-   "pattern": "^[ \\t]*fn\\ refresh_order\\(\\&mut\\ self,\\ order:\\ \\&OrderAny\\)\\ \\->\\ anyhow::Result<\\(\\)>\\ \\{[ \\t]*$"
+   "pattern": "^[ \\t]*fn\\ refresh_order\\(\\&mut\\ self,\\ order:\\ \\&OrderAny\\)\\ \\->\\ anyhow::Result<\\(\\)>\\ \\{[ \\t]*$",
+   "x-codeReality": {
+    "symbol": "rust-analyzer cargo nautilus-common 0.66.0 cache/impl#[Cache]refresh_order()."
+   }
   },
   {
    "file": "crates/common/src/cache/mod.rs",
-   "line": 4423,
+   "line": 2671,
    "title": "            ├── Cache::add_venue_order_id()",
    "description": "graph ✓ 行號一致\n文檔錨 crates/common/src/cache/mod.rs:4423\n註：venue↔client 反查索引＋DB index（ownership 衝突回 Err）",
-   "pattern": "^[ \\t]*pub\\ fn\\ add_venue_order_id\\([ \\t]*$"
+   "pattern": "^[ \\t]*pub\\ fn\\ add_venue_order_id\\([ \\t]*$",
+   "x-codeReality": {
+    "symbol": "rust-analyzer cargo nautilus-common 0.66.0 cache/impl#[Cache]add_venue_order_id()."
+   }
   },
   {
    "file": "crates/infrastructure/src/redis/cache.rs",
-   "line": 1808,
+   "line": 1877,
    "title": "            └── RedisCacheDatabaseAdapter::update_order()",
    "description": "graph ✓ 行號一致\n文檔錨 crates/infrastructure/src/redis/cache.rs:1808\n註：落地邊界——展開於場景 3",
-   "pattern": "^[ \\t]*fn\\ update_order\\(\\&self,\\ order_event:\\ \\&OrderEventAny\\)\\ \\->\\ anyhow::Result<\\(\\)>\\ \\{[ \\t]*$"
+   "pattern": "^[ \\t]*fn\\ update_order\\(\\&self,\\ order_event:\\ \\&OrderEventAny\\)\\ \\->\\ anyhow::Result<\\(\\)>\\ \\{[ \\t]*$",
+   "x-codeReality": {
+    "symbol": "rust-analyzer cargo nautilus-infrastructure 0.66.0 redis/cache/impl#[RedisCacheDatabaseAdapter][CacheDatabaseAdapter]update_order()."
+   }
   }
  ]
 }

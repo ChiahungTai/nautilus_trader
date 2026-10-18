@@ -4,73 +4,103 @@
  "steps": [
   {
    "file": "crates/testkit/src/testers/exec/strategy.rs",
-   "line": 88,
+   "line": 169,
    "title": "ExecTester::on_start()",
    "description": "graph ✓ 行號一致\n文檔錨 crates/testkit/src/testers/exec/strategy.rs:88\n註：cache 查 instrument：有→直接初始化；無→訂閱等定義",
-   "pattern": "^[ \\t]*fn\\ on_start\\(\\&mut\\ self\\)\\ \\->\\ anyhow::Result<\\(\\)>\\ \\{[ \\t]*$"
+   "pattern": "^[ \\t]*fn\\ on_start\\(\\&mut\\ self\\)\\ \\->\\ anyhow::Result<\\(\\)>\\ \\{[ \\t]*$",
+   "x-codeReality": {
+    "symbol": "rust-analyzer cargo nautilus-testkit 0.66.0 testers/exec/strategy/impl#[ExecTester][DataActor]on_start()."
+   }
   },
   {
    "file": "crates/testkit/src/testers/exec/strategy.rs",
-   "line": 118,
+   "line": 199,
    "title": "├── ExecTester::on_instrument()",
    "description": "graph ✓ 行號一致\n文檔錨 crates/testkit/src/testers/exec/strategy.rs:118\n註：收到商品定義→初始化（adapter 資料→策略狀態的接點）",
-   "pattern": "^[ \\t]*fn\\ on_instrument\\(\\&mut\\ self,\\ instrument:\\ \\&InstrumentAny\\)\\ \\->\\ anyhow::Result<\\(\\)>\\ \\{[ \\t]*$"
+   "pattern": "^[ \\t]*fn\\ on_instrument\\(\\&mut\\ self,\\ instrument:\\ \\&InstrumentAny\\)\\ \\->\\ anyhow::Result<\\(\\)>\\ \\{[ \\t]*$",
+   "x-codeReality": {
+    "symbol": "rust-analyzer cargo nautilus-testkit 0.66.0 testers/exec/strategy/impl#[ExecTester][DataActor]on_instrument()."
+   }
   },
   {
    "file": "crates/testkit/src/testers/exec/strategy.rs",
-   "line": 293,
+   "line": 394,
    "title": "│   └── initialize_with_instrument()",
    "description": "graph ✓ 行號一致\n文檔錨 crates/testkit/src/testers/exec/strategy.rs:293\n註：訂行情＋open_position 排程（首報價未到先 pending）",
-   "pattern": "^[ \\t]*fn\\ initialize_with_instrument\\([ \\t]*$"
+   "pattern": "^[ \\t]*fn\\ initialize_with_instrument\\([ \\t]*$",
+   "x-codeReality": {
+    "symbol": "rust-analyzer cargo nautilus-testkit 0.66.0 testers/exec/strategy/impl#[ExecTester]initialize_with_instrument()."
+   }
   },
   {
    "file": "crates/testkit/src/testers/exec/strategy.rs",
-   "line": 1483,
+   "line": 1910,
    "title": "│       └── open_position()",
    "description": "graph ✓ 行號一致\n文檔錨 crates/testkit/src/testers/exec/strategy.rs:1483\n註：market 單建立＋送出（--live-orders 才設量）",
-   "pattern": "^[ \\t]*pub\\(super\\)\\ fn\\ open_position\\(\\&mut\\ self,\\ net_qty:\\ Decimal\\)\\ \\->\\ anyhow::Result<\\(\\)>\\ \\{[ \\t]*$"
+   "pattern": "^[ \\t]*pub\\(super\\)\\ fn\\ open_position\\(\\&mut\\ self,\\ net_qty:\\ Decimal\\)\\ \\->\\ anyhow::Result<\\(\\)>\\ \\{[ \\t]*$",
+   "x-codeReality": {
+    "symbol": "rust-analyzer cargo nautilus-testkit 0.66.0 testers/exec/strategy/impl#[ExecTester]open_position()."
+   }
   },
   {
    "file": "crates/testkit/src/testers/exec/strategy.rs",
-   "line": 461,
+   "line": 562,
    "title": "│           └── submit_order_apply_params()",
    "description": "graph ✓ 行號一致\n文檔錨 crates/testkit/src/testers/exec/strategy.rs:461\n註：統一送單入口（掛 order_params）",
-   "pattern": "^[ \\t]*fn\\ submit_order_apply_params\\(\\&mut\\ self,\\ order:\\ OrderAny\\)\\ \\->\\ anyhow::Result<\\(\\)>\\ \\{[ \\t]*$"
+   "pattern": "^[ \\t]*fn\\ submit_order_apply_params\\(\\&mut\\ self,\\ order:\\ OrderAny\\)\\ \\->\\ anyhow::Result<\\(\\)>\\ \\{[ \\t]*$",
+   "x-codeReality": {
+    "symbol": "rust-analyzer cargo nautilus-testkit 0.66.0 testers/exec/strategy/impl#[ExecTester]submit_order_apply_params()."
+   }
   },
   {
    "file": "crates/testkit/src/testers/exec/strategy.rs",
-   "line": 181,
+   "line": 264,
    "title": "├── ExecTester::on_quote()",
    "description": "graph ✓ 行號一致\n文檔錨 crates/testkit/src/testers/exec/strategy.rs:181\n註：首報價→補送 pending 倉單；每報價→維護限價單",
-   "pattern": "^[ \\t]*fn\\ on_quote\\(\\&mut\\ self,\\ quote:\\ \\&QuoteTick\\)\\ \\->\\ anyhow::Result<\\(\\)>\\ \\{[ \\t]*$"
+   "pattern": "^[ \\t]*fn\\ on_quote\\(\\&mut\\ self,\\ quote:\\ \\&QuoteTick\\)\\ \\->\\ anyhow::Result<\\(\\)>\\ \\{[ \\t]*$",
+   "x-codeReality": {
+    "symbol": "rust-analyzer cargo nautilus-testkit 0.66.0 testers/exec/strategy/impl#[ExecTester][DataActor]on_quote()."
+   }
   },
   {
    "file": "crates/testkit/src/testers/exec/strategy.rs",
-   "line": 383,
+   "line": 484,
    "title": "│   ├── submit_pending_open_position()",
    "description": "graph ✓ 行號一致\n文檔錨 crates/testkit/src/testers/exec/strategy.rs:383\n註：open_position_on_first_quote 補送",
-   "pattern": "^[ \\t]*fn\\ submit_pending_open_position\\(\\&mut\\ self\\)\\ \\{[ \\t]*$"
+   "pattern": "^[ \\t]*fn\\ submit_pending_open_position\\(\\&mut\\ self\\)\\ \\{[ \\t]*$",
+   "x-codeReality": {
+    "symbol": "rust-analyzer cargo nautilus-testkit 0.66.0 testers/exec/strategy/impl#[ExecTester]submit_pending_open_position()."
+   }
   },
   {
    "file": "crates/testkit/src/testers/exec/strategy.rs",
-   "line": 471,
+   "line": 572,
    "title": "│   └── maintain_orders()",
    "description": "graph ✓ 行號一致\n文檔錨 crates/testkit/src/testers/exec/strategy.rs:471\n註：dry_run 直接 return——--run 沒 --live-orders 不會下單",
-   "pattern": "^[ \\t]*pub\\(super\\)\\ fn\\ maintain_orders\\(\\&mut\\ self,\\ best_bid:\\ Price,\\ best_ask:\\ Price\\)\\ \\{[ \\t]*$"
+   "pattern": "^[ \\t]*pub\\(super\\)\\ fn\\ maintain_orders\\(\\&mut\\ self,\\ best_bid:\\ Price,\\ best_ask:\\ Price\\)\\ \\{[ \\t]*$",
+   "x-codeReality": {
+    "symbol": "rust-analyzer cargo nautilus-testkit 0.66.0 testers/exec/strategy/impl#[ExecTester]maintain_orders()."
+   }
   },
   {
    "file": "crates/testkit/src/testers/exec/strategy.rs",
-   "line": 1059,
+   "line": 1427,
    "title": "│       └── submit_limit_order()",
    "description": "graph ✓ 行號一致\n文檔錨 crates/testkit/src/testers/exec/strategy.rs:1059\n註：post-only 限價單；tob_offset_ticks 定價",
-   "pattern": "^[ \\t]*pub\\(super\\)\\ fn\\ submit_limit_order\\([ \\t]*$"
+   "pattern": "^[ \\t]*pub\\(super\\)\\ fn\\ submit_limit_order\\([ \\t]*$",
+   "x-codeReality": {
+    "symbol": "rust-analyzer cargo nautilus-testkit 0.66.0 testers/exec/strategy/impl#[ExecTester]submit_limit_order()."
+   }
   },
   {
    "file": "crates/trading/src/strategy/mod.rs",
-   "line": 143,
+   "line": 175,
    "title": "└── Strategy::submit_order()",
    "description": "graph ✓ 行號一致\n文檔錨 crates/trading/src/strategy/mod.rs:143\n註：終點：cache.add_order→SubmitOrder cmd→risk engine（tester 已 bypass）",
-   "pattern": "^[ \\t]*fn\\ submit_order\\([ \\t]*$"
+   "pattern": "^[ \\t]*fn\\ submit_order\\([ \\t]*$",
+   "x-codeReality": {
+    "symbol": "rust-analyzer cargo nautilus-trading 0.66.0 strategy/Strategy#submit_order()."
+   }
   }
  ]
 }

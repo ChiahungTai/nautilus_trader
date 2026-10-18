@@ -28,10 +28,13 @@
   },
   {
    "file": "crates/common/src/live/clock.rs",
-   "line": 95,
+   "line": 137,
    "title": "seam 的生產消費鏈：LiveClock::timestamp_ns",
    "description": "`LiveClock` Deref 到 `AtomicTime`（:86-92），realtime 模式 `get_time_ns()` 走 `time_since_epoch()` → `nanos_since_unix_epoch()` → 上一步的 seam。**引擎內所有事件的 `ts_init` 都從這裡出**——seed 控制的 virtual time 最終變成 Python 端看得到的 event timestamp。**DST 不是測試專用碼，production path 同一條**。",
-   "pattern": "^[ \\t]*fn\\ timestamp_ns\\(\\&self\\)\\ \\->\\ UnixNanos\\ \\{[ \\t]*$"
+   "pattern": "^[ \\t]*fn\\ timestamp_ns\\(\\&self\\)\\ \\->\\ UnixNanos\\ \\{[ \\t]*$",
+   "x-codeReality": {
+    "symbol": "rust-analyzer cargo nautilus-common 0.66.0 live/clock/impl#[LiveClock][Clock]timestamp_ns()."
+   }
   },
   {
    "file": "crates/live/src/node/mod.rs",

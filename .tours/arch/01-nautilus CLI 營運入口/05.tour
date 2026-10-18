@@ -4,17 +4,23 @@
  "steps": [
   {
    "file": "crates/cli/src/blockchain/analyze.rs",
-   "line": 44,
+   "line": 45,
    "title": "run_analyze_pool",
    "description": "graph ✓ 行號一致\n文檔錨 crates/cli/src/blockchain/analyze.rs:44\n註：單池分析入口（checkpoint／bootstrap 決策）",
-   "pattern": "^[ \\t]*pub\\(crate\\)\\ async\\ fn\\ run_analyze_pool\\([ \\t]*$"
+   "pattern": "^[ \\t]*pub\\(crate\\)\\ async\\ fn\\ run_analyze_pool\\([ \\t]*$",
+   "x-codeReality": {
+    "symbol": "rust-analyzer cargo nautilus-cli 0.66.0 blockchain/analyze/run_analyze_pool()."
+   }
   },
   {
    "file": "crates/cli/src/blockchain/analyze.rs",
    "line": 244,
    "title": "└── analyze_pool_with_client",
    "description": "graph ✓ 行號一致\n文檔錨 crates/adapters/blockchain/src/analyze.rs:244\n註：分析主體（swap storage→snapshot）",
-   "pattern": "^[ \\t]*async\\ fn\\ analyze_pool_with_client\\([ \\t]*$"
+   "pattern": "^[ \\t]*async\\ fn\\ analyze_pool_with_client\\([ \\t]*$",
+   "x-codeReality": {
+    "symbol": "rust-analyzer cargo nautilus-cli 0.66.0 blockchain/analyze/analyze_pool_with_client()."
+   }
   }
  ]
 }

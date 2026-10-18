@@ -4,38 +4,53 @@
  "steps": [
   {
    "file": "crates/cli/src/database/postgres.rs",
-   "line": 34,
+   "line": 36,
    "title": "run_database_command",
    "description": "graph ✓ 行號一致\n文檔錨 crates/cli/src/database/postgres.rs:34\n註：Init／Drop 兩枝分派",
-   "pattern": "^[ \\t]*pub\\(crate\\)\\ async\\ fn\\ run_database_command\\(opt:\\ DatabaseOpt\\)\\ \\->\\ anyhow::Result<\\(\\)>\\ \\{[ \\t]*$"
+   "pattern": "^[ \\t]*pub\\(crate\\)\\ async\\ fn\\ run_database_command\\(opt:\\ DatabaseOpt\\)\\ \\->\\ anyhow::Result<\\(\\)>\\ \\{[ \\t]*$",
+   "x-codeReality": {
+    "symbol": "rust-analyzer cargo nautilus-cli 0.66.0 database/postgres/run_database_command()."
+   }
   },
   {
    "file": "crates/infrastructure/src/sql/pg.rs",
-   "line": 149,
+   "line": 163,
    "title": "├── get_postgres_connect_options",
    "description": "graph ✓ 行號一致\n文檔錨 crates/infrastructure/src/sql/pg.rs:149\n註：五參數→PgConnectOptions（log 走 masked）",
-   "pattern": "^[ \\t]*pub\\ fn\\ get_postgres_connect_options\\([ \\t]*$"
+   "pattern": "^[ \\t]*pub\\ fn\\ get_postgres_connect_options\\([ \\t]*$",
+   "x-codeReality": {
+    "symbol": "rust-analyzer cargo nautilus-infrastructure 0.66.0 sql/pg/get_postgres_connect_options()."
+   }
   },
   {
    "file": "crates/infrastructure/src/sql/pg.rs",
-   "line": 184,
+   "line": 198,
    "title": "├── connect_pg",
    "description": "graph ✓ 行號一致\n文檔錨 crates/infrastructure/src/sql/pg.rs:184\n註：建 PgPool 連線",
-   "pattern": "^[ \\t]*pub\\ async\\ fn\\ connect_pg\\(options:\\ PgConnectOptions\\)\\ \\->\\ anyhow::Result<PgPool>\\ \\{[ \\t]*$"
+   "pattern": "^[ \\t]*pub\\ async\\ fn\\ connect_pg\\(options:\\ PgConnectOptions\\)\\ \\->\\ anyhow::Result<PgPool>\\ \\{[ \\t]*$",
+   "x-codeReality": {
+    "symbol": "rust-analyzer cargo nautilus-infrastructure 0.66.0 sql/pg/connect_pg()."
+   }
   },
   {
    "file": "crates/infrastructure/src/sql/pg.rs",
-   "line": 223,
+   "line": 237,
    "title": "├── init_postgres",
    "description": "graph ✓ 行號一致\n文檔錨 crates/infrastructure/src/sql/pg.rs:223\n註：建 schema／角色／權限",
-   "pattern": "^[ \\t]*pub\\ async\\ fn\\ init_postgres\\([ \\t]*$"
+   "pattern": "^[ \\t]*pub\\ async\\ fn\\ init_postgres\\([ \\t]*$",
+   "x-codeReality": {
+    "symbol": "rust-analyzer cargo nautilus-infrastructure 0.66.0 sql/pg/init_postgres()."
+   }
   },
   {
    "file": "crates/infrastructure/src/sql/pg.rs",
-   "line": 579,
+   "line": 593,
    "title": "└── drop_postgres",
    "description": "graph ✓ 行號一致\n文檔錨 crates/infrastructure/src/sql/pg.rs:579\n註：刪除 roles／privileges／資料（不可逆）",
-   "pattern": "^[ \\t]*pub\\ async\\ fn\\ drop_postgres\\(pg:\\ \\&PgPool,\\ database:\\ String\\)\\ \\->\\ anyhow::Result<\\(\\)>\\ \\{[ \\t]*$"
+   "pattern": "^[ \\t]*pub\\ async\\ fn\\ drop_postgres\\(pg:\\ \\&PgPool,\\ database:\\ String\\)\\ \\->\\ anyhow::Result<\\(\\)>\\ \\{[ \\t]*$",
+   "x-codeReality": {
+    "symbol": "rust-analyzer cargo nautilus-infrastructure 0.66.0 sql/pg/drop_postgres()."
+   }
   }
  ]
 }

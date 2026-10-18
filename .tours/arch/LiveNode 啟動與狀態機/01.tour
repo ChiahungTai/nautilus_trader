@@ -4,24 +4,33 @@
  "steps": [
   {
    "file": "examples/live/betfair/data_tester.py",
-   "line": 41,
+   "line": 45,
    "title": "main",
    "description": "graph ✓ 行號一致\n文檔錨 examples/live/betfair/data_tester.py:41\n註：Python 消費端範例：argparse→builder→add client→run",
-   "pattern": "^[ \\t]*def\\ main\\(\\)\\ \\->\\ None:[ \\t]*$"
+   "pattern": "^[ \\t]*def\\ main\\(\\)\\ \\->\\ None:[ \\t]*$",
+   "x-codeReality": {
+    "symbol": "pyrefly python nautilus_trader 0.0.0 `examples.live.betfair.data_tester`/main()."
+   }
   },
   {
    "file": "crates/live/src/python/node.rs",
-   "line": 114,
+   "line": 869,
    "title": "├── py_builder",
    "description": "graph ✓ 行號一致\n文檔錨 crates/live/src/python/node.rs:114\n註：LiveNode.builder(name, trader_id, env)→LiveNodeBuilderPy（比 Rust 簽名多 name 首參）",
-   "pattern": "^[ \\t]*fn\\ py_builder\\([ \\t]*$"
+   "pattern": "^[ \\t]*fn\\ py_builder\\([ \\t]*$",
+   "x-codeReality": {
+    "symbol": "rust-analyzer cargo nautilus-live 0.66.0 python/node/impl#[PyLiveNode]py_builder()."
+   }
   },
   {
    "file": "crates/live/src/python/node.rs",
-   "line": 1442,
+   "line": 2330,
    "title": "│   └── py_add_data_client",
    "description": "graph ✓ 行號一致\n文檔錨 crates/live/src/python/node.rs:1442\n註：registry 把 Py factory/config 解成 Box<dyn> trait 物件",
-   "pattern": "^[ \\t]*fn\\ py_add_data_client\\([ \\t]*$"
+   "pattern": "^[ \\t]*fn\\ py_add_data_client\\([ \\t]*$",
+   "x-codeReality": {
+    "symbol": "rust-analyzer cargo nautilus-live 0.66.0 python/node/impl#[PyLiveNodeBuilder]py_add_data_client()."
+   }
   },
   {
    "file": "crates/live/src/python/node.rs",
@@ -39,10 +48,13 @@
   },
   {
    "file": "crates/live/src/python/node.rs",
-   "line": 1034,
+   "line": 1877,
    "title": "    └── run_live_node_detached",
    "description": "graph ✓ 行號一致\n文檔錨 crates/live/src/python/node.rs:1034\n註：py.detach（放掉 GIL）＋get_runtime().block_on(LiveNode::run)",
-   "pattern": "^[ \\t]*fn\\ run_live_node_detached\\(py:\\ Python<'_>,\\ node:\\ \\&mut\\ LiveNode\\)\\ \\->\\ PyResult<\\(\\)>\\ \\{[ \\t]*$"
+   "pattern": "^[ \\t]*fn\\ run_live_node_detached\\(py:\\ Python<'_>,\\ node:\\ \\&mut\\ LiveNode\\)\\ \\->\\ PyResult<\\(\\)>\\ \\{[ \\t]*$",
+   "x-codeReality": {
+    "symbol": "rust-analyzer cargo nautilus-live 0.66.0 python/node/run_live_node_detached()."
+   }
   }
  ],
  "isPrimary": true

@@ -18,10 +18,13 @@
   },
   {
    "file": "crates/execution/src/order_emulator/emulator.rs",
-   "line": 544,
+   "line": 560,
    "title": "├── OrderEmulator::handle_submit_order",
    "description": "graph ✓ 行號一致\n文檔錨 crates/execution/src/order_emulator/emulator.rs:544\n註：[emulated] OrderEmulated（:706）→core.add_order（:702）；未激活單 trigger/limit 皆 None",
-   "pattern": "^[ \\t]*pub\\ fn\\ handle_submit_order\\(\\&mut\\ self,\\ command:\\ \\&SubmitOrder\\)\\ \\{[ \\t]*$"
+   "pattern": "^[ \\t]*pub\\ fn\\ handle_submit_order\\(\\&mut\\ self,\\ command:\\ \\&SubmitOrder\\)\\ \\{[ \\t]*$",
+   "x-codeReality": {
+    "symbol": "rust-analyzer cargo nautilus-execution 0.66.0 order_emulator/emulator/impl#[OrderEmulator]handle_submit_order()."
+   }
   },
   {
    "file": "crates/execution/src/matching_core.rs",
@@ -39,17 +42,23 @@
   },
   {
    "file": "crates/execution/src/matching_engine/mod.rs",
-   "line": 5772,
+   "line": 6883,
    "title": "│   ├── OrderMatchingEngine::trigger_limit_style_stop_order",
    "description": "graph ✓ 行號一致\n文檔錨 crates/execution/src/matching_engine/mod.rs:5772\n註：[venue] OrderTriggered（:6159）→就地轉 fill（訂單不出系統）",
-   "pattern": "^[ \\t]*fn\\ trigger_limit_style_stop_order\\(\\&mut\\ self,\\ client_order_id:\\ ClientOrderId,\\ order:\\ OrderAny\\)\\ \\{[ \\t]*$"
+   "pattern": "^[ \\t]*fn\\ trigger_limit_style_stop_order\\(\\&mut\\ self,\\ client_order_id:\\ ClientOrderId,\\ order:\\ OrderAny\\)\\ \\{[ \\t]*$",
+   "x-codeReality": {
+    "symbol": "rust-analyzer cargo nautilus-execution 0.66.0 matching_engine/impl#[OrderMatchingEngine]trigger_limit_style_stop_order()."
+   }
   },
   {
    "file": "crates/execution/src/order_emulator/emulator.rs",
-   "line": 1256,
+   "line": 1259,
    "title": "│   └── OrderEmulator::fill_limit_order",
    "description": "graph ✓ 行號一致\n文檔錨 crates/execution/src/order_emulator/emulator.rs:1256\n註：[emulated] OrderReleased（:1378）→訂單出 emulator 轉 venue 路徑",
-   "pattern": "^[ \\t]*pub\\ fn\\ fill_limit_order\\(\\&mut\\ self,\\ client_order_id:\\ ClientOrderId\\)\\ \\{[ \\t]*$"
+   "pattern": "^[ \\t]*pub\\ fn\\ fill_limit_order\\(\\&mut\\ self,\\ client_order_id:\\ ClientOrderId\\)\\ \\{[ \\t]*$",
+   "x-codeReality": {
+    "symbol": "rust-analyzer cargo nautilus-execution 0.66.0 order_emulator/emulator/impl#[OrderEmulator]fill_limit_order()."
+   }
   },
   {
    "file": "crates/execution/src/matching_core.rs",

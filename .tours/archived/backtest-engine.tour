@@ -25,10 +25,13 @@
   },
   {
    "file": "crates/backtest/src/engine.rs",
-   "line": 275,
+   "line": 280,
    "title": "add_venue()：把 adapter 換成 SimulatedExchange 的接線點",
    "description": "建立 `SimulatedExchange`（:287）→ 包成 `BacktestExecutionClient`（:292）→ 註冊進 `kernel.exec_engine`（:306-309）。對照 live：live 註冊的是 broker exec client，backtest 註冊的是包著 SimulatedExchange 的本地 client——**下游 RiskEngine→ExecutionEngine 完全無感**，這就是 live/backtest 共用代碼的具體機制。",
-   "pattern": "^[ \\t]*pub\\ fn\\ add_venue\\(\\&mut\\ self,\\ config:\\ SimulatedVenueConfig\\)\\ \\->\\ anyhow::Result<\\(\\)>\\ \\{[ \\t]*$"
+   "pattern": "^[ \\t]*pub\\ fn\\ add_venue\\(\\&mut\\ self,\\ config:\\ SimulatedVenueConfig\\)\\ \\->\\ anyhow::Result<\\(\\)>\\ \\{[ \\t]*$",
+   "x-codeReality": {
+    "symbol": "rust-analyzer cargo nautilus-backtest 0.66.0 engine/impl#[BacktestEngine]add_venue()."
+   }
   },
   {
    "file": "crates/backtest/src/exchange.rs",

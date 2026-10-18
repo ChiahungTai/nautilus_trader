@@ -4,10 +4,13 @@
  "steps": [
   {
    "file": "crates/common/src/python/msgbus.rs",
-   "line": 668,
+   "line": 671,
    "title": "PyMessageBus::py_subscribe()",
    "description": "graph ✓ 行號一致\n文檔錨 crates/common/src/python/msgbus.rs:668\n註：Python bus.subscribe() → Any 軌（非 typed router）",
-   "pattern": "^[ \\t]*fn\\ py_subscribe\\([ \\t]*$"
+   "pattern": "^[ \\t]*fn\\ py_subscribe\\([ \\t]*$",
+   "x-codeReality": {
+    "symbol": "rust-analyzer cargo nautilus-common 0.66.0 python/msgbus/impl#[PyMessageBus]py_subscribe()."
+   }
   },
   {
    "file": "crates/common/src/python/msgbus.rs",
@@ -18,24 +21,33 @@
   },
   {
    "file": "crates/common/src/msgbus/api.rs",
-   "line": 243,
+   "line": 246,
    "title": "└── subscribe_any",
    "description": "graph ✓ 行號一致\n文檔錨 crates/common/src/msgbus/api.rs:243\n註：落點＝subscriptions/topics（Any 軌資料結構）",
-   "pattern": "^[ \\t]*pub\\ fn\\ subscribe_any\\([ \\t]*$"
+   "pattern": "^[ \\t]*pub\\ fn\\ subscribe_any\\([ \\t]*$",
+   "x-codeReality": {
+    "symbol": "rust-analyzer cargo nautilus-common 0.66.0 msgbus/api/subscribe_any()."
+   }
   },
   {
    "file": "crates/common/src/python/msgbus.rs",
-   "line": 694,
+   "line": 696,
    "title": "PyMessageBus::py_publish()",
    "description": "graph ✓ 行號一致\n文檔錨 crates/common/src/python/msgbus.rs:694\n註：Python bus.publish() → Any 軌",
-   "pattern": "^[ \\t]*fn\\ py_publish\\([ \\t]*$"
+   "pattern": "^[ \\t]*fn\\ py_publish\\([ \\t]*$",
+   "x-codeReality": {
+    "symbol": "rust-analyzer cargo nautilus-common 0.66.0 python/msgbus/impl#[PyMessageBus]py_publish()."
+   }
   },
   {
    "file": "crates/common/src/msgbus/mstr.rs",
-   "line": 137,
+   "line": 143,
    "title": "├── MStr::<Topic>::topic()",
    "description": "graph ✓ 行號一致\n文檔錨 crates/common/src/msgbus/mstr.rs:137\n註：topic 驗證：萬用字元直接 Err",
-   "pattern": "^[ \\t]*pub\\ fn\\ topic<T:\\ AsRef<str>>\\(value:\\ T\\)\\ \\->\\ anyhow::Result<Self>\\ \\{[ \\t]*$"
+   "pattern": "^[ \\t]*pub\\ fn\\ topic<T:\\ AsRef<str>>\\(value:\\ T\\)\\ \\->\\ anyhow::Result<Self>\\ \\{[ \\t]*$",
+   "x-codeReality": {
+    "symbol": "rust-analyzer cargo nautilus-common 0.66.0 msgbus/mstr/impl#[`MStr<Topic>`]topic()."
+   }
   },
   {
    "file": "crates/common/src/python/msgbus.rs",
@@ -46,24 +58,33 @@
   },
   {
    "file": "crates/common/src/msgbus/api.rs",
-   "line": 948,
+   "line": 940,
    "title": "└── publish_any",
    "description": "graph ✓ 行號一致\n文檔錨 crates/common/src/msgbus/api.rs:948\n註：只掃 topics map；typed router 不在此路徑",
-   "pattern": "^[ \\t]*pub\\ fn\\ publish_any\\(topic:\\ MStr<Topic>,\\ message:\\ \\&dyn\\ Any\\)\\ \\{[ \\t]*$"
+   "pattern": "^[ \\t]*pub\\ fn\\ publish_any\\(topic:\\ MStr<Topic>,\\ message:\\ \\&dyn\\ Any\\)\\ \\{[ \\t]*$",
+   "x-codeReality": {
+    "symbol": "rust-analyzer cargo nautilus-common 0.66.0 msgbus/api/publish_any()."
+   }
   },
   {
    "file": "crates/common/src/python/msgbus.rs",
-   "line": 329,
+   "line": 333,
    "title": "    └── PyCallableHandler::handle()",
    "description": "graph ✓ 行號一致\n文檔錨 crates/common/src/python/msgbus.rs:329\n註：downcast 非 PyMessage→log error＋訊息丟棄",
-   "pattern": "^[ \\t]*fn\\ handle\\(\\&self,\\ message:\\ \\&dyn\\ Any\\)\\ \\{[ \\t]*$"
+   "pattern": "^[ \\t]*fn\\ handle\\(\\&self,\\ message:\\ \\&dyn\\ Any\\)\\ \\{[ \\t]*$",
+   "x-codeReality": {
+    "symbol": "rust-analyzer cargo nautilus-common 0.66.0 python/msgbus/impl#[PyCallableHandler][`Handler<dyn Any + 'static>`]handle()."
+   }
   },
   {
    "file": "crates/common/src/msgbus/api.rs",
-   "line": 1060,
+   "line": 1046,
    "title": "publish_quote",
    "description": "graph ✓ 行號一致\n文檔錨 crates/common/src/msgbus/api.rs:1060\n註：typed 軌對照組：走 router_quotes——永不查 topics map",
-   "pattern": "^[ \\t]*pub\\ fn\\ publish_quote\\(topic:\\ MStr<Topic>,\\ quote:\\ \\&QuoteTick\\)\\ \\{[ \\t]*$"
+   "pattern": "^[ \\t]*pub\\ fn\\ publish_quote\\(topic:\\ MStr<Topic>,\\ quote:\\ \\&QuoteTick\\)\\ \\{[ \\t]*$",
+   "x-codeReality": {
+    "symbol": "rust-analyzer cargo nautilus-common 0.66.0 msgbus/api/publish_quote()."
+   }
   }
  ]
 }

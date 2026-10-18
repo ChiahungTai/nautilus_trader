@@ -18,10 +18,13 @@
   },
   {
    "file": "crates/execution/src/order_emulator/emulator.rs",
-   "line": 1059,
+   "line": 1091,
    "title": "└── OrderEmulator::iterate_orders",
    "description": "graph ✓ 行號一致\n文檔錨 crates/execution/src/order_emulator/emulator.rs:1059\n註：bids 先 asks 後＋trailing stop 重算",
-   "pattern": "^[ \\t]*fn\\ iterate_orders\\(\\&mut\\ self,\\ instrument_id:\\ \\&InstrumentId\\)\\ \\{[ \\t]*$"
+   "pattern": "^[ \\t]*fn\\ iterate_orders\\(\\&mut\\ self,\\ instrument_id:\\ \\&InstrumentId\\)\\ \\{[ \\t]*$",
+   "x-codeReality": {
+    "symbol": "rust-analyzer cargo nautilus-execution 0.66.0 order_emulator/emulator/impl#[OrderEmulator]iterate_orders()."
+   }
   },
   {
    "file": "crates/execution/src/matching_core.rs",
@@ -39,24 +42,33 @@
   },
   {
    "file": "crates/execution/src/order_emulator/emulator.rs",
-   "line": 1118,
+   "line": 1150,
    "title": "    ├── OrderEmulator::dispatch_match_action",
    "description": "graph ✓ 行號一致\n文檔錨 crates/execution/src/order_emulator/emulator.rs:1118\n註：emulator 版消費者：不成交——改釋放",
-   "pattern": "^[ \\t]*fn\\ dispatch_match_action\\(\\&mut\\ self,\\ action:\\ MatchAction\\)\\ \\{[ \\t]*$"
+   "pattern": "^[ \\t]*fn\\ dispatch_match_action\\(\\&mut\\ self,\\ action:\\ MatchAction\\)\\ \\{[ \\t]*$",
+   "x-codeReality": {
+    "symbol": "rust-analyzer cargo nautilus-execution 0.66.0 order_emulator/emulator/impl#[OrderEmulator]dispatch_match_action()."
+   }
   },
   {
    "file": "crates/execution/src/order_emulator/emulator.rs",
-   "line": 1256,
+   "line": 1259,
    "title": "    │   ├── OrderEmulator::fill_limit_order",
    "description": "graph ✓ 行號一致\n文檔錨 crates/execution/src/order_emulator/emulator.rs:1256\n註：FillLimit 消費——驗市價→出 core→轉正→釋放（不產生 OrderFilled）",
-   "pattern": "^[ \\t]*pub\\ fn\\ fill_limit_order\\(\\&mut\\ self,\\ client_order_id:\\ ClientOrderId\\)\\ \\{[ \\t]*$"
+   "pattern": "^[ \\t]*pub\\ fn\\ fill_limit_order\\(\\&mut\\ self,\\ client_order_id:\\ ClientOrderId\\)\\ \\{[ \\t]*$",
+   "x-codeReality": {
+    "symbol": "rust-analyzer cargo nautilus-execution 0.66.0 order_emulator/emulator/impl#[OrderEmulator]fill_limit_order()."
+   }
   },
   {
    "file": "crates/execution/src/order_emulator/emulator.rs",
-   "line": 1200,
+   "line": 1373,
    "title": "    │   │   ├── OrderEmulator::validate_release",
    "description": "graph ✓ 行號一致\n文檔錨 crates/execution/src/order_emulator/emulator.rs:1200\n註：無市價→return 留 core 等下一 tick 重試",
-   "pattern": "^[ \\t]*fn\\ validate_release\\([ \\t]*$"
+   "pattern": "^[ \\t]*fn\\ validate_release\\([ \\t]*$",
+   "x-codeReality": {
+    "symbol": "rust-analyzer cargo nautilus-execution 0.66.0 order_emulator/emulator/impl#[OrderEmulator]validate_release()."
+   }
   },
   {
    "file": "crates/execution/src/matching_core.rs",
@@ -74,24 +86,33 @@
   },
   {
    "file": "crates/execution/src/order_emulator/emulator.rs",
-   "line": 1779,
+   "line": 1772,
    "title": "    │   │   └── OrderEmulator::send_exec_command",
    "description": "graph ✓ 行號一致\n文檔錨 crates/execution/src/order_emulator/emulator.rs:1779\n註：送 exec_engine_queue_execute——繞過 RiskEngine（§6）",
-   "pattern": "^[ \\t]*fn\\ send_exec_command\\(\\&self,\\ command:\\ TradingCommand\\)\\ \\{[ \\t]*$"
+   "pattern": "^[ \\t]*fn\\ send_exec_command\\(\\&self,\\ command:\\ TradingCommand\\)\\ \\{[ \\t]*$",
+   "x-codeReality": {
+    "symbol": "rust-analyzer cargo nautilus-execution 0.66.0 order_emulator/emulator/impl#[OrderEmulator]send_exec_command()."
+   }
   },
   {
    "file": "crates/execution/src/order_emulator/emulator.rs",
-   "line": 1225,
+   "line": 1222,
    "title": "    │   └── OrderEmulator::trigger_stop_order",
    "description": "graph ✓ 行號一致\n文檔錨 crates/execution/src/order_emulator/emulator.rs:1225\n註：TriggerStop 消費——stop 觸發也走釋放非 venue 觸發",
-   "pattern": "^[ \\t]*pub\\ fn\\ trigger_stop_order\\(\\&mut\\ self,\\ client_order_id:\\ ClientOrderId\\)\\ \\{[ \\t]*$"
+   "pattern": "^[ \\t]*pub\\ fn\\ trigger_stop_order\\(\\&mut\\ self,\\ client_order_id:\\ ClientOrderId\\)\\ \\{[ \\t]*$",
+   "x-codeReality": {
+    "symbol": "rust-analyzer cargo nautilus-execution 0.66.0 order_emulator/emulator/impl#[OrderEmulator]trigger_stop_order()."
+   }
   },
   {
    "file": "crates/execution/src/order_emulator/emulator.rs",
-   "line": 1420,
+   "line": 1270,
    "title": "    │       └── OrderEmulator::fill_market_order",
    "description": "graph ✓ 行號一致\n文檔錨 crates/execution/src/order_emulator/emulator.rs:1420\n註：market 類：轉正 MarketOrder（:1467）後同樣 OrderReleased（:1517）＋釋放",
-   "pattern": "^[ \\t]*pub\\ fn\\ fill_market_order\\(\\&mut\\ self,\\ client_order_id:\\ ClientOrderId\\)\\ \\{[ \\t]*$"
+   "pattern": "^[ \\t]*pub\\ fn\\ fill_market_order\\(\\&mut\\ self,\\ client_order_id:\\ ClientOrderId\\)\\ \\{[ \\t]*$",
+   "x-codeReality": {
+    "symbol": "rust-analyzer cargo nautilus-execution 0.66.0 order_emulator/emulator/impl#[OrderEmulator]fill_market_order()."
+   }
   },
   {
    "file": "crates/execution/src/matching_core.rs",
@@ -105,7 +126,10 @@
    "line": 1552,
    "title": "    └── OrderEmulator::update_trailing_stop_order",
    "description": "graph ✓ 行號一致\n文檔錨 crates/execution/src/order_emulator/emulator.rs:1552\n註：兩側掃完後重算 trailing trigger（讀 core.bid/ask/last）",
-   "pattern": "^[ \\t]*fn\\ update_trailing_stop_order\\(\\&mut\\ self,\\ order:\\ \\&mut\\ OrderAny\\)\\ \\{[ \\t]*$"
+   "pattern": "^[ \\t]*fn\\ update_trailing_stop_order\\(\\&mut\\ self,\\ order:\\ \\&mut\\ OrderAny\\)\\ \\{[ \\t]*$",
+   "x-codeReality": {
+    "symbol": "rust-analyzer cargo nautilus-execution 0.66.0 order_emulator/emulator/impl#[OrderEmulator]update_trailing_stop_order()."
+   }
   }
  ]
 }

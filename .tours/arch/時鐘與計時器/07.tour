@@ -4,17 +4,23 @@
  "steps": [
   {
    "file": "crates/common/src/python/actor.rs",
-   "line": 1286,
+   "line": 1378,
    "title": "py_clock()",
    "description": "graph ✓ 行號一致\n文檔錨 crates/common/src/python/actor.rs:1286\n註：Actor.clock property→PyClock（未註冊即取→PyRuntimeError :1292）",
-   "pattern": "^[ \\t]*fn\\ py_clock\\(\\&self\\)\\ \\->\\ PyResult<PyClock>\\ \\{[ \\t]*$"
+   "pattern": "^[ \\t]*fn\\ py_clock\\(\\&self\\)\\ \\->\\ PyResult<PyClock>\\ \\{[ \\t]*$",
+   "x-codeReality": {
+    "symbol": "rust-analyzer cargo nautilus-common 0.66.0 python/actor/impl#[PyDataActor]py_clock()."
+   }
   },
   {
    "file": "crates/common/src/python/clock.rs",
-   "line": 55,
+   "line": 57,
    "title": "├── py_new_test()",
    "description": "graph ✓ 行號一致\n文檔錨 crates/common/src/python/clock.rs:55\n註：Clock.new_test()→TestClock（Python 面無 TestClock／LiveClock 之分）",
-   "pattern": "^[ \\t]*fn\\ py_new_test\\(\\)\\ \\->\\ Self\\ \\{[ \\t]*$"
+   "pattern": "^[ \\t]*fn\\ py_new_test\\(\\)\\ \\->\\ Self\\ \\{[ \\t]*$",
+   "x-codeReality": {
+    "symbol": "rust-analyzer cargo nautilus-common 0.66.0 python/clock/impl#[PyClock]py_new_test()."
+   }
   },
   {
    "file": "crates/common/src/clock.rs",
@@ -25,17 +31,23 @@
   },
   {
    "file": "crates/common/src/python/clock.rs",
-   "line": 90,
+   "line": 92,
    "title": "├── py_set_time()",
    "description": "graph ✓ 行號一致\n文檔錨 crates/common/src/python/clock.rs:90\n註：Clock.set_time：僅 TestClock（downcast 逃逸 :92）；raw set 不觸發事件",
-   "pattern": "^[ \\t]*fn\\ py_set_time\\(\\&mut\\ self,\\ to_time_ns:\\ u64\\)\\ \\->\\ PyResult<\\(\\)>\\ \\{[ \\t]*$"
+   "pattern": "^[ \\t]*fn\\ py_set_time\\(\\&mut\\ self,\\ to_time_ns:\\ u64\\)\\ \\->\\ PyResult<\\(\\)>\\ \\{[ \\t]*$",
+   "x-codeReality": {
+    "symbol": "rust-analyzer cargo nautilus-common 0.66.0 python/clock/impl#[PyClock]py_set_time()."
+   }
   },
   {
    "file": "crates/common/src/python/clock.rs",
-   "line": 259,
+   "line": 340,
    "title": "└── py_cancel_timer()",
    "description": "graph ✓ 行號一致\n文檔錨 crates/common/src/python/clock.rs:259\n註：Clock.cancel_timer——透傳 inner clock（同名 cancel 取代）",
-   "pattern": "^[ \\t]*fn\\ py_cancel_timer\\(\\&mut\\ self,\\ name:\\ \\&str\\)\\ \\{[ \\t]*$"
+   "pattern": "^[ \\t]*fn\\ py_cancel_timer\\(\\&mut\\ self,\\ name:\\ \\&str\\)\\ \\{[ \\t]*$",
+   "x-codeReality": {
+    "symbol": "rust-analyzer cargo nautilus-common 0.66.0 python/clock/impl#[PyClock]py_cancel_timer()."
+   }
   }
  ]
 }

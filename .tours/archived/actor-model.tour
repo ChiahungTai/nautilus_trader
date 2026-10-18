@@ -53,17 +53,23 @@
   },
   {
    "file": "crates/common/src/actor/registry.rs",
-   "line": 228,
+   "line": 240,
    "title": "try_get_actor_unchecked：registry 反查的終點",
    "description": "thread-local `ACTOR_REGISTRY`（:101-103）反查：拿 `Rc<UnsafeCell<dyn Actor>>` 驗 TypeId 後轉成 `ActorRef<T>` guard（DerefMut 直取 `&mut T`）。檔頭模組文件自述四條 invariant 與 **「Aliasing not prevented」的已知限制**——兩個 guard 可同時指向同一 actor，「guard 必須短命、不可跨 .await」是 v2 actor 系統最深的一層約定。",
-   "pattern": "^[ \\t]*pub\\ fn\\ try_get_actor_unchecked<T:\\ Actor>\\(id:\\ \\&Ustr\\)\\ \\->\\ Option<ActorRef<T>>\\ \\{[ \\t]*$"
+   "pattern": "^[ \\t]*pub\\ fn\\ try_get_actor_unchecked<T:\\ Actor>\\(id:\\ \\&Ustr\\)\\ \\->\\ Option<ActorRef<T>>\\ \\{[ \\t]*$",
+   "x-codeReality": {
+    "symbol": "rust-analyzer cargo nautilus-common 0.66.0 actor/registry/try_get_actor_unchecked()."
+   }
   },
   {
    "file": "crates/common/src/actor/data_actor.rs",
-   "line": 995,
+   "line": 1062,
    "title": "handle_bar：on_bar 前面的兩道關卡（順序陷阱）",
    "description": "`log_received` → :1001 `handle_indicators_for_bar(bar)`（錯誤即 return）→ `not_running` 檢查 → :1011 `self.on_bar(bar)`（錯誤只 log 不 crash）。**指標餵食在 not_running 檢查之前**——即使 actor 停止，指標仍先被餵；閱讀時容易誤判的行為細節。這是 ［資料流］[資料流：一個 Bar 的旅程（subscribe_bars → DataEngine → on_bar）#1] 終點站的内幕。",
-   "pattern": "^[ \\t]*fn\\ handle_bar\\(\\&mut\\ self,\\ bar:\\ \\&Bar\\)[ \\t]*$"
+   "pattern": "^[ \\t]*fn\\ handle_bar\\(\\&mut\\ self,\\ bar:\\ \\&Bar\\)[ \\t]*$",
+   "x-codeReality": {
+    "symbol": "rust-analyzer cargo nautilus-common 0.66.0 actor/data_actor/DataActor#handle_bar()."
+   }
   },
   {
    "file": "crates/common/src/actor/indicators.rs",
@@ -74,10 +80,13 @@
   },
   {
    "file": "crates/system/src/trader.rs",
-   "line": 316,
+   "line": 300,
    "title": "Trader::add_actor：Trader 不持有 actor",
    "description": "註冊流程：查重 → `create_component_clock`（每 actor 一顆 clock）→ `actor.register(trader_id, clock, cache)`（接線 DataActorCore 的 Option 欄位）→ 入冊。關鍵在 :131-132 `actor_ids: Vec<ActorId>` 註解明寫 \"actors stored in global registry\"——**actor 真身住在全域 registry，Trader 只記 ID 驅動生命週期**；`register_component_actor`（component.rs:499）把同一個 `Rc<UnsafeCell<T>>` 同時插進 component 與 actor 兩個 registry，第 8 步的反查因此可用。",
-   "pattern": "^[ \\t]*pub\\ fn\\ add_actor<T>\\(\\&mut\\ self,\\ actor:\\ T\\)\\ \\->\\ anyhow::Result<\\(\\)>[ \\t]*$"
+   "pattern": "^[ \\t]*pub\\ fn\\ add_actor<T>\\(\\&mut\\ self,\\ actor:\\ T\\)\\ \\->\\ anyhow::Result<\\(\\)>[ \\t]*$",
+   "x-codeReality": {
+    "symbol": "rust-analyzer cargo nautilus-system 0.66.0 trader/impl#[Trader]add_actor()."
+   }
   },
   {
    "file": "crates/trading/src/examples/actors/imbalance/actor.rs",

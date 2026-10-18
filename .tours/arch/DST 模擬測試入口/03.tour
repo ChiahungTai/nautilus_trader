@@ -18,10 +18,13 @@
   },
   {
    "file": "crates/live/src/node/mod.rs",
-   "line": 912,
+   "line": 1078,
    "title": "└── run()",
    "description": "graph ✓ 行號一致\n文檔錨 crates/live/src/node/mod.rs:912\n註：LiveNode::run 主 loop——dst::time/signal 最大消費端（select! biased；signal 分支取自 dst::signal）",
-   "pattern": "^[ \\t]*pub\\ async\\ fn\\ run\\(\\&mut\\ self\\)\\ \\->\\ anyhow::Result<\\(\\)>\\ \\{[ \\t]*$"
+   "pattern": "^[ \\t]*pub\\ async\\ fn\\ run\\(\\&mut\\ self\\)\\ \\->\\ anyhow::Result<\\(\\)>\\ \\{[ \\t]*$",
+   "x-codeReality": {
+    "symbol": "rust-analyzer cargo nautilus-live 0.66.0 node/impl#[LiveNode]run()."
+   }
   },
   {
    "file": "crates/core/src/time.rs",

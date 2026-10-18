@@ -50,10 +50,13 @@
   },
   {
    "file": "crates/common/src/cache/mod.rs",
-   "line": 4991,
+   "line": 3436,
    "title": "Cache::update_order：snapshot-apply-swap ＋落地三合一",
    "description": "一個函式看見三件事：① :5014-5024 先 clone snapshot、`snapshot.apply(event)?`、**成功才 swap 回 `SharedCell`**（失敗不污染 canonical state）；② `refresh_order` 維護全部索引（第 2 步那張表）；③ :5103-5104 `if let Some(database) = &mut self.database { database.update_order(...)?; }` 同步落地。",
-   "pattern": "^[ \\t]*pub\\ fn\\ update_order\\(\\&mut\\ self,\\ event:\\ \\&OrderEventAny\\)\\ \\->\\ anyhow::Result<OrderAny>\\ \\{[ \\t]*$"
+   "pattern": "^[ \\t]*pub\\ fn\\ update_order\\(\\&mut\\ self,\\ event:\\ \\&OrderEventAny\\)\\ \\->\\ anyhow::Result<OrderAny>\\ \\{[ \\t]*$",
+   "x-codeReality": {
+    "symbol": "rust-analyzer cargo nautilus-common 0.66.0 cache/impl#[Cache]update_order()."
+   }
   },
   {
    "file": "crates/data/src/engine/mod.rs",

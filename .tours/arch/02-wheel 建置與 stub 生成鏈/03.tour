@@ -10,10 +10,13 @@
   },
   {
    "file": "crates/pyo3/src/lib.rs",
-   "line": 76,
+   "line": 81,
    "title": "└── _libnautilus",
    "description": "graph ✓ 行號一致\n文檔錨 crates/pyo3/src/lib.rs:76\n註：#[pymodule] init：各子模組逐一註冊進 sys.modules",
-   "pattern": "^[ \\t]*fn\\ _libnautilus\\(py:\\ Python<'_>,\\ m:\\ \\&Bound<'_,\\ PyModule>\\)\\ \\->\\ PyResult<\\(\\)>\\ \\{[ \\t]*$"
+   "pattern": "^[ \\t]*fn\\ _libnautilus\\(py:\\ Python<'_>,\\ m:\\ \\&Bound<'_,\\ PyModule>\\)\\ \\->\\ PyResult<\\(\\)>\\ \\{[ \\t]*$",
+   "x-codeReality": {
+    "symbol": "rust-analyzer cargo nautilus-pyo3 0.66.0 _libnautilus()."
+   }
   }
  ]
 }

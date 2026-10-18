@@ -11,45 +11,63 @@
   },
   {
    "file": "crates/model/src/data/bar.rs",
-   "line": 695,
+   "line": 824,
    "title": "├── is_standard",
    "description": "graph ✓ 行號一致\n文檔錨 crates/model/src/data/bar.rs:695\n註：debug_assert 用（release 不炸）——bars 必以 standard type 發佈",
-   "pattern": "^[ \\t]*pub\\ fn\\ is_standard\\(\\&self\\)\\ \\->\\ bool\\ \\{[ \\t]*$"
+   "pattern": "^[ \\t]*pub\\ fn\\ is_standard\\(\\&self\\)\\ \\->\\ bool\\ \\{[ \\t]*$",
+   "x-codeReality": {
+    "symbol": "rust-analyzer cargo nautilus-model 0.66.0 data/bar/impl#[BarType]is_standard()."
+   }
   },
   {
    "file": "crates/common/src/msgbus/switchboard.rs",
-   "line": 649,
+   "line": 696,
    "title": "├── get_bars_topic",
    "description": "文檔錨 crates/common/src/msgbus/switchboard.rs:649\n註：data.bars.{bar_type}——與訂閱側同一 topic 源",
-   "pattern": "^[ \\t]*get_bars_topic\\(bar_type:\\ BarType\\)\\ \\->\\ MStr<Topic>,[ \\t]*$"
+   "pattern": "^[ \\t]*get_bars_topic\\(bar_type:\\ BarType\\)\\ \\->\\ MStr<Topic>,[ \\t]*$",
+   "x-codeReality": {
+    "symbol": "rust-analyzer cargo nautilus-common 0.66.0 msgbus/switchboard/get_bars_topic()."
+   }
   },
   {
    "file": "crates/common/src/msgbus/api.rs",
-   "line": 1084,
+   "line": 1070,
    "title": "└── publish_bar",
    "description": "graph ✓ 行號一致\n文檔錨 crates/common/src/msgbus/api.rs:1084\n註：typed 發佈 API（external egress 在 fanout 後）",
-   "pattern": "^[ \\t]*pub\\ fn\\ publish_bar\\(topic:\\ MStr<Topic>,\\ bar:\\ \\&Bar\\)\\ \\{[ \\t]*$"
+   "pattern": "^[ \\t]*pub\\ fn\\ publish_bar\\(topic:\\ MStr<Topic>,\\ bar:\\ \\&Bar\\)\\ \\{[ \\t]*$",
+   "x-codeReality": {
+    "symbol": "rust-analyzer cargo nautilus-common 0.66.0 msgbus/api/publish_bar()."
+   }
   },
   {
    "file": "crates/common/src/msgbus/api.rs",
-   "line": 1303,
+   "line": 1289,
    "title": "    └── publish_typed",
    "description": "graph ✓ 行號一致\n文檔錨 crates/common/src/msgbus/api.rs:1303\n註：共用 fanout：tap→TLS buffer→borrow scope 外 dispatch",
-   "pattern": "^[ \\t]*fn\\ publish_typed<T:\\ 'static>\\([ \\t]*$"
+   "pattern": "^[ \\t]*fn\\ publish_typed<T:\\ 'static>\\([ \\t]*$",
+   "x-codeReality": {
+    "symbol": "rust-analyzer cargo nautilus-common 0.66.0 msgbus/api/publish_typed()."
+   }
   },
   {
    "file": "crates/common/src/msgbus/typed_router.rs",
-   "line": 333,
+   "line": 329,
    "title": "        └── TopicRouter::fill_matching_handlers",
    "description": "graph ✓ 行號一致\n文檔錨 crates/common/src/msgbus/typed_router.rs:333\n註：cache 命中即用；miss 全訂閱比對",
-   "pattern": "^[ \\t]*pub\\(crate\\)\\ fn\\ fill_matching_handlers\\([ \\t]*$"
+   "pattern": "^[ \\t]*pub\\(crate\\)\\ fn\\ fill_matching_handlers\\([ \\t]*$",
+   "x-codeReality": {
+    "symbol": "rust-analyzer cargo nautilus-common 0.66.0 msgbus/typed_router/impl#[`TopicRouter<T>`]fill_matching_handlers()."
+   }
   },
   {
    "file": "crates/common/src/msgbus/matching.rs",
    "line": 28,
    "title": "            ├── is_matching_backtracking",
    "description": "graph ✓ 行號一致\n文檔錨 crates/common/src/msgbus/matching.rs:28\n註：pattern 比對（場景 3 展開）",
-   "pattern": "^[ \\t]*pub\\ fn\\ is_matching_backtracking\\(topic:\\ MStr<Topic>,\\ pattern:\\ MStr<Pattern>\\)\\ \\->\\ bool\\ \\{[ \\t]*$"
+   "pattern": "^[ \\t]*pub\\ fn\\ is_matching_backtracking\\(topic:\\ MStr<Topic>,\\ pattern:\\ MStr<Pattern>\\)\\ \\->\\ bool\\ \\{[ \\t]*$",
+   "x-codeReality": {
+    "symbol": "rust-analyzer cargo nautilus-common 0.66.0 msgbus/matching/is_matching_backtracking()."
+   }
   },
   {
    "file": "crates/common/src/msgbus/typed_handler.rs",

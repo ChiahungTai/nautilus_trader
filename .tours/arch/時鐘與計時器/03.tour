@@ -7,14 +7,20 @@
    "line": 85,
    "title": "push()",
    "description": "graph ✓ 行號一致\n文檔錨 crates/backtest/src/accumulator.rs:85\n註：push 時配發 monotonic sequence（next_sequence 嚴格遞增）",
-   "pattern": "^[ \\t]*fn\\ push\\(\\&mut\\ self,\\ handler:\\ TimeEventHandler\\)\\ \\{[ \\t]*$"
+   "pattern": "^[ \\t]*fn\\ push\\(\\&mut\\ self,\\ handler:\\ TimeEventHandler\\)\\ \\{[ \\t]*$",
+   "x-codeReality": {
+    "symbol": "rust-analyzer cargo nautilus-backtest 0.66.0 accumulator/impl#[TimeEventAccumulator]push()."
+   }
   },
   {
    "file": "crates/backtest/src/accumulator.rs",
    "line": 44,
    "title": "└── cmp_key()",
    "description": "graph ✓ 行號一致\n文檔錨 crates/backtest/src/accumulator.rs:44\n註：backtest heap 鍵：ts_event→name→ts_init→sequence（註解明言取代隨機 event_id）",
-   "pattern": "^[ \\t]*fn\\ cmp_key\\(\\&self,\\ other:\\ \\&Self\\)\\ \\->\\ Ordering\\ \\{[ \\t]*$"
+   "pattern": "^[ \\t]*fn\\ cmp_key\\(\\&self,\\ other:\\ \\&Self\\)\\ \\->\\ Ordering\\ \\{[ \\t]*$",
+   "x-codeReality": {
+    "symbol": "rust-analyzer cargo nautilus-backtest 0.66.0 accumulator/impl#[AccumulatedTimeEventHandler]cmp_key()."
+   }
   },
   {
    "file": "crates/common/src/clock.rs",

@@ -4,10 +4,13 @@
  "steps": [
   {
    "file": "crates/data/src/aggregation.rs",
-   "line": 1853,
+   "line": 1609,
    "title": "start_timer_internal()",
    "description": "graph ✓ 行號一致\n文檔錨 crates/data/src/aggregation.rs:1853\n註：aggregator 對 clock 排程 bar 收盤（allow_past=Some(true) :1899）",
-   "pattern": "^[ \\t]*pub\\ fn\\ start_timer_internal\\([ \\t]*$"
+   "pattern": "^[ \\t]*pub\\ fn\\ start_timer_internal\\([ \\t]*$",
+   "x-codeReality": {
+    "symbol": "rust-analyzer cargo nautilus-data 0.66.0 aggregation/impl#[TimeBarAggregator]start_timer_internal()."
+   }
   },
   {
    "file": "crates/common/src/clock.rs",

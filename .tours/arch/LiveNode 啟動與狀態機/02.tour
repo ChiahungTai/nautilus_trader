@@ -25,17 +25,23 @@
   },
   {
    "file": "crates/live/src/runner.rs",
-   "line": 265,
+   "line": 318,
    "title": "│   └── bind_senders",
    "description": "graph ✓ 行號一致\n文檔錨 crates/live/src/runner.rs:265\n註：綁 thread-local senders——後續 client 建構依賴此 TLS",
-   "pattern": "^[ \\t]*pub\\ fn\\ bind_senders\\(\\&self\\)\\ \\{[ \\t]*$"
+   "pattern": "^[ \\t]*pub\\ fn\\ bind_senders\\(\\&self\\)\\ \\{[ \\t]*$",
+   "x-codeReality": {
+    "symbol": "rust-analyzer cargo nautilus-live 0.66.0 runner/impl#[AsyncRunner]bind_senders()."
+   }
   },
   {
    "file": "crates/system/src/kernel.rs",
-   "line": 239,
+   "line": 360,
    "title": "├── NautilusKernel::new_with_dependencies",
    "description": "graph ✓ 行號一致\n文檔錨 crates/system/src/kernel.rs:239\n註：建 kernel：logging→clock→cache→msgbus→四引擎",
-   "pattern": "^[ \\t]*pub\\ fn\\ new_with_dependencies<T:\\ NautilusKernelConfig\\ \\+\\ 'static>\\([ \\t]*$"
+   "pattern": "^[ \\t]*pub\\ fn\\ new_with_dependencies<T:\\ NautilusKernelConfig\\ \\+\\ 'static>\\([ \\t]*$",
+   "x-codeReality": {
+    "symbol": "rust-analyzer cargo nautilus-system 0.66.0 kernel/impl#[NautilusKernel]new_with_dependencies()."
+   }
   },
   {
    "file": "crates/live/src/node/builder.rs",
@@ -81,10 +87,13 @@
   },
   {
    "file": "crates/live/src/node/mod.rs",
-   "line": 186,
+   "line": 224,
    "title": "└── LiveNode::new_from_builder",
    "description": "graph ✓ 行號一致\n文檔錨 crates/live/src/node/mod.rs:186\n註：組裝 LiveNode（kernel＋runner＋handle＋exec 面）",
-   "pattern": "^[ \\t]*pub\\(crate\\)\\ fn\\ new_from_builder\\([ \\t]*$"
+   "pattern": "^[ \\t]*pub\\(crate\\)\\ fn\\ new_from_builder\\([ \\t]*$",
+   "x-codeReality": {
+    "symbol": "rust-analyzer cargo nautilus-live 0.66.0 node/impl#[LiveNode]new_from_builder()."
+   }
   }
  ]
 }

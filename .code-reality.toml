@@ -1,84 +1,76 @@
-# code_reality repo profile——module 規則／boundary 掃描根（工具在 ~/Github/ai-rules）
+# code_reality repo profile——module 規則／boundary 掃描根（工具在 ~/Github/code-reality）
 # module prefixes 同時是 chain_tour PathResolver 的 pkg_roots（幀路徑解析 universe）——
 # 缺 prefix 的路徑其幀（.py/.rs 皆然）resolve 失敗落 external skip
 #
-# exclude（CR-RUST-ROOT-09 認可的選項①）：以下路徑全數為 cargo non-default
-# feature（python／capnp／arrow／hypersync／defi／ffi／fuzz…）gated 的模組，
-# rust-analyzer scip CLI 只以 default features 產出（不吃 rust-analyzer.toml、
-# 無 --features flag——2026-10-17 以對照實驗證實），SCIP 產不出這些文檔。
-# 清單以欄位級 SCIP 解析對帳（walk 2930 − docs 2725 = 205 筆，extra=0）。
-# Rust↔Python 縫為既有記錄盲區（見 .tours/README.md 生成日誌、
-# boundary_build.py sidecar），本 exclude 將既有事實形式化；待 code-reality
-# producer 支援 features 後移除並重建。
+# Rust features 接線（CR-16；2026-10-18 CR v0.16.0 落地）：[rust] features
+# 使 rust-analyzer scip 以指定 cargo features 產出（scip 經 --config-path
+# 注入；未知 feature 名 spawn 前即 fail loud；features 併入 freshness
+# identity）。此前「scip CLI 只以 default features 產出」（2026-10-17 對照
+# 實驗）所迫的 feature-gated exclude 已全數移除——python／capnp／sbe／
+# arrow／hypersync／defi／ffi／fuzz gated 模組回歸掃描，Rust↔Python 縫
+# 改經 SCIP features 直接入圖。歷史上該縫曾長期為記錄盲區（見
+# .tours/README.md 生成日誌；boundary_build.py sidecar 的舊敘述保留
+# 歷史語境）。config 變更（features／exclude）即 freshness identity
+# 變更——改版後需重建。
+#
+# CR-16 二次收斂（逐檔處置見 .agent-tmp/cr16-gap-analysis.md）：features
+# 再添 9 名（皆經 cargo-metadata universe 驗證存在於 ≥1 member，union
+# 語義同上，覆蓋 15 檔 feature-gated 缺檔）；exclude 添 27 檔＝結構性
+# 不可達——OUT_DIR include! 副本、madsim/docsrs/target_os rustc cfg、
+# 負向 cfg、workspace 外、依賴 crate 自身 feature、死檔。bybit
+# bin/ws_exec.rs 未宣告 [[bin]]（對照 hyperliquid/okx 皆有宣告）——疑
+# 上游漏宣告，待回饋。
 exclude = [
-  "crates/adapters/betfair/src/python/",
-  "crates/adapters/binance/src/arrow/",
-  "crates/adapters/blockchain/src/cache/",
-  "crates/adapters/blockchain/src/data/",
-  "crates/adapters/blockchain/src/exchanges/",
-  "crates/adapters/blockchain/src/execution/",
-  "crates/adapters/blockchain/src/hypersync/",
-  "crates/adapters/blockchain/src/python/",
-  "crates/adapters/blockchain/src/services/",
-  "crates/adapters/coinapi/src/python/",
-  "crates/adapters/lighter/fuzz/pornin/fuzz_targets/",
-  "crates/backtest/examples/allocator/",
-  "crates/backtest/src/defi/",
-  "crates/cli/src/blockchain/",
-  "crates/common/src/serialization/",
-  "crates/core/src/ffi/",
-  "crates/event_store/src/replay/",
-  "crates/live/src/fuzz/",
-  "crates/model/src/ffi/",
-  "crates/model/test_data/serde_renamed/",
-  "crates/network/src/dst/",
-  "crates/network/tests/integration/common/",
-  "crates/serialization/generated/capnp/commands/",
-  "crates/serialization/generated/capnp/common/",
-  "crates/serialization/generated/capnp/data/",
-  "crates/serialization/generated/capnp/events/",
-  "crates/serialization/src/capnp/",
-  "docs/dev_templates/",
-  "examples/quickstarts/lighter-rust-data-client/src/",
-  "patches/arrow-compat/src/",
-  "patches/parquet-compat/src/",
-  "test_data/nautilus/catalog_1_231_0/",
-  "test_data/nautilus/catalog_develop/",
-  "crates/adapters/betfair/tests/integration/python.rs",
-  "crates/adapters/binance/src/python/arrow.rs",
-  "crates/adapters/blockchain/src/contracts/uniswap_v3_quote.rs",
-  "crates/adapters/blockchain/src/factories.rs",
-  "crates/adapters/blockchain/src/rpc/verification.rs",
-  "crates/adapters/blockchain/tests/integration/python.rs",
-  "crates/adapters/blockchain/tests/integration/rpc_reconnection.rs",
-  "crates/adapters/bybit/bin/ws_exec.rs",
-  "crates/adapters/bybit/tests/integration/catalog.rs",
-  "crates/adapters/derive/tests/integration/dst.rs",
-  "crates/adapters/hyperliquid/src/python/arrow.rs",
-  "crates/adapters/hyperliquid/tests/integration/catalog.rs",
-  "crates/adapters/interactive_brokers/src/python/gateway.rs",
-  "crates/adapters/okx/tests/integration/dst.rs",
-  "crates/backtest/tests/integration/backtest_node_itch.rs",
-  "crates/backtest/tests/integration/grid_mm_itch.rs",
-  "crates/common/src/logging/bridge.rs",
-  "crates/common/src/msgbus/external/codec/capnp.rs",
-  "crates/common/src/msgbus/external/codec/sbe.rs",
-  "crates/event_store/src/markers/join.rs",
-  "crates/infrastructure/tests/integration/position_flip.rs",
-  "crates/network/src/http/simulation.rs",
-  "crates/network/tests/integration/turmoil_socket.rs",
-  "crates/network/tests/integration/turmoil_sockudo.rs",
-  "crates/network/tests/integration/turmoil_websocket.rs",
-  "crates/plugin/src/component.rs",
-  "crates/serialization/tests/integration/test_enums_capnp.rs",
-  "crates/serialization/tests/integration/test_identifiers_capnp.rs",
-  "crates/serialization/tests/integration/test_instruments_capnp.rs",
-  "crates/serialization/tests/integration/test_market_data_capnp.rs",
-  "crates/serialization/tests/integration/test_types_capnp.rs",
-  "crates/testkit/tests/integration/orderbook_integration.rs",
-  "patches/pyo3-stub-gen/src/stub_type/either.rs",
-  "patches/pyo3-stub-gen/src/stub_type/numpy.rs",
+  "crates/model/test_data/serde_renamed/",  # 測試 fixture 非 target
+  "docs/dev_templates/",                    # 模板非 crate 程式
+  "test_data/nautilus/catalog_1_231_0/",    # Parquet 資料目錄非原始碼
+  "test_data/nautilus/catalog_develop/",    # Parquet 資料目錄非原始碼
+  # CR-16 gap 收斂：以下 14 條＝27 檔結構性不可達（rustc cfg／universe
+  # 外／負向 gating／死檔——features 無法觸及，對照 cr16-gap-analysis (c)）
+  "crates/serialization/generated/capnp/",                         # include! OUT_DIR 生成碼副本，僅 cfg(docsrs) 分支用（12 檔）
+  "crates/adapters/lighter/fuzz/pornin/fuzz_targets/",             # pornin 自帶 [workspace]，root cargo universe 外（3 檔）
+  "crates/adapters/derive/tests/integration/dst.rs",               # cfg(all(simulation, madsim))——madsim 為 rustc cfg 非 feature
+  "crates/adapters/okx/tests/integration/dst.rs",                  # 同 madsim rustc cfg
+  "crates/network/src/dst/stream.rs",                              # 同 madsim rustc cfg
+  "crates/network/src/http/simulation.rs",                         # 同 madsim rustc cfg（http/mod.rs gating）
+  "crates/common/src/msgbus/external/codec/capnp_unavailable.rs",  # #[cfg(not(feature="capnp"))] 負向 gating——與已啟用 feature 互斥
+  "crates/common/src/msgbus/external/codec/sbe_unavailable.rs",    # #[cfg(not(feature="sbe"))] 負向 gating——同上
+  "crates/infrastructure/tests/integration/position_flip.rs",      # target_os="linux" 平台 gating，darwin 恆 false
+  "examples/quickstarts/lighter-rust-data-client/src/",            # 非 root Cargo.toml member/exclude——cargo universe 外
+  "patches/pyo3-stub-gen/src/stub_type/either.rs",                 # pyo3-stub-gen（path 依賴非 member）自身 feature，root features 不及
+  "patches/pyo3-stub-gen/src/stub_type/numpy.rs",                  # 同上——pyo3-stub-gen 自身 feature
+  "crates/adapters/bybit/bin/ws_exec.rs",                          # [[bin]] 未宣告（疑上游漏，見檔頭註）＝cargo 不編譯
+  "crates/network/tests/integration/common/client_logging.rs",     # 零引用死檔（crates/network 全域 rg 無 mod/use）
+  "crates/network/tests/integration/websocket_limits.rs",          # cfg(not(feature="turmoil")) 負向 gating——turmoil 已啟用故互斥
+  "crates/network/tests/integration/websocket_proxy.rs",           # cfg(not(feature="turmoil")) 負向 gating——同上
 ]
+
+[rust]
+# 單一 workspace → 全域 features 清單；sbe 依 crates/common 有 sbe feature
+# 且其 codec/sbe.rs 曾被 exclude；未知名 spawn 前即 fail loud。CR-16 二次
+# 收斂添 9 名（turmoil／high-precision／mimalloc／gateway／persistence／
+# tracing-bridge／component-binding／examples／streaming）——examples 與
+# streaming 單獨 0 檔，僅與 high-precision 成對時兌現 2 個 example 檔。
+features = [
+  "python",
+  "capnp",
+  "sbe",
+  "arrow",
+  "hypersync",
+  "defi",
+  "ffi",
+  "fuzz",
+  "turmoil",
+  "high-precision",
+  "mimalloc",
+  "gateway",
+  "persistence",
+  "tracing-bridge",
+  "component-binding",
+  "examples",
+  "streaming",
+]
+
 [[module]]
 prefix = "crates/"
 depth = 1

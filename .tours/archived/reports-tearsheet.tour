@@ -25,10 +25,13 @@
   },
   {
    "file": "crates/analysis/src/analyzer.rs",
-   "line": 286,
+   "line": 296,
    "title": "statistics()：analyzer 狀態 → 可帶走的快照",
    "description": "逐 currency 呼 `get_performance_stats_pnls` 塞進 `pnls` 桶（每 currency 先插 \"PnL (total)\"/\"PnL% (total)\" 再逐統計跑，:739），加上 `returns`/`general` 兩桶與 `returns_series`（:298 `self.returns.clone()`）。**單一出口**——`Portfolio.statistics()` 與 `BacktestResult` 都從這裡取料。",
-   "pattern": "^[ \\t]*pub\\ fn\\ statistics\\(\\&self\\)\\ \\->\\ PortfolioStatistics\\ \\{[ \\t]*$"
+   "pattern": "^[ \\t]*pub\\ fn\\ statistics\\(\\&self\\)\\ \\->\\ PortfolioStatistics\\ \\{[ \\t]*$",
+   "x-codeReality": {
+    "symbol": "rust-analyzer cargo nautilus-analysis 0.66.0 analyzer/impl#[PortfolioAnalyzer]statistics()."
+   }
   },
   {
    "file": "crates/analysis/src/snapshot.rs",
@@ -39,10 +42,13 @@
   },
   {
    "file": "crates/backtest/src/engine.rs",
-   "line": 1106,
+   "line": 1317,
    "title": "get_result()：每次重算，不是讀快取",
    "description": ":1132 `self.kernel.portfolio.borrow().statistics()`——從 portfolio 拿快照攤平成四桶塞進 `BacktestResult`。**`Portfolio::statistics()` 每次呼叫都從 cache/accounts/snapshots 重建 analyzer**（portfolio.rs:2001-2005 doc 明言 \"Recomputes on each call\"）——`get_result()` 與 `log_post_run` 是同一工廠（`from_accounts_with_snapshots`）的**兩次獨立重建**；docs 提醒 hot path 應 sparingly（［Portfolio］[Portfolio 與會計：成交如何變成損益#1] 第 12 步）。",
-   "pattern": "^[ \\t]*pub\\ fn\\ get_result\\(\\&self\\)\\ \\->\\ BacktestResult\\ \\{[ \\t]*$"
+   "pattern": "^[ \\t]*pub\\ fn\\ get_result\\(\\&self\\)\\ \\->\\ BacktestResult\\ \\{[ \\t]*$",
+   "x-codeReality": {
+    "symbol": "rust-analyzer cargo nautilus-backtest 0.66.0 engine/impl#[BacktestEngine]get_result()."
+   }
   },
   {
    "file": "crates/backtest/src/result.rs",
@@ -60,10 +66,13 @@
   },
   {
    "file": "crates/backtest/src/result.rs",
-   "line": 219,
+   "line": 220,
    "title": "digest()：可重現三板斧＋BLAKE3",
    "description": ":221 回 `format!(\"blake3:{}\", blake3::hash(&bytes).to_hex())`。三板斧：① identity 正規化（UUID→`position-1` 等序號 token，:843 `normalize_identities`）；② 無序陣列排序（:36 `UNORDERED_ARRAY_KEYS` 清單）；③ **f64 位元級 hex 編碼**（:700 `canonical_f64`——`3ff8000000000000` = 1.5，NaN/±inf 用字面值，杜絕浮點序列化歧義）。`from_slice` 連 pretty-print JSON 都拒收——同結果必同 digest。",
-   "pattern": "^[ \\t]*pub\\ fn\\ digest\\(\\&self\\)\\ \\->\\ anyhow::Result<String>\\ \\{[ \\t]*$"
+   "pattern": "^[ \\t]*pub\\ fn\\ digest\\(\\&self\\)\\ \\->\\ anyhow::Result<String>\\ \\{[ \\t]*$",
+   "x-codeReality": {
+    "symbol": "rust-analyzer cargo nautilus-backtest 0.66.0 result/impl#[CanonicalBacktestResult]digest()."
+   }
   },
   {
    "file": "crates/backtest/src/engine.rs",
@@ -73,17 +82,23 @@
   },
   {
    "file": "python/nautilus_trader/analysis/reporter.py",
-   "line": 49,
+   "line": 51,
    "title": "ReportProvider：純 Python 的 pandas 報表",
    "description": "全 static 方法——`generate_orders_report`/`generate_fills_report`/`generate_positions_report`（:98，吃 positions＋snapshots）/`generate_account_report`；每個先 `_require_pandas()`（:34，**lazy import**——不裝 pandas 也能 import analysis 模組，錯誤延後到呼叫時）把物件 `to_dict()` 後組 DataFrame。**輸入是任意 collection（backtest 或 live cache），不是 BacktestResult**——reports 與 stats 平行於 result 的另一條路。",
-   "pattern": "^[ \\t]*class\\ ReportProvider:[ \\t]*$"
+   "pattern": "^[ \\t]*class\\ ReportProvider:[ \\t]*$",
+   "x-codeReality": {
+    "symbol": "pyrefly python nautilus_trader 0.0.0 `python.nautilus_trader.analysis.reporter`/ReportProvider#"
+   }
   },
   {
    "file": "python/nautilus_trader/analysis/tearsheet.py",
-   "line": 351,
+   "line": 366,
    "title": "create_tearsheet：stats → 圖＆縫點（雙向）",
    "description": ":430 `result = engine.get_result()` 取三桶 stats、:434 解析 returns，:460 轉交 `create_tearsheet_from_stats`（:955，offline 低階 API）；:1683 `renderer = _TEARSHEET_CHART_SPECS［chart_name］[\"renderer\"]` 是 registry dispatch——宣告式 `TearsheetConfig.charts` → renderer 畫進 subplot（:2566-2584 註冊 9 個內建圖；與 `_CHART_REGISTRY`（:87）是**兩個不同簽名的註冊表**）。**陷阱**：drawdown 圖是 Python 端 pandas 現算（:206），不消費 Rust `MaxDrawdown` 統計。**縫點（雙向）**：analysis/__init__.pyi:27 同一 namespace 混合——pyo3 生成的 `PortfolioAnalyzer`/`PortfolioStatistics` stub（:324-378）＋純 Python `ReportProvider` re-export；**反向縫**——crates/backtest/src/python/engine.rs:925 Rust 的 `generate_orders_report` 用 `py.import(\"nautilus_trader.analysis.reporter\")` 呼回 Python（Python 呼叫 → Rust shim → 純 Python pandas——雙向跨界在同一組方法上）。\n\n系列導航：統計的資料來源 → ［Portfolio 與會計］[Portfolio 與會計：成交如何變成損益#1]；result 的組裝 → ［Backtest 回測鏈］[Backtest 回測鏈：同一顆 kernel 的歷史資料驅動#1]；digest 的兄弟 → ［Event-store replay］[Event#1]。",
-   "pattern": "^[ \\t]*def\\ create_tearsheet\\([ \\t]*$"
+   "pattern": "^[ \\t]*def\\ create_tearsheet\\([ \\t]*$",
+   "x-codeReality": {
+    "symbol": "pyrefly python nautilus_trader 0.0.0 `python.nautilus_trader.analysis.tearsheet`/create_tearsheet()."
+   }
   }
  ]
 }
