@@ -82,3 +82,9 @@ rc7 merge（`ca61072532`）後 docs-zh 語料 drift 盤點：5 clean / 120 drift
 - **派工底冊**＝`reports/docs-zh-reconciliation/wave-plan.md`；單頁模板＝`per-page-workorder.md`（模板反饋累積：blockquote/mermaid「原樣保留仍需逐字檢查」、譯註引用 glossary 釋義需改述禁照抄 B 詞中文形、殘留原文 blockquote 隨輪清除規則——下次改版模板時吸收）。
 - **執行指令（2026-10-18 晨 user 更新三條）**：①主 session＝**Marshal**（编排收線，不親譯）；②工作全派 **impl-lite（flash）**；③**每批做完加 codex 檢查腿**——批次 flash 驗收（consistency/R5/fix/glossary）後、commit 前，經 bridge 派 codex（webgpt 預設、READ-ONLY）審該批 diff，findings 回主 session judge 後才 commit。既有流程面不變：每頁 consistency＋風險頁 R5＋fix 批＋glossary 批（批次六詞已收編；「標註 tag 變體」經查批次六已收——本註記更正）。
 - **順手清清單（更新）**：glossary C 表「檔位（book level）」vs 回測群「層級」分歧待裁決（trade-execution receipt 提出）；「archive 動詞」跨頁兩譯（歸檔 vs 封存）、「closed position」（已平倉 vs 已關閉）家族調和項（reports consistency 提出）；paper trading A 表補條建議累積兩頁。
+
+---
+
+## ✅ 收案確認（2026-10-24 補記——memory-audit 弧）
+
+上方「進度 checkpoint（2026-10-18 清晨）」段屬歷史快照：其中「⚠️ commit 全數 PENDING」已由後續 session 逐批授權 commit 解除，段落保留作時間脈絡不改寫。最終態：AC 全數 [x]；收案 commit 鏈五筆＝`808d47f8c6`（W2a 尾＋W2b 批 5-9）→ `c204026812`（W1 完成、137 頁全集對齊）→ `46e88b2462`（Final：EP closed、all green）→ `fad6e0372e`（終端修復批 15 項）→ `7a11c05eb1`（data-and-venues 措辭調和）；`ai-analysis/README.md` 進度表已標 ✅ 137/137 收案（2026-10-18）。狀態權威＝本節 AC 核取＋README——機械消費者以本節為準，勿以歷史 checkpoint 內的 PENDING 字串判定現況。
