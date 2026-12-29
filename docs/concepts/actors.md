@@ -59,7 +59,7 @@ duplicate ID is rejected at registration (a `RuntimeError` in Python).
 Treat configuration as construction data for the actor. Read user-supplied settings through
 `self.config`, and keep runtime state on the actor itself.
 
-:::info Rust implementation
+:::info[Rust implementation]
 Rust actors store runtime identity and state in `DataActorCore`. Read the runtime ID through
 `actor_id()` rather than expecting a generated ID to be written back into `DataActorConfig`.
 A Rust actor without a configured `actor_id` registers as `DataActor` whatever its type, so give
@@ -486,6 +486,54 @@ def on_data_response(self, response):
     self.request_trades(instrument_id=self.config.instrument_ids)
 ```
 
+#### Live bars during bar requests
+
+A `request_bars` call with `params={"update_subscriptions": True}` holds the actor's live bars of
+each time bar type it names until the request completes. Use a client that serves historical bars.
+A warmup request to an external streaming client returns an error. When the request completes, the
+actor receives in this order:
+
+1. Registered indicators and `on_historical_bars` receive the response bars.
+1. `on_data_response` receives the envelope, with `failure_reason` set when the request failed. A
+   Python `callback` follows it.
+1. Registered indicators and `on_bar` receive the held bars in publication order.
+1. Completion groups that the request made ready notify.
+
+Each response bar that reached every registered indicator drops one held bar with the same bar type
+and `ts_event`, its live copy. Each hold tracks the most recent 10,000 distinct historical timestamps
+in the order they were first seen. A live copy can replay after its timestamp is evicted. If an
+indicator fails partway through the response bars, the live copies of that bar and the bars after
+it are delivered. Pending requests for the same bar type share its hold until the last request
+completes. Unsubscribing from the bar
+type or a composite bar type built on it drops the held bars not yet delivered, including from
+`on_data_response` or a callback that runs before them. Reset, disposal, fault, and
+`release_subscriptions` drop the hold. A held bar that arrived before the actor's last lifecycle
+transition, such as a stop and resume, reaches registered indicators but not `on_bar`. A request
+opened from `on_data_response` holds only the live bars that arrive after it; the bars the
+completing request released are still delivered.
+
+Bars in a hold follow publication order, including bars published by another subscriber during
+delivery. Bars of the same type published during replay follow the released bars. Holds for distinct
+bar types complete independently, so one can replay while another is still waiting for history.
+Live data outside a hold follows the normal delivery rules. This includes non-time bars and data
+for which the actor has no opt-in request pending. With queued delivery, callbacks already queued when the
+request completes run first. Each replayed bar counts against the callback drain budget. Until the
+replay ends, ready completion groups wait, including groups of completed requests created meanwhile.
+
+If 10,000 live bars of one bar type arrive before its requests complete, about seven days of
+one-minute bars, every request holding it fails before the held bars arrive, even when its
+successful response is already queued. Live bars of that bar type that arrive while the failure
+waits to run are dropped. The failure can wait for a queue drain or for a synchronous history step
+to finish. With synchronous delivery, a request that tries to join a full hold returns an error.
+If a synchronous request completes during bar publication, an earlier bar whose delivery to the
+actor is still pending follows the replay. This also applies when a nested publication fills the
+hold. History that arrives later for a failed request is ignored.
+
+With synchronous delivery, an indicator or history hook can deliver the final response for the
+request it is processing. Live copies of bars from the outer response can then replay even if
+every indicator receives the historical copies. In Python, if the nested response fills the hold,
+`on_data_response` can report the overflow before the outer `on_historical_bars` hook returns.
+
 #### Python callbacks and joins
 
 Python actors and strategies accept an optional `callback` on historical request methods.
@@ -517,8 +565,9 @@ def _on_history_complete(self, request_id):
 A join follows the completion-group rules below and returns its own string ID. It coordinates
 completion while each child retains its payload delivery; it does not merge or replay the data.
 `request_join` and `is_pending_request` accept string IDs or `UUID4` objects. A join of completed
-children can invoke its callback before `request_join` returns. Use the callback argument to identify
-it, or supply a previously stored `request_id` to recognize it in `on_data_response`.
+children can invoke its callback before `request_join` returns, unless held bars await a queued
+replay. Use the callback argument to identify it, or supply a previously stored `request_id` to
+recognize it in `on_data_response`.
 
 Inspect historical requests on the actor or strategy:
 
@@ -539,7 +588,8 @@ Its `failure_reason` identifies the first failed child in the supplied order, or
 
 Groups notify after the active response hook returns. Groups made ready by the same child notify in
 registration order. A group whose children have already completed can notify before `request_group`
-returns. Store and supply a group UUID before the call if the hook needs to recognize that event:
+returns, unless held bars await a queued replay. Store and supply a group UUID before the call if
+the hook needs to recognize that event:
 
 ```rust
 use nautilus_core::UUID4;
@@ -574,9 +624,10 @@ first window only.
 If the rebuild fails, the request completes with `failure_reason` set and withholds all deltas for
 that instrument. Other instruments can still deliver deltas.
 
-The cutoff uses `ts_init`. If `start` falls inside an event, the snapshot includes the earlier deltas
-and the engine treats the remainder as a separate event. Align `start` with an event boundary to
-keep events whole.
+The cutoff uses `ts_init`. For mixed-instrument responses, the engine sorts each payload by
+`ts_init` before replay and keeps input order for equal timestamps. If `start` falls inside an
+event, the snapshot includes the earlier deltas and the engine treats the remainder as a
+separate event. Align `start` with an event boundary to keep events whole.
 
 #### Event boundaries
 
@@ -646,7 +697,33 @@ option-chain, or DeFi inputs.
 For non-external data clients, the actor also checks these subscription routes:
 
 - Quote lists must share one route: client, synthetic, or aggregated spread. Spread routing requires
-  `aggregate_spread_quotes=true` and a cached spread instrument.
+  `aggregate_spread_quotes=true` and a cached spread instrument. A value for
+  `aggregate_spread_quotes` other than a boolean or `None` fails the subscription. An unsubscribe
+  never fails on this value.
+- An aggregated spread quote takes these optional parameters. Omitting one or passing `None` keeps
+  its default, except that `None` for `update_interval_seconds` means the same as `0`. A value that
+  does not match the type fails the subscription. So does an `update_interval_seconds`,
+  `quote_build_delay`, or `vega_pricing_timeout_seconds` longer than `i64::MAX` nanoseconds. The
+  first subscription to a shared spread aggregator establishes the settings.
+
+  | Parameter                      | Type             | Default  | Effect                                                               |
+  | ------------------------------ | ---------------- | -------- | -------------------------------------------------------------------- |
+  | `update_interval_seconds`      | Unsigned integer | `1`      | Seconds between builds; `0` builds as leg quotes arrive.             |
+  | `quote_build_delay`            | Unsigned integer | `0`      | Microseconds from each interval boundary to the build.               |
+  | `disable_vega_pricing`         | Boolean          | `False`  | Prices option spreads without vega weighting.                        |
+  | `vega_pricing_timeout_seconds` | Unsigned integer | `60`     | Seconds vega weighting stays off after vega information is unusable. |
+  | `max_quote_age_ns`             | Unsigned integer | No limit | Age limit for each leg quote, in nanoseconds.                        |
+
+  The leg quote age is the build time minus the quote's `ts_init`, so the limit does not detect
+  quotes that were already old on arrival. The limit is inclusive, and a later `ts_init` counts as
+  age zero.
+- Bars that the engine builds from quotes (internal, not composite, and bid, ask, or mid) take the
+  same `aggregate_spread_quotes` check, and the same parameter checks when the instrument is a
+  cached spread. An invalid value fails `subscribe_bars` before the actor registers a handler.
+- Continuous future bars (`continuous_future_transitions`) come from segment quotes when they are
+  internal bid, ask, or mid bars whose composite source, if any, is also internal. They take the
+  same `aggregate_spread_quotes` check. When it is `True`, they take the parameter checks whether or
+  not a segment is a cached spread.
 - Instrument definitions, books, status, closes, and option Greeks reject any list with multiple IDs
   and a synthetic member.
 

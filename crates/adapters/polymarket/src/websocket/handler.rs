@@ -331,7 +331,6 @@ impl FeedHandler {
         }
 
         let current = self.client.as_ref().map(|client| client.connection_epoch());
-
         if current != Some(epoch) {
             // Reconnect replay owns restoration on the new connection.
             return CycleMarketOutcome::ConnectionChanged;
@@ -371,6 +370,7 @@ impl FeedHandler {
             log::warn!("No client available for user subscribe");
             return;
         };
+
         let Some(cred) = &self.credential else {
             log::error!("User channel subscribe requires credential");
             return;
@@ -416,6 +416,7 @@ impl FeedHandler {
                 if ids.is_empty() && !self.discovery_subscribed.load(Ordering::Relaxed) {
                     return;
                 }
+
                 log::info!(
                     "Restoring market subscription state after reconnect: assets={}, discovery={}",
                     ids.len(),
@@ -447,7 +448,9 @@ impl FeedHandler {
 
         match self.channel {
             WsChannel::Market => {
-                if let Ok(msgs) = serde_json::from_str::<Vec<&RawValue>>(text) {
+                if text.trim_ascii_start().starts_with('[')
+                    && let Ok(msgs) = serde_json::from_str::<Vec<&RawValue>>(text)
+                {
                     msgs.into_iter()
                         .filter_map(|raw| match MarketWsMessage::parse(raw.get()) {
                             Ok(msg) => Some(PolymarketWsMessage::Market(msg)),
@@ -816,6 +819,7 @@ mod tests {
         let (raw_tx, raw_rx) = tokio::sync::mpsc::unbounded_channel();
         let (out_tx, _out_rx) = tokio::sync::mpsc::unbounded_channel();
         let subscriptions = SubscriptionState::new(':');
+
         let handler = FeedHandler::new(
             Arc::new(AtomicBool::new(false)),
             WsChannel::Market,
@@ -876,6 +880,7 @@ mod tests {
         let (_cmd_tx, cmd_rx) = tokio::sync::mpsc::unbounded_channel();
         let (raw_tx, raw_rx) = tokio::sync::mpsc::unbounded_channel();
         let (out_tx, _out_rx) = tokio::sync::mpsc::unbounded_channel();
+
         let mut handler = FeedHandler::new(
             Arc::new(AtomicBool::new(false)),
             WsChannel::Market,
@@ -891,6 +896,7 @@ mod tests {
             false,
             true,
         );
+
         raw_tx
             .send((0, Message::Text(RECONNECTED.into())))
             .expect("queue reconnect notification");
@@ -948,6 +954,7 @@ mod tests {
         let (cmd_tx, cmd_rx) = tokio::sync::mpsc::unbounded_channel();
         let (raw_tx, raw_rx) = tokio::sync::mpsc::unbounded_channel();
         let (out_tx, _out_rx) = tokio::sync::mpsc::unbounded_channel();
+
         let mut handler = FeedHandler::new(
             Arc::new(AtomicBool::new(false)),
             WsChannel::Market,
@@ -975,6 +982,7 @@ mod tests {
             let message = handler.next().await;
             (handler, message)
         });
+
         tokio::task::yield_now().await;
         tokio::time::advance(Duration::from_secs(POLYMARKET_HEARTBEAT_SECS)).await;
         wait_for_recorded_messages(&messages, 2).await;
@@ -993,6 +1001,7 @@ mod tests {
             let message = handler.next().await;
             (handler, message)
         });
+
         tokio::task::yield_now().await;
         tokio::time::advance(Duration::from_secs(POLYMARKET_HEARTBEAT_SECS)).await;
         wait_for_recorded_messages(&messages, 4).await;
@@ -1379,6 +1388,7 @@ mod tests {
                 }),
             );
         }
+
         assert_eq!(
             subscriptions.pending_subscribe_topics(),
             vec![MARKET_ASSET_ID]
@@ -1404,6 +1414,7 @@ mod tests {
         let PolymarketWsMessage::Market(MarketWsMessage::PriceChange(quotes)) = &messages[0] else {
             panic!("Expected first message to be a price change");
         };
+
         assert_eq!(
             quotes.market,
             "0x1111111111111111111111111111111111111111111111111111111111111111"
@@ -1424,6 +1435,7 @@ mod tests {
         else {
             panic!("Expected second message to be a last trade price");
         };
+
         assert_eq!(
             trade.market,
             "0x2222222222222222222222222222222222222222222222222222222222222222"
@@ -1449,6 +1461,7 @@ mod tests {
         else {
             panic!("Expected a last trade price");
         };
+
         assert_eq!(
             trade.market,
             "0xdd22472e552920b8438158ea7238bfadfa4f736aa4cee91a6b86c39ead110917"
@@ -1469,6 +1482,7 @@ mod tests {
     fn test_parse_user_batch(user_handler: FeedHandler) {
         let messages =
             user_handler.parse_messages(include_str!("../../test_data/ws_user_batch_msg.json"));
+
         let actual: Vec<UserWsMessage> = messages
             .into_iter()
             .map(|message| match message {
@@ -1476,6 +1490,7 @@ mod tests {
                 other => panic!("Expected user message, received {other:?}"),
             })
             .collect();
+
         let expected: Vec<UserWsMessage> =
             serde_json::from_str(include_str!("../../test_data/ws_user_batch_msg.json"))
                 .expect("user batch fixture should deserialize");

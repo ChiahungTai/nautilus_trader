@@ -250,9 +250,20 @@ Leave one blank line:
 - Before a multiline struct literal or a direct qualified `Type::new(...)` call, unless it starts a block.
 - After a statement that contains a multiline braced expression, before the next statement in the same block.
 
-The control-flow and spawn rules do not apply when the expression starts a block, continues the
-previous operation, or has an attached comment or attribute. Wrapped calls and method chains alone
-do not need a separator.
+The control-flow and spawn rules do not apply when the expression starts a block or has an attached
+comment or attribute. The control-flow rule also does not apply when the expression continues the
+previous operation. A spawn starts independent work, so leave the blank line above it even when it uses
+a variable from the previous statement. Wrapped calls and method chains alone do not need a separator.
+
+A control-flow expression continues the previous operation in either of these cases:
+
+- Its first line or first body line uses a variable that the previous statement initializes with `let`
+  or assigns with `=`.
+- The previous statement is a method call on a variable, and the first body line calls the same method
+  on it, such as `buf.push(header);` before `for item in items { buf.push(item); }`.
+
+Otherwise, a shared variable does not make two statements one operation. The formatting hook can accept
+any shared identifier, including above a spawn, so check these distinctions in review.
 
 Construction spacing also applies to assignments, explicit returns, and calls followed by `?` or `.await`.
 Construction must span multiple lines after rustfmt layout. One-line initializers stay together.
@@ -440,7 +451,8 @@ profile.
   WebSocket internals at `DEBUG`.
 - Log a warning or error when an unexpected, user-actionable, or data-loss condition is handled
   locally. Do not log an error that continues to propagate through `?` or `anyhow::bail!`.
-- Leave a blank line above a log call unless it is the first line of the function.
+- Use a blank line before a logging section when it marks a distinct step. Group related log calls
+  and keep diagnostics next to the code they describe.
 - Do not write to stdout or stderr or terminate the process from production library code. Binaries,
   examples, benches, tests, adapters, the CLI, and testkit may control their process when that is
   part of their role.
@@ -684,15 +696,15 @@ fallible conditions, panic conditions, safety obligations, and non-obvious input
 
 ### Rustdoc sections
 
-Use Title Case for Rustdoc section headings:
+Use Title Case for Rustdoc section headings. Keep these sections in order when present.
 
-- `# Examples`
-- `# Errors`
-- `# Panics`
-- `# Safety`
-- `# Notes`
-- `# Thread Safety`
-- `# Feature Flags`
+1. `# Errors`
+1. `# Panics`
+1. `# Safety`
+1. `# Examples`
+
+The documentation hook checks the relative order of these sections.
+Other headings such as `# Notes`, `# Thread Safety`, and `# Feature Flags` can appear where they fit.
 
 Start `# Errors` descriptions with `Returns an error if`, or ``Returns `None` if`` for an `Option`
 return. Start `# Panics` descriptions with `Panics if`. Describe the failure conditions without
@@ -811,12 +823,14 @@ Every Python-exposed type and function needs the matching `pyo3-stub-gen` annota
 
 - Put class and enum stub annotations in `#[cfg_attr(feature = "python", ...)]` directly below the
   runtime `pyo3::pyclass` attribute.
-- Put `gen_stub_pymethods` directly below `#[pymethods]`.
+- Put `gen_stub_pymethods` directly above `#[pymethods]`.
 - Put `gen_stub_pyfunction` after doc comments and directly above `#[pyfunction]`.
 - Set the stub `module` to the package from which Python imports the object.
 - Add `pyo3-stub-gen` as an optional dependency and include it in the `python` feature.
 
 ### Generated Python artifacts
+
+See [Python Stub Generation](spec_python_stubs.md) for the generator requirements.
 
 The Python surface commits generated `.pyi` files under `python/nautilus_trader/` and generated
 wrapper doc comments under `crates/**/src/python/`. Regenerate both with:

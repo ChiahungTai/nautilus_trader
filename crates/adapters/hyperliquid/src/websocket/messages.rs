@@ -36,7 +36,10 @@ use nautilus_model::{
     reports::{FillReport, OrderStatusReport},
 };
 use rust_decimal::Decimal;
-use serde::{Deserialize, Deserializer, Serialize, de::Error};
+use serde::{
+    Deserialize, Deserializer, Serialize,
+    de::{Error, MapAccess, Visitor, value::MapAccessDeserializer},
+};
 use serde_json::value::RawValue;
 use ustr::Ustr;
 
@@ -436,14 +439,32 @@ impl<'de> Deserialize<'de> for HyperliquidWsMessage {
 
 pub(crate) fn decode_ws_message(text: &str) -> serde_json::Result<HyperliquidWsMessage> {
     let header: WsMessageHeader = serde_json::from_str(text)?;
+    decode_ws_message_body(text, &header.channel)
+}
 
+pub(super) fn decode_ws_message_with_dex(
+    text: &str,
+) -> serde_json::Result<(HyperliquidWsMessage, Option<Cow<'_, str>>)> {
+    let header: WsMessageHeader = serde_json::from_str(text)?;
+    if header.channel == "allMids" {
+        let message: WsAllMidsMessage<'_> = serde_json::from_str(text)?;
+        let WsAllMidsData { dex, mids } = message.data;
+        let data = AllMidsData { mids };
+        return Ok((HyperliquidWsMessage::AllMids { data }, Some(dex)));
+    }
+
+    let message = decode_ws_message_body(text, &header.channel)?;
+    Ok((message, None))
+}
+
+fn decode_ws_message_body(text: &str, channel: &str) -> serde_json::Result<HyperliquidWsMessage> {
     // Tagged enum buffering loses raw numeric tokens; parse active asset data directly
-    if header.channel == "activeAssetData" {
+    if channel == "activeAssetData" {
         let message: WsActiveAssetDataMessage = serde_json::from_str(text)?;
         return Ok(HyperliquidWsMessage::ActiveAssetData { data: message.data });
     }
 
-    if header.channel == "l2" {
+    if channel == "l2" {
         let message: WsCompactBookMessage = serde_json::from_str(text)?;
         return Ok(HyperliquidWsMessage::L2 { data: message.data });
     }
@@ -455,6 +476,39 @@ pub(crate) fn decode_ws_message(text: &str) -> serde_json::Result<HyperliquidWsM
 pub(super) struct WsMessageHeader<'a> {
     #[serde(borrow)]
     pub channel: Cow<'a, str>,
+}
+
+#[derive(Deserialize)]
+struct WsAllMidsMessage<'a> {
+    #[serde(borrow, deserialize_with = "deserialize_all_mids_data")]
+    data: WsAllMidsData<'a>,
+}
+
+#[derive(Deserialize)]
+struct WsAllMidsData<'a> {
+    #[serde(default, borrow)]
+    dex: Cow<'a, str>,
+    mids: AHashMap<Ustr, String>,
+}
+
+fn deserialize_all_mids_data<'de, D: Deserializer<'de>>(
+    deserializer: D,
+) -> Result<WsAllMidsData<'de>, D::Error> {
+    struct AllMidsDataVisitor;
+
+    impl<'de> Visitor<'de> for AllMidsDataVisitor {
+        type Value = WsAllMidsData<'de>;
+
+        fn expecting(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+            formatter.write_str("an allMids data object")
+        }
+
+        fn visit_map<M: MapAccess<'de>>(self, map: M) -> Result<Self::Value, M::Error> {
+            WsAllMidsData::deserialize(MapAccessDeserializer::new(map))
+        }
+    }
+
+    deserializer.deserialize_map(AllMidsDataVisitor)
 }
 
 #[derive(Deserialize)]
@@ -1106,6 +1160,72 @@ pub struct WsBboData {
     pub bbo: [Option<WsLevelData>; 2], // [bid, ask]
 }
 
+/// Nautilus WebSocket message wrapper for routing to execution engine.
+///
+/// Wraps parsed messages from the handler.
+///
+/// All parsing happens in the handler layer, with parsed Nautilus domain objects.
+/// passed through to the Python layer.
+#[derive(Clone, Debug)]
+pub enum NautilusWsMessage {
+    /// Execution reports (order status and fills).
+    ExecutionReports(Vec<ExecutionReport>),
+    /// Parsed trade ticks.
+    Trades(Vec<TradeTick>),
+    /// Parsed quote tick (from BBO).
+    Quote(QuoteTick),
+    /// Parsed order book deltas.
+    Deltas(OrderBookDeltas),
+    /// Reconstructed compact book, retaining whether the venue supplied a snapshot.
+    CompactBook {
+        deltas: OrderBookDeltas,
+        depth: Option<Box<OrderBookDepth>>,
+        is_snapshot: bool,
+        output_gate: SnapshotGate,
+    },
+    /// Parsed order book depth-10 snapshot.
+    Depth(Box<OrderBookDepth>),
+    /// An order book frame that failed to parse, leaving the instrument's book out of sync.
+    BookInvalid {
+        instrument_id: InstrumentId,
+        output_gate: Option<SnapshotGate>,
+    },
+    /// Parsed candle/bar.
+    Candle(Bar),
+    /// Mark price update.
+    MarkPrice(MarkPriceUpdate),
+    /// Index price update.
+    IndexPrice(IndexPriceUpdate),
+    /// Funding rate update.
+    FundingRate(FundingRateUpdate),
+    /// Custom data (e.g. allMids).
+    CustomData(Data),
+    /// Error occurred.
+    Error(String),
+    /// WebSocket reconnected.
+    Reconnected,
+    /// Default perp dex account state.
+    ClearinghouseState(ClearinghouseState),
+    /// Spot balances and holds.
+    SpotState(SpotClearinghouseState),
+}
+
+/// Execution report wrapper for order status and fill reports.
+///
+/// This enum allows both order status updates and fill reports.
+/// to be sent through the execution engine.
+#[derive(Clone, Debug)]
+#[allow(
+    clippy::large_enum_variant,
+    reason = "the variant size gap only crosses the threshold when high-precision widens the raw types"
+)]
+pub enum ExecutionReport {
+    /// Order status report.
+    Order(OrderStatusReport),
+    /// Fill report.
+    Fill(FillReport),
+}
+
 #[cfg(test)]
 mod tests {
     use rstest::rstest;
@@ -1114,6 +1234,40 @@ mod tests {
 
     use super::*;
     use crate::common::enums::HyperliquidLeverageType;
+
+    #[rstest]
+    #[case(serde_json::Value::Null)]
+    #[case(serde_json::json!(42))]
+    fn test_all_mids_rejects_invalid_wire_selectors(#[case] dex: serde_json::Value) {
+        let mut frame: serde_json::Value =
+            serde_json::from_str(include_str!("../../test_data/ws_allmids_xyz.json")).unwrap();
+        frame["data"]["dex"] = dex;
+        let text = frame.to_string();
+
+        assert!(decode_ws_message_with_dex(&text).is_err());
+
+        let HyperliquidWsMessage::AllMids { data } = serde_json::from_str(&text).unwrap() else {
+            panic!("expected public allMids message");
+        };
+
+        assert_eq!(
+            data.mids,
+            AHashMap::from_iter([
+                (Ustr::from("xyz:NVDA"), "212.925".to_owned()),
+                (Ustr::from("xyz:TSLA"), "250.0".to_owned()),
+                (Ustr::from("xyz:XYZ100"), "26482.5".to_owned()),
+            ]),
+        );
+    }
+
+    #[rstest]
+    fn test_all_mids_rejects_positional_wire_data() {
+        let mut frame: serde_json::Value =
+            serde_json::from_str(include_str!("../../test_data/ws_allmids_xyz.json")).unwrap();
+        frame["data"] = serde_json::json!([frame["data"]["dex"], frame["data"]["mids"]]);
+
+        assert!(decode_ws_message_with_dex(&frame.to_string()).is_err());
+    }
 
     #[rstest]
     fn compact_l2_borrows_plain_encoded_payload_and_owns_escaped_payload() {
@@ -1782,70 +1936,4 @@ mod tests {
         assert_eq!(value["px"], serde_json::Value::from("66653.0"));
         assert_eq!(value["sz"], serde_json::Value::from("0.001"));
     }
-}
-
-/// Nautilus WebSocket message wrapper for routing to execution engine.
-///
-/// Wraps parsed messages from the handler.
-///
-/// All parsing happens in the handler layer, with parsed Nautilus domain objects.
-/// passed through to the Python layer.
-#[derive(Clone, Debug)]
-pub enum NautilusWsMessage {
-    /// Execution reports (order status and fills).
-    ExecutionReports(Vec<ExecutionReport>),
-    /// Parsed trade ticks.
-    Trades(Vec<TradeTick>),
-    /// Parsed quote tick (from BBO).
-    Quote(QuoteTick),
-    /// Parsed order book deltas.
-    Deltas(OrderBookDeltas),
-    /// Reconstructed compact book, retaining whether the venue supplied a snapshot.
-    CompactBook {
-        deltas: OrderBookDeltas,
-        depth: Option<Box<OrderBookDepth>>,
-        is_snapshot: bool,
-        output_gate: SnapshotGate,
-    },
-    /// Parsed order book depth-10 snapshot.
-    Depth(Box<OrderBookDepth>),
-    /// An order book frame that failed to parse, leaving the instrument's book out of sync.
-    BookInvalid {
-        instrument_id: InstrumentId,
-        output_gate: Option<SnapshotGate>,
-    },
-    /// Parsed candle/bar.
-    Candle(Bar),
-    /// Mark price update.
-    MarkPrice(MarkPriceUpdate),
-    /// Index price update.
-    IndexPrice(IndexPriceUpdate),
-    /// Funding rate update.
-    FundingRate(FundingRateUpdate),
-    /// Custom data (e.g. allMids).
-    CustomData(Data),
-    /// Error occurred.
-    Error(String),
-    /// WebSocket reconnected.
-    Reconnected,
-    /// Default perp dex account state.
-    ClearinghouseState(ClearinghouseState),
-    /// Spot balances and holds.
-    SpotState(SpotClearinghouseState),
-}
-
-/// Execution report wrapper for order status and fill reports.
-///
-/// This enum allows both order status updates and fill reports.
-/// to be sent through the execution engine.
-#[derive(Clone, Debug)]
-#[allow(
-    clippy::large_enum_variant,
-    reason = "the variant size gap only crosses the threshold when high-precision widens the raw types"
-)]
-pub enum ExecutionReport {
-    /// Order status report.
-    Order(OrderStatusReport),
-    /// Fill report.
-    Fill(FillReport),
 }

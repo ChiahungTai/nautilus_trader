@@ -15,15 +15,21 @@
 
 //! Raw and domain HTTP clients for Lighter REST endpoints.
 
-use std::{collections::HashMap, sync::Arc, time::Duration};
+use std::{collections::HashMap, ops::Range, sync::Arc, time::Duration};
 
+use ahash::AHashSet;
+use anyhow::Context;
 use jiff::Timestamp;
 use nautilus_core::{
-    AtomicTime, UnixNanos, string::secret::SecretString, time::get_atomic_clock_realtime,
+    AtomicTime, UnixNanos,
+    datetime::{MILLISECONDS_IN_SECOND, NANOSECONDS_IN_MILLISECOND},
+    hex,
+    string::secret::SecretString,
+    time::get_atomic_clock_realtime,
 };
 use nautilus_model::{
     data::{Bar, BarType, FundingRateUpdate, OrderBookDeltas, TradeTick},
-    identifiers::InstrumentId,
+    identifiers::{InstrumentId, TradeId},
     instruments::{Instrument, InstrumentAny},
 };
 use nautilus_network::{
@@ -41,9 +47,10 @@ use zeroize::Zeroizing;
 
 use crate::{
     common::{
+        credential::Credential,
         enums::{
             LighterCandleResolution, LighterEnvironment, LighterFundingResolution,
-            LighterMarketStatus,
+            LighterMarketStatus, LighterTradeType,
         },
         rate_limit::{
             LIGHTER_REST_BUCKET, LIGHTER_REST_QUOTA, LighterTxRateLimiter, await_tx_quota,
@@ -51,30 +58,33 @@ use crate::{
         symbol::{MarketRegistry, format_instrument_id_with_venue},
         urls::lighter_http_base_url,
     },
+    config::LighterBinaryOptionsConfig,
     http::{
         error::{
             LighterHttpError, LighterHttpResult, create_lighter_http_timeout_error,
             should_retry_lighter_http_error,
         },
         models::{
-            LighterAccountDetail, LighterAccountsResponse, LighterCandle, LighterCandles,
-            LighterFundings, LighterMakerOnlyApiKeys, LighterNextNonce, LighterOrderBook,
-            LighterOrderBookDetails, LighterOrderBookOrders, LighterOrderBooks, LighterOrders,
-            LighterResultCode, LighterSendTxBatchRequest, LighterSendTxBatchResponse,
-            LighterSendTxRequest, LighterSendTxResponse, LighterTrade, LighterTrades, LighterTx,
+            LighterAccountDetail, LighterAccountsResponse, LighterApiKeys, LighterCandle,
+            LighterCandles, LighterEvent, LighterEvents, LighterFunding, LighterFundings,
+            LighterMakerOnlyApiKeys, LighterNextNonce, LighterOrderBook, LighterOrderBookDetails,
+            LighterOrderBookOrders, LighterOrderBooks, LighterOrders, LighterResultCode,
+            LighterSendTxBatchRequest, LighterSendTxBatchResponse, LighterSendTxRequest,
+            LighterSendTxResponse, LighterTrade, LighterTrades, LighterTx,
         },
         parse::{
-            parse_candle_bar, parse_funding_rate_update,
-            parse_order_book_details_instruments_with_status, parse_order_book_snapshot,
-            parse_trade_tick, register_order_books,
+            BinaryOptionBookLifecycle, parse_binary_option_events_with_lifecycle, parse_candle_bar,
+            parse_funding_rate_update, parse_order_book_details_instruments_with_status,
+            parse_order_book_snapshot, parse_trade_tick, register_order_books,
         },
         query::{
             LighterAccountActiveOrdersQuery, LighterAccountInactiveOrdersQuery,
             LighterAccountLookup, LighterAccountOrdersQuery, LighterAccountQuery,
-            LighterCandlesQuery, LighterFundingsQuery, LighterMakerOnlyApiKeysQuery,
-            LighterNextNonceQuery, LighterOrderBookDetailsQuery, LighterOrderBookOrdersQuery,
-            LighterOrderBooksQuery, LighterRecentTradesQuery, LighterTradesQuery, LighterTxLookup,
-            LighterTxQuery, validate_client_order_indexes,
+            LighterCandlesQuery, LighterEventsQuery, LighterFundingsQuery,
+            LighterMakerOnlyApiKeysQuery, LighterNextNonceQuery, LighterOrderBookDetailsQuery,
+            LighterOrderBookOrdersQuery, LighterOrderBooksQuery, LighterRecentTradesQuery,
+            LighterSortDirection, LighterTradeQueryType, LighterTradeSortBy, LighterTradesQuery,
+            LighterTxLookup, LighterTxQuery, validate_client_order_indexes,
         },
     },
 };
@@ -84,7 +94,9 @@ const ENDPOINT_ACCOUNT: &str = "/api/v1/account";
 const ENDPOINT_ACCOUNT_ACTIVE_ORDERS: &str = "/api/v1/accountActiveOrders";
 const ENDPOINT_ACCOUNT_INACTIVE_ORDERS: &str = "/api/v1/accountInactiveOrders";
 const ENDPOINT_ACCOUNT_ORDERS: &str = "/api/v1/accountOrders";
+const ENDPOINT_API_KEYS: &str = "/api/v1/apikeys";
 const ENDPOINT_CANDLES: &str = "/api/v1/candles";
+const ENDPOINT_EVENTS: &str = "/api/v1/events";
 const ENDPOINT_FUNDINGS: &str = "/api/v1/fundings";
 const ENDPOINT_MAKER_ONLY_API_KEYS: &str = "/api/v1/getMakerOnlyApiKeys";
 const ENDPOINT_NEXT_NONCE: &str = "/api/v1/nextNonce";
@@ -111,13 +123,22 @@ pub const LIGHTER_CANDLES_MAX_LIMIT: u16 = 500;
 /// Maximum rows returned per `/api/v1/fundings` call (the venue per-call cap).
 pub const LIGHTER_FUNDINGS_MAX_LIMIT: u16 = 100;
 
+/// Maximum events returned per `/api/v1/events` call.
+pub const LIGHTER_EVENTS_MAX_LIMIT: u16 = 100;
+
+/// Maximum `event_ids` or `market_ids` accepted per `/api/v1/events` call.
+pub const LIGHTER_EVENTS_MAX_IDS: usize = 50;
+
 const DEFAULT_BARS_LIMIT: usize = LIGHTER_CANDLES_MAX_LIMIT as usize;
 const DEFAULT_FUNDING_RATES_LIMIT: usize = 100;
 const MAX_BAR_REQUEST_PAGES: usize = 500;
 const MAX_FUNDING_REQUEST_PAGES: usize = 500;
+const MAX_EVENTS_REQUEST_PAGES: usize = 500;
+const MAX_TRADES_REQUEST_PAGES: usize = 500;
 
 trait LighterResponseCheck {
     fn response_code(&self) -> i32;
+
     fn response_message(&self) -> Option<&str>;
 }
 
@@ -139,7 +160,9 @@ macro_rules! impl_lighter_response_check {
 
 impl_lighter_response_check!(
     LighterAccountsResponse,
+    LighterApiKeys,
     LighterCandles,
+    LighterEvents,
     LighterFundings,
     LighterMakerOnlyApiKeys,
     LighterNextNonce,
@@ -259,6 +282,15 @@ impl LighterRawHttpClient {
     /// shorter backoff than [`create_http_retry_manager`] produces.
     pub fn set_retry_manager(&mut self, retry_manager: RetryManager<LighterHttpError>) {
         self.retry_manager = retry_manager;
+    }
+
+    /// Fetches a page of binary options event and book metadata.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if the request fails or the response is invalid.
+    pub async fn get_events(&self, query: &LighterEventsQuery) -> LighterHttpResult<LighterEvents> {
+        self.send_get_request(ENDPOINT_EVENTS, Some(query)).await
     }
 
     /// Calls `GET /api/v1/orderBooks`.
@@ -404,6 +436,20 @@ impl LighterRawHttpClient {
             .await
     }
 
+    async fn get_api_keys(
+        &self,
+        account_index: i64,
+        api_key_index: u8,
+    ) -> LighterHttpResult<LighterApiKeys> {
+        let params = LighterApiKeysParams {
+            account_index,
+            api_key_index,
+        };
+
+        self.send_get_request(ENDPOINT_API_KEYS, Some(&params))
+            .await
+    }
+
     /// Calls `GET /api/v1/nextNonce`.
     ///
     /// # Errors
@@ -511,7 +557,9 @@ impl LighterRawHttpClient {
     {
         let url = self.url(endpoint);
         let rate_limit_keys = Self::rate_limit_keys(endpoint);
-        self.retry_manager
+
+        let request = self
+            .retry_manager
             .invocation(
                 endpoint,
                 || {
@@ -539,8 +587,11 @@ impl LighterRawHttpClient {
                 |e| create_lighter_http_timeout_error(e.to_string()),
             )
             .retry_delay(&LighterHttpError::retry_after)
-            .execute()
-            .await
+            .execute();
+
+        #[cfg(all(feature = "simulation", madsim))]
+        let request = Box::pin(request);
+        request.await
     }
 
     // Single-shot: sendTx / sendTxBatch carry a signed nonce; transport-layer
@@ -677,6 +728,7 @@ impl LighterRawHttpClient {
                 if let Ok(result) = serde_json::from_slice::<LighterResultCode>(&response.body) {
                     Self::check_response(&result, retry_after)?;
                 }
+
                 return Err(payload_error.into());
             }
         };
@@ -731,6 +783,12 @@ impl LighterRawHttpClient {
 }
 
 #[derive(Serialize)]
+struct LighterApiKeysParams {
+    account_index: i64,
+    api_key_index: u8,
+}
+
+#[derive(Serialize)]
 struct LighterMakerOnlyApiKeysParams {
     account_index: i64,
 }
@@ -768,6 +826,7 @@ fn multipart_form_bytes(fields: &[(&str, String)]) -> Vec<u8> {
         body.push_str(value);
         body.push_str("\r\n");
     }
+
     body.push_str("--");
     body.push_str(MULTIPART_BOUNDARY);
     body.push_str("--\r\n");
@@ -777,7 +836,7 @@ fn multipart_form_bytes(fields: &[(&str, String)]) -> Vec<u8> {
 /// Domain HTTP client for Lighter REST operations.
 ///
 /// This client wraps [`LighterRawHttpClient`] and converts selected endpoint responses into
-/// Nautilus domain data. Market metadata calls also populate the shared [`MarketRegistry`].
+/// Nautilus domain data. Order-book discovery populates the shared [`MarketRegistry`].
 #[derive(Clone, Debug)]
 pub struct LighterHttpClient {
     pub(crate) inner: Arc<LighterRawHttpClient>,
@@ -854,6 +913,246 @@ impl LighterHttpClient {
         Arc::get_mut(&mut self.inner)
             .expect("cannot override URL: raw client is shared")
             .set_base_url(base_url);
+    }
+
+    /// Fetches a page of binary options event and book metadata.
+    ///
+    /// Returns venue models directly without registering the books.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if the request fails or the response is invalid.
+    pub async fn get_events(&self, query: &LighterEventsQuery) -> LighterHttpResult<LighterEvents> {
+        self.inner.get_events(query).await
+    }
+
+    /// Fetches binary options events matching `query` by following cursor pagination from
+    /// `query.cursor` (when set) and chunking `event_ids` or `market_ids` in batches of
+    /// [`LIGHTER_EVENTS_MAX_IDS`].
+    ///
+    /// Keeps the first payload seen per `event_id`, stops a chunk early once every requested ID
+    /// has been observed, and returns accumulated events if a pagination cursor repeats.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if both `event_ids` and `market_ids` are non-empty, pagination exceeds
+    /// the page cap, or a request fails.
+    pub async fn request_events(
+        &self,
+        query: &LighterEventsQuery,
+    ) -> LighterHttpResult<Vec<LighterEvent>> {
+        if !query.event_ids.is_empty() && !query.market_ids.is_empty() {
+            return Err(LighterHttpError::Parse(
+                "Lighter events query event_ids and market_ids are mutually exclusive".to_string(),
+            ));
+        }
+
+        let mut events = Vec::new();
+        let mut seen_event_ids = AHashSet::new();
+
+        if !query.event_ids.is_empty() {
+            for chunk in query.event_ids.chunks(LIGHTER_EVENTS_MAX_IDS) {
+                let mut chunk_query = query.clone();
+                chunk_query.event_ids = chunk.to_vec();
+                self.paginate_events_query(&chunk_query, &mut events, &mut seen_event_ids)
+                    .await?;
+            }
+
+            return Ok(events);
+        }
+
+        if !query.market_ids.is_empty() {
+            for chunk in query.market_ids.chunks(LIGHTER_EVENTS_MAX_IDS) {
+                let mut chunk_query = query.clone();
+                chunk_query.market_ids = chunk.to_vec();
+                self.paginate_events_query(&chunk_query, &mut events, &mut seen_event_ids)
+                    .await?;
+            }
+
+            return Ok(events);
+        }
+
+        self.paginate_events_query(query, &mut events, &mut seen_event_ids)
+            .await?;
+        Ok(events)
+    }
+
+    /// Requests eligible binary option instruments matching `config` and registers them.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if `config` is invalid or the events requests fail.
+    pub async fn request_binary_option_instruments(
+        &self,
+        config: &LighterBinaryOptionsConfig,
+    ) -> LighterHttpResult<Vec<InstrumentAny>> {
+        self.request_binary_option_instruments_with_status(config)
+            .await
+            .map(|items| {
+                items
+                    .into_iter()
+                    .map(|(instrument, _)| instrument)
+                    .collect()
+            })
+    }
+
+    /// Requests eligible binary option instruments and statuses matching `config` and registers them.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if `config` is invalid or the events requests fail.
+    pub async fn request_binary_option_instruments_with_status(
+        &self,
+        config: &LighterBinaryOptionsConfig,
+    ) -> LighterHttpResult<Vec<(InstrumentAny, LighterMarketStatus)>> {
+        let events = self.fetch_binary_option_events(config).await?;
+        self.parse_binary_option_events(&events, Some(config), true)
+    }
+
+    /// Recovers eligible binary option instruments (including inactive or settled markets) by
+    /// their Lighter `market_id`s and registers them.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if any `market_id` is non-positive or the events requests fail.
+    pub async fn request_binary_option_instruments_by_market_ids(
+        &self,
+        market_ids: &[i64],
+    ) -> LighterHttpResult<Vec<(InstrumentAny, LighterMarketStatus)>> {
+        for &market_id in market_ids {
+            if market_id <= 0 {
+                return Err(LighterHttpError::Parse(format!(
+                    "Lighter binary option market_id must be positive, was {market_id}",
+                )));
+            }
+        }
+
+        let Some(recovery_config) = LighterBinaryOptionsConfig::for_recovery_market_ids(market_ids)
+        else {
+            return Ok(Vec::new());
+        };
+
+        let events = self.fetch_binary_option_events(&recovery_config).await?;
+        self.parse_binary_option_events(&events, Some(&recovery_config), true)
+    }
+
+    pub(crate) async fn fetch_binary_option_events(
+        &self,
+        config: &LighterBinaryOptionsConfig,
+    ) -> LighterHttpResult<Vec<LighterEvent>> {
+        config.validate()?;
+
+        let query = LighterEventsQuery {
+            tag: config.tag.as_deref().map(|t| t.trim().to_string()),
+            active: config.active,
+            event_ids: config.event_ids.iter().map(|&id| id as i64).collect(),
+            market_ids: config.market_ids.iter().map(|&id| id as i64).collect(),
+            creator_account_index: config.creator_account_index.map(|v| v as i64),
+            event_kind: config.event_kind,
+            limit: Some(LIGHTER_EVENTS_MAX_LIMIT),
+            ..Default::default()
+        };
+
+        self.request_events(&query).await
+    }
+
+    pub(crate) fn parse_binary_option_events(
+        &self,
+        events: &[LighterEvent],
+        config: Option<&LighterBinaryOptionsConfig>,
+        apply: bool,
+    ) -> LighterHttpResult<Vec<(InstrumentAny, LighterMarketStatus)>> {
+        self.parse_binary_option_events_with_lifecycle(events, config, apply)
+            .map(|items| {
+                items
+                    .into_iter()
+                    .map(|(instrument, lifecycle)| (instrument, lifecycle.status))
+                    .collect()
+            })
+    }
+
+    pub(crate) fn parse_binary_option_events_with_lifecycle(
+        &self,
+        events: &[LighterEvent],
+        config: Option<&LighterBinaryOptionsConfig>,
+        apply: bool,
+    ) -> LighterHttpResult<Vec<(InstrumentAny, BinaryOptionBookLifecycle)>> {
+        self.parse_binary_option_events_with_lifecycle_at(
+            events,
+            config,
+            apply,
+            self.generate_ts_init(),
+        )
+    }
+
+    pub(crate) fn parse_binary_option_events_with_lifecycle_at(
+        &self,
+        events: &[LighterEvent],
+        config: Option<&LighterBinaryOptionsConfig>,
+        apply: bool,
+        ts_init: UnixNanos,
+    ) -> LighterHttpResult<Vec<(InstrumentAny, BinaryOptionBookLifecycle)>> {
+        let detached;
+
+        let registry = if apply {
+            self.market_registry.as_ref()
+        } else {
+            detached = MarketRegistry::new_with_venue_and_settlement_currency(
+                self.market_registry.venue(),
+                self.market_registry.settlement_currency(),
+            );
+            &detached
+        };
+
+        parse_binary_option_events_with_lifecycle(registry, events, config, ts_init)
+            .map_err(LighterHttpError::from)
+    }
+
+    async fn paginate_events_query(
+        &self,
+        base_query: &LighterEventsQuery,
+        events: &mut Vec<LighterEvent>,
+        seen_event_ids: &mut AHashSet<i64>,
+    ) -> LighterHttpResult<()> {
+        let mut cursor = base_query.cursor;
+        let mut seen_cursors = AHashSet::new();
+        if let Some(initial) = cursor {
+            seen_cursors.insert(initial);
+        }
+
+        let mut target = EventsPaginationTarget::from_query(base_query);
+        let mut page_query = base_query.clone();
+        page_query.limit = page_query.limit.or(Some(LIGHTER_EVENTS_MAX_LIMIT));
+
+        for _ in 0..MAX_EVENTS_REQUEST_PAGES {
+            page_query.cursor = cursor;
+
+            let response = self.inner.get_events(&page_query).await?;
+            if response.events.is_empty() {
+                return Ok(());
+            }
+
+            for event in response.events {
+                target.record_event(&event);
+
+                if seen_event_ids.insert(event.event_id) {
+                    events.push(event);
+                }
+            }
+
+            if target.is_satisfied() {
+                return Ok(());
+            }
+
+            match response.next_cursor {
+                Some(next) if next > 0 && seen_cursors.insert(next) => cursor = Some(next),
+                _ => return Ok(()),
+            }
+        }
+
+        Err(LighterHttpError::Parse(format!(
+            "Lighter events pagination exceeded {MAX_EVENTS_REQUEST_PAGES} pages",
+        )))
     }
 
     /// Calls `GET /api/v1/orderBooks` and registers returned markets.
@@ -959,7 +1258,10 @@ impl LighterHttpClient {
         let query = LighterAccountQuery {
             by: LighterAccountLookup::Index,
             value: account_index.to_string(),
+            cursor: None,
+            active_only: None,
         };
+
         self.inner
             .get_account(&query)
             .await?
@@ -1007,6 +1309,61 @@ impl LighterHttpClient {
         self.inner.get_account_orders(query).await
     }
 
+    /// Verifies that the venue registered the configured ECDSA key at its account and slot.
+    ///
+    /// The client endpoint must match the credential's deployment and environment.
+    /// Absent and Schnorr credentials require no metadata request.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if the metadata request fails or the slot does not match the key.
+    pub async fn verify_ecdsa_api_key(
+        &self,
+        credential: Option<&Credential>,
+    ) -> anyhow::Result<()> {
+        let Some(credential) = credential else {
+            return Ok(());
+        };
+
+        let Some(ecdsa) = credential.ecdsa_key() else {
+            return Ok(());
+        };
+
+        let deployment = ecdsa.deployment();
+        let expected = ecdsa.address();
+
+        let account_index = credential.account_index();
+        let api_key_index = credential.api_key_index();
+        let keys = self
+            .inner
+            .get_api_keys(account_index, api_key_index)
+            .await
+            .context("failed to fetch Lighter ECDSA API key metadata")?;
+        let mut matches = keys
+            .api_keys
+            .iter()
+            .filter(|key| key.account_index == account_index && key.api_key_index == api_key_index);
+        let key = matches
+            .next()
+            .context("Lighter API key metadata is missing the configured account and slot")?;
+        anyhow::ensure!(
+            matches.next().is_none(),
+            "Lighter API key metadata returned duplicate records for the configured account and slot"
+        );
+        anyhow::ensure!(
+            key.key_type == Some(1),
+            "Lighter API key metadata does not identify the configured slot as ECDSA"
+        );
+        anyhow::ensure!(
+            key.public_key
+                .strip_prefix("0x")
+                .and_then(|address| hex::decode_array(address).ok())
+                == Some(expected),
+            "Lighter ECDSA API key address does not match the configured private key for deployment {deployment}"
+        );
+        Ok(())
+    }
+
     /// Calls `GET /api/v1/nextNonce` for `(account_index, api_key_index)`.
     ///
     /// # Errors
@@ -1021,6 +1378,7 @@ impl LighterHttpClient {
             account_index,
             api_key_index,
         };
+
         self.inner.get_next_nonce(&query).await
     }
 
@@ -1056,6 +1414,7 @@ impl LighterHttpClient {
             auth: None,
             account_index,
         });
+
         self.inner.get_maker_only_api_keys(&query).await
     }
 
@@ -1133,17 +1492,108 @@ impl LighterHttpClient {
         if query.market_id.is_none() {
             query.market_id = Some(self.market_index(instrument)?);
         }
+
         let response = self.inner.get_trades(&query).await?;
         self.parse_trades(&response.trades, instrument)
     }
 
+    pub(crate) async fn request_binary_option_trades(
+        &self,
+        instrument: &InstrumentAny,
+        start_nanos: Option<UnixNanos>,
+        end_nanos: Option<UnixNanos>,
+        limit: Option<usize>,
+    ) -> LighterHttpResult<Vec<TradeTick>> {
+        if limit == Some(0) || start_nanos.zip(end_nanos).is_some_and(|(s, e)| s > e) {
+            return Ok(Vec::new());
+        }
+
+        let market_id = self.market_index(instrument)?;
+        let start_ms = start_nanos.map(|ns| (ns.as_u64() / 1_000_000) as i64);
+        let mut cursor: Option<String> = None;
+        let mut seen_cursors = AHashSet::new();
+        let mut seen_trade_ids = AHashSet::<TradeId>::new();
+        let mut ticks = Vec::new();
+        let mut reached_end = false;
+
+        for _ in 0..MAX_TRADES_REQUEST_PAGES {
+            let query = Zeroizing::new(LighterTradesQuery {
+                market_id: Some(market_id),
+                sort_by: LighterTradeSortBy::Timestamp,
+                sort_dir: Some(LighterSortDirection::Desc),
+                trade_type: Some(LighterTradeQueryType::Trade),
+                cursor: cursor.clone(),
+                limit: LIGHTER_REST_PAGE_SIZE,
+                ..Default::default()
+            });
+
+            let response = self.inner.get_trades(&query).await?;
+            if !response.trades.is_empty() {
+                let filter = BinaryOptionTradePageFilter {
+                    instrument,
+                    start_nanos,
+                    end_nanos,
+                    limit,
+                };
+
+                let (oldest_ms, limit_reached) = collect_binary_option_trade_page(
+                    &response.trades,
+                    &filter,
+                    &mut seen_trade_ids,
+                    &mut ticks,
+                )?;
+
+                if limit_reached
+                    || start_ms
+                        .zip(oldest_ms)
+                        .is_some_and(|(start, oldest)| oldest < start)
+                {
+                    reached_end = true;
+                    break;
+                }
+            }
+
+            let Some(next) = response.next_cursor else {
+                reached_end = true;
+                break;
+            };
+
+            if next.is_empty() {
+                reached_end = true;
+                break;
+            }
+
+            if !seen_cursors.insert(next.clone()) {
+                return Err(LighterHttpError::Parse(format!(
+                    "Lighter binary option trades pagination repeated cursor `{next}` \
+                     for market_id={market_id}",
+                )));
+            }
+
+            cursor = Some(next);
+        }
+
+        if !reached_end {
+            return Err(LighterHttpError::Parse(format!(
+                "Lighter binary option trades pagination exceeded {MAX_TRADES_REQUEST_PAGES} pages",
+            )));
+        }
+
+        ticks.sort_by_key(|tick| (tick.ts_event, tick.trade_id));
+        Ok(ticks)
+    }
+
     /// Requests historical candles and parses them into Nautilus [`Bar`]s.
+    ///
+    /// Completed bars keep the candle open in `ts_event` and use the close in
+    /// `ts_init`. The inclusive bounds apply to the close.
     ///
     /// # Errors
     ///
-    /// Returns an error if the instrument has not been registered, the bar
-    /// type is unsupported, the request fails, the page cap leaves part of the
-    /// requested range uncovered, or a candle cannot be parsed.
+    /// Returns an error if the instrument is a binary option or has not been
+    /// registered, the bar type is unsupported, the request fails, the page
+    /// cap leaves part of the requested range uncovered, or a candle cannot be
+    /// parsed.
     pub async fn request_bars(
         &self,
         instrument: &InstrumentAny,
@@ -1152,134 +1602,120 @@ impl LighterHttpClient {
         end: Option<Timestamp>,
         limit: Option<u32>,
     ) -> LighterHttpResult<Vec<Bar>> {
-        let market_id = self.market_index(instrument)?;
-        let resolution = LighterCandleResolution::try_from(&bar_type)?;
-        let interval_ms = resolution.interval_millis();
-        let now = Timestamp::now();
+        let mut bars = Vec::new();
+        self.collect_bars(instrument, bar_type, start, end, limit, &mut bars)
+            .await?;
+        Ok(bars)
+    }
 
-        if let (Some(start), Some(end)) = (start, end)
-            && start >= end
-        {
+    // On error, `bars` holds the rows from completed pages, oldest first and without a gap
+    pub(crate) async fn collect_bars(
+        &self,
+        instrument: &InstrumentAny,
+        bar_type: BarType,
+        start: Option<Timestamp>,
+        end: Option<Timestamp>,
+        limit: Option<u32>,
+        bars: &mut Vec<Bar>,
+    ) -> LighterHttpResult<()> {
+        if matches!(instrument, InstrumentAny::BinaryOption(_)) {
             return Err(LighterHttpError::Parse(format!(
-                "invalid bar request range: start={start}, end={end}",
+                "contract bars are not available for binary option instruments: {}",
+                instrument.id(),
             )));
         }
 
-        let end = end.unwrap_or(now).min(now);
+        let market_id = self.market_index(instrument)?;
+        let resolution = LighterCandleResolution::try_from(&bar_type)?;
+        let interval_ms = resolution.interval_millis();
+        let now = self.clock.get_time_ns().to_datetime_utc();
 
-        if let Some(start) = start
-            && start >= end
-        {
-            return Ok(Vec::new());
-        }
+        let Some(range) = HistoryRange::new(
+            start,
+            end,
+            now,
+            limit.map(|n| n as usize),
+            DEFAULT_BARS_LIMIT,
+            interval_ms,
+            "bar",
+        )?
+        else {
+            return Ok(());
+        };
 
-        let requested_limit = limit.filter(|n| *n > 0).map(|n| n as usize);
-        let target_limit = requested_limit.unwrap_or(DEFAULT_BARS_LIMIT);
-        let start_was_unspecified = start.is_none();
-        let end_ms = end.as_millisecond().max(0);
-        let now_ms = now.as_millisecond();
+        let mut cursor_ms = if start.is_some() {
+            range.start_ms.max(interval_ms)
+        } else {
+            // The default lookback starts at the first candle open
+            range.start_ms + interval_ms
+        };
 
-        if end_ms == 0 {
-            return Ok(Vec::new());
-        }
-
-        let start_ms = start.map_or_else(
-            || {
-                let lookback_bars = target_limit.saturating_add(1);
-                let lookback_bars = i64::try_from(lookback_bars).unwrap_or(i64::MAX);
-                let lookback_ms = interval_ms.saturating_mul(lookback_bars);
-                end_ms.saturating_sub(lookback_ms)
-            },
-            |dt| dt.as_millisecond().max(0),
-        );
-
-        if start_ms >= end_ms {
-            return Ok(Vec::new());
-        }
-
-        let mut bars = Vec::new();
-        let mut cursor_ms = start_ms;
         let mut pages = 0_usize;
         let page_span_ms = interval_ms.saturating_mul(i64::from(LIGHTER_CANDLES_MAX_LIMIT));
+        while cursor_ms < range.end_ms
+            && pages < MAX_BAR_REQUEST_PAGES
+            && !range.limit_reached(bars.len())
+        {
+            let page_end_ms = cursor_ms.saturating_add(page_span_ms);
+            let (window_end_ms, query_end_ms) = range.page_ends_ms(page_end_ms);
+            let include_boundary =
+                pages + 1 == MAX_BAR_REQUEST_PAGES && window_end_ms == range.end_ms - 1;
 
-        while cursor_ms < end_ms && pages < MAX_BAR_REQUEST_PAGES {
-            if !start_was_unspecified
-                && let Some(limit) = requested_limit
-                && bars.len() >= limit
-            {
-                break;
-            }
+            let (window_end_ms, query_end_ms) = if include_boundary {
+                range.page_ends_ms(range.end_ms)
+            } else {
+                (window_end_ms, query_end_ms)
+            };
 
-            let window_end_ms = cursor_ms.saturating_add(page_span_ms).min(end_ms);
-            if window_end_ms <= cursor_ms {
-                break;
-            }
-
+            // The requested bounds are close times, but Lighter queries candles by their open
             let query = LighterCandlesQuery {
                 market_id,
                 resolution,
-                start_timestamp: cursor_ms,
-                end_timestamp: window_end_ms,
+                start_timestamp: cursor_ms - interval_ms,
+                end_timestamp: query_end_ms - interval_ms,
                 count_back: i64::from(LIGHTER_CANDLES_MAX_LIMIT),
                 set_timestamp_to_end: Some(false),
+                merge_mark_price: None,
             };
+
             let response = self.get_candles(&query).await?;
-            let mut page = self.parse_bars(&response.candles, instrument, bar_type)?;
 
-            page.sort_by_key(|bar| bar.ts_event);
-            for bar in page {
-                let bar_start_ms = i64::try_from(bar.ts_event.as_u64() / 1_000_000)
-                    .map_err(|e| LighterHttpError::Parse(e.to_string()))?;
-
-                if bar_start_ms < cursor_ms
-                    || bar_start_ms >= end_ms
-                    || bar_start_ms.saturating_add(interval_ms) > now_ms
-                {
-                    continue;
-                }
-
-                if bars
-                    .last()
-                    .is_some_and(|last: &Bar| last.ts_event == bar.ts_event)
-                {
-                    continue;
-                }
-                bars.push(bar);
-
-                if !start_was_unspecified
-                    && let Some(limit) = requested_limit
-                    && bars.len() >= limit
-                {
-                    break;
-                }
+            if include_boundary
+                && candle_page_may_omit_start(
+                    &response.candles,
+                    query.start_timestamp,
+                    window_end_ms - 1 - interval_ms,
+                )
+            {
+                return Err(LighterHttpError::HistoryIncomplete {
+                    data_type: "bar",
+                    pages: pages + 1,
+                });
             }
 
+            let page = parse_bars_in_range(
+                &response.candles,
+                instrument,
+                bar_type,
+                interval_ms,
+                cursor_ms..window_end_ms,
+            )?;
+
+            bars.extend(page.into_iter().take(range.remaining(bars.len())));
+            range.retain_latest(bars);
             cursor_ms = window_end_ms;
             pages += 1;
         }
 
-        let limit_satisfied =
-            !start_was_unspecified && requested_limit.is_some_and(|limit| bars.len() >= limit);
-
-        if pages >= MAX_BAR_REQUEST_PAGES && cursor_ms < end_ms && !limit_satisfied {
-            return Err(LighterHttpError::HistoryIncomplete {
-                data_type: "bar",
-                pages,
-            });
-        }
-
-        if start_was_unspecified && bars.len() > target_limit {
-            bars = bars.split_off(bars.len() - target_limit);
-        }
-
-        Ok(bars)
+        range.finish(bars.len(), cursor_ms, pages, MAX_BAR_REQUEST_PAGES, "bar")
     }
 
     /// Requests historical funding rates and parses them into Nautilus updates.
     ///
     /// Lighter's public `/api/v1/fundings` endpoint returns settled funding
     /// rows at hourly or daily resolution. The adapter requests hourly rows and
-    /// returns them in chronological order.
+    /// returns them in chronological order with the settlement time in both
+    /// `ts_event` and `ts_init`.
     ///
     /// # Errors
     ///
@@ -1293,6 +1729,21 @@ impl LighterHttpClient {
         end: Option<Timestamp>,
         limit: Option<usize>,
     ) -> LighterHttpResult<Vec<FundingRateUpdate>> {
+        let mut funding_rates = Vec::new();
+        self.collect_funding_rates(instrument, start, end, limit, &mut funding_rates)
+            .await?;
+        Ok(funding_rates)
+    }
+
+    // On error, `funding_rates` holds the rows from completed pages, oldest first and without a gap
+    pub(crate) async fn collect_funding_rates(
+        &self,
+        instrument: &InstrumentAny,
+        start: Option<Timestamp>,
+        end: Option<Timestamp>,
+        limit: Option<usize>,
+        funding_rates: &mut Vec<FundingRateUpdate>,
+    ) -> LighterHttpResult<()> {
         if !matches!(instrument, InstrumentAny::CryptoPerpetual(_)) {
             return Err(LighterHttpError::Parse(format!(
                 "funding rates are only available for perpetual instruments: {}",
@@ -1303,93 +1754,59 @@ impl LighterHttpClient {
         let market_id = self.market_index(instrument)?;
         let resolution = LighterFundingResolution::OneHour;
         let interval_ms = resolution.interval_millis();
-        let now = Timestamp::now();
+        let now = self.clock.get_time_ns().to_datetime_utc();
 
-        if let (Some(start), Some(end)) = (start, end)
-            && start >= end
-        {
-            return Err(LighterHttpError::Parse(format!(
-                "invalid funding request range: start={start}, end={end}",
-            )));
-        }
+        let Some(range) = HistoryRange::new(
+            start,
+            end,
+            now,
+            limit,
+            DEFAULT_FUNDING_RATES_LIMIT,
+            interval_ms,
+            "funding",
+        )?
+        else {
+            return Ok(());
+        };
 
-        let end = end.unwrap_or(now).min(now);
-
-        if let Some(start) = start
-            && start >= end
-        {
-            return Ok(Vec::new());
-        }
-
-        let requested_limit = limit.filter(|n| *n > 0);
-        let target_limit = requested_limit.unwrap_or(DEFAULT_FUNDING_RATES_LIMIT);
-        let start_was_unspecified = start.is_none();
-        let end_ms = end.as_millisecond().max(0);
-
-        if end_ms == 0 {
-            return Ok(Vec::new());
-        }
-
-        let start_ms = start.map_or_else(
-            || {
-                let lookback_rows = target_limit.saturating_add(1);
-                let lookback_rows = i64::try_from(lookback_rows).unwrap_or(i64::MAX);
-                let lookback_ms = interval_ms.saturating_mul(lookback_rows);
-                end_ms.saturating_sub(lookback_ms)
-            },
-            |dt| dt.as_millisecond().max(0),
-        );
-
-        if start_ms >= end_ms {
-            return Ok(Vec::new());
-        }
-
-        let ts_init = self.generate_ts_init();
         let interval = Some(resolution.interval_minutes());
-        let mut funding_rates = Vec::new();
-        let mut cursor_ms = start_ms;
+        let mut cursor_ms = range.start_ms;
         let mut pages = 0_usize;
         // `cap - 1`, not `cap`: the endpoint excludes `end_timestamp`, so a
         // full-cap span with `count_back = cap` would drop the row at the cursor.
         let page_span_ms =
             interval_ms.saturating_mul(i64::from(LIGHTER_FUNDINGS_MAX_LIMIT.saturating_sub(1)));
 
-        while cursor_ms < end_ms && pages < MAX_FUNDING_REQUEST_PAGES {
-            if !start_was_unspecified
-                && let Some(limit) = requested_limit
-                && funding_rates.len() >= limit
-            {
-                break;
+        while cursor_ms < range.end_ms
+            && pages < MAX_FUNDING_REQUEST_PAGES
+            && !range.limit_reached(funding_rates.len())
+        {
+            let mut page_end_ms = cursor_ms.saturating_add(page_span_ms);
+
+            // Including the final boundary still fits the funding page limit
+            if page_end_ms == range.end_ms - 1 {
+                page_end_ms = range.end_ms;
             }
 
-            let window_end_ms = cursor_ms.saturating_add(page_span_ms).min(end_ms);
-            if window_end_ms <= cursor_ms {
-                break;
-            }
+            let (window_end_ms, query_end_ms) = range.page_ends_ms(page_end_ms);
 
             let query = LighterFundingsQuery {
                 market_id,
                 resolution,
                 start_timestamp: cursor_ms,
-                end_timestamp: window_end_ms,
+                end_timestamp: query_end_ms,
                 count_back: i64::from(LIGHTER_FUNDINGS_MAX_LIMIT),
             };
+
             let response = self.get_fundings(&query).await?;
 
-            let mut page = Vec::with_capacity(response.fundings.len());
-            for funding in &response.fundings {
-                let update = parse_funding_rate_update(funding, instrument.id(), interval, ts_init)
-                    .map_err(LighterHttpError::from)?;
-                let timestamp_ms = i64::try_from(update.ts_event.as_u64() / 1_000_000)
-                    .map_err(|e| LighterHttpError::Parse(e.to_string()))?;
+            let page = parse_funding_rates_in_range(
+                &response.fundings,
+                instrument.id(),
+                interval,
+                cursor_ms..window_end_ms,
+            )?;
 
-                if timestamp_ms < cursor_ms || timestamp_ms > end_ms {
-                    continue;
-                }
-                page.push(update);
-            }
-
-            page.sort_by_key(|rate| rate.ts_event);
             for update in page {
                 if funding_rates
                     .last()
@@ -1397,35 +1814,26 @@ impl LighterHttpClient {
                 {
                     continue;
                 }
+
                 funding_rates.push(update);
 
-                if !start_was_unspecified
-                    && let Some(limit) = requested_limit
-                    && funding_rates.len() >= limit
-                {
+                if range.limit_reached(funding_rates.len()) {
                     break;
                 }
             }
 
+            range.retain_latest(funding_rates);
             cursor_ms = window_end_ms;
             pages += 1;
         }
 
-        let limit_satisfied = !start_was_unspecified
-            && requested_limit.is_some_and(|limit| funding_rates.len() >= limit);
-
-        if pages >= MAX_FUNDING_REQUEST_PAGES && cursor_ms < end_ms && !limit_satisfied {
-            return Err(LighterHttpError::HistoryIncomplete {
-                data_type: "funding rate",
-                pages,
-            });
-        }
-
-        if start_was_unspecified && funding_rates.len() > target_limit {
-            funding_rates = funding_rates.split_off(funding_rates.len() - target_limit);
-        }
-
-        Ok(funding_rates)
+        range.finish(
+            funding_rates.len(),
+            cursor_ms,
+            pages,
+            MAX_FUNDING_REQUEST_PAGES,
+            "funding rate",
+        )
     }
 
     /// Requests all instruments from Lighter order book metadata.
@@ -1535,6 +1943,7 @@ impl LighterHttpClient {
             market_id: self.market_index(instrument)?,
             limit,
         };
+
         let snapshot = self.inner.get_order_book_orders(&query).await?;
         let ts_init = self.generate_ts_init();
 
@@ -1603,37 +2012,15 @@ impl LighterHttpClient {
         trades: &[LighterTrade],
         instrument: &InstrumentAny,
     ) -> LighterHttpResult<Vec<TradeTick>> {
-        let ts_init = self.generate_ts_init();
+        let ts_init =
+            matches!(instrument, InstrumentAny::BinaryOption(_)).then(|| self.generate_ts_init());
         trades
             .iter()
-            .map(|trade| parse_trade_tick(trade, instrument, ts_init).map_err(Into::into))
-            .collect()
-    }
-
-    fn parse_bars(
-        &self,
-        candles: &[LighterCandle],
-        instrument: &InstrumentAny,
-        bar_type: BarType,
-    ) -> LighterHttpResult<Vec<Bar>> {
-        let ts_init = self.generate_ts_init();
-        candles
-            .iter()
-            .filter_map(|candle| {
-                let has_positive_ohlc = candle.open > Decimal::ZERO
-                    && candle.high > Decimal::ZERO
-                    && candle.low > Decimal::ZERO
-                    && candle.close > Decimal::ZERO;
-
-                if !has_positive_ohlc {
-                    log::warn!(
-                        "Skipping Lighter candle at timestamp {} with non-positive OHLC values",
-                        candle.timestamp,
-                    );
-                    return None;
-                }
-
-                Some(parse_candle_bar(candle, bar_type, instrument, ts_init).map_err(Into::into))
+            .filter(|trade| trade.trade_type != LighterTradeType::MarketSettlement)
+            .map(|trade| {
+                let mut tick = parse_trade_tick(trade, instrument, ts_init.unwrap_or_default())?;
+                tick.ts_init = ts_init.unwrap_or(tick.ts_event);
+                Ok(tick)
             })
             .collect()
     }
@@ -1654,6 +2041,263 @@ impl LighterHttpClient {
     }
 }
 
+struct BinaryOptionTradePageFilter<'a> {
+    instrument: &'a InstrumentAny,
+    start_nanos: Option<UnixNanos>,
+    end_nanos: Option<UnixNanos>,
+    limit: Option<usize>,
+}
+
+fn collect_binary_option_trade_page(
+    trades: &[LighterTrade],
+    filter: &BinaryOptionTradePageFilter<'_>,
+    seen_trade_ids: &mut AHashSet<TradeId>,
+    ticks: &mut Vec<TradeTick>,
+) -> LighterHttpResult<(Option<i64>, bool)> {
+    let mut oldest_ms: Option<i64> = None;
+    for trade in trades {
+        oldest_ms = Some(oldest_ms.map_or(trade.timestamp, |prev| prev.min(trade.timestamp)));
+
+        if trade.trade_type == LighterTradeType::MarketSettlement {
+            continue;
+        }
+
+        // Use historical `ts_event` as `ts_init` so `DataEngine` merges multi-page
+        // descending responses chronologically and preserves ticks during bounded
+        // `trim_to_bounds` checks.
+        let mut tick = parse_trade_tick(trade, filter.instrument, UnixNanos::default())
+            .map_err(LighterHttpError::from)?;
+        tick.ts_init = tick.ts_event;
+
+        if !seen_trade_ids.insert(tick.trade_id) {
+            continue;
+        }
+
+        let out_of_range = filter.end_nanos.is_some_and(|end| tick.ts_event > end)
+            || filter
+                .start_nanos
+                .is_some_and(|start| tick.ts_event < start);
+
+        if out_of_range {
+            continue;
+        }
+
+        ticks.push(tick);
+
+        if filter.limit.is_some_and(|max| ticks.len() >= max) {
+            return Ok((oldest_ms, true));
+        }
+    }
+
+    Ok((oldest_ms, false))
+}
+
+enum EventsPaginationTarget {
+    None,
+    EventIds(AHashSet<i64>),
+    MarketIds(AHashSet<i64>),
+}
+
+impl EventsPaginationTarget {
+    fn from_query(query: &LighterEventsQuery) -> Self {
+        if !query.event_ids.is_empty() {
+            Self::EventIds(query.event_ids.iter().copied().collect())
+        } else if !query.market_ids.is_empty() {
+            Self::MarketIds(query.market_ids.iter().copied().collect())
+        } else {
+            Self::None
+        }
+    }
+
+    fn record_event(&mut self, event: &LighterEvent) {
+        match self {
+            Self::None => {}
+            Self::EventIds(remaining) => {
+                remaining.remove(&event.event_id);
+            }
+            Self::MarketIds(remaining) => {
+                for book in &event.order_books {
+                    remaining.remove(&book.order_book.market_id);
+                }
+            }
+        }
+    }
+
+    fn is_satisfied(&self) -> bool {
+        match self {
+            Self::None => false,
+            Self::EventIds(remaining) | Self::MarketIds(remaining) => remaining.is_empty(),
+        }
+    }
+}
+
+fn candle_page_may_omit_start(candles: &[LighterCandle], start_ms: i64, boundary_ms: i64) -> bool {
+    // The extra close can take the place of the first candle when the venue fills the page
+    candles.len() >= usize::from(LIGHTER_CANDLES_MAX_LIMIT)
+        && candles.iter().any(|candle| candle.timestamp >= boundary_ms)
+        && candles.iter().all(|candle| candle.timestamp > start_ms)
+}
+
+fn parse_bars_in_range(
+    candles: &[LighterCandle],
+    instrument: &InstrumentAny,
+    bar_type: BarType,
+    interval_ms: i64,
+    range_ms: Range<i64>,
+) -> LighterHttpResult<Vec<Bar>> {
+    let mut page = Vec::with_capacity(candles.len());
+
+    for candle in candles {
+        let has_positive_ohlc = candle.open > Decimal::ZERO
+            && candle.high > Decimal::ZERO
+            && candle.low > Decimal::ZERO
+            && candle.close > Decimal::ZERO;
+
+        if !has_positive_ohlc {
+            log::warn!(
+                "Skipping Lighter candle at timestamp {} with non-positive OHLC values",
+                candle.timestamp,
+            );
+            continue;
+        }
+
+        let mut bar = parse_candle_bar(candle, bar_type, instrument, UnixNanos::default())?;
+        let close_ms = bar.ts_event.as_millis().cast_signed() + interval_ms;
+        if range_ms.contains(&close_ms) {
+            bar.ts_init = UnixNanos::from_millis(close_ms.cast_unsigned());
+            page.push(bar);
+        }
+    }
+
+    page.sort_by_key(|bar| bar.ts_event);
+    page.dedup_by_key(|bar| bar.ts_event);
+    Ok(page)
+}
+
+fn parse_funding_rates_in_range(
+    fundings: &[LighterFunding],
+    instrument_id: InstrumentId,
+    interval: Option<u16>,
+    range_ms: Range<i64>,
+) -> LighterHttpResult<Vec<FundingRateUpdate>> {
+    let mut page = Vec::with_capacity(fundings.len());
+
+    for funding in fundings {
+        let mut update =
+            parse_funding_rate_update(funding, instrument_id, interval, UnixNanos::default())?;
+
+        if range_ms.contains(&update.ts_event.as_millis().cast_signed()) {
+            update.ts_init = update.ts_event;
+            page.push(update);
+        }
+    }
+
+    page.sort_by_key(|rate| rate.ts_event);
+    Ok(page)
+}
+
+struct HistoryRange {
+    start_ms: i64,
+    end_ms: i64,
+    limit: HistoryLimit,
+}
+
+enum HistoryLimit {
+    Earliest(Option<usize>),
+    Latest(usize),
+}
+
+impl HistoryRange {
+    fn new(
+        start: Option<Timestamp>,
+        end: Option<Timestamp>,
+        now: Timestamp,
+        limit: Option<usize>,
+        default_limit: usize,
+        interval_ms: i64,
+        data_type: &str,
+    ) -> LighterHttpResult<Option<Self>> {
+        if let (Some(start), Some(end)) = (start, end)
+            && start > end
+        {
+            return Err(LighterHttpError::Parse(format!(
+                "invalid {data_type} request range: start={start}, end={end}",
+            )));
+        }
+
+        let end = end.unwrap_or(now).min(now);
+        if end < Timestamp::UNIX_EPOCH || start.is_some_and(|start| start > end) {
+            return Ok(None);
+        }
+
+        let limit = limit.filter(|n| *n > 0);
+        let end_ms = end.as_millisecond();
+
+        let (start_ms, limit) = if let Some(start) = start {
+            let extra_ms = start.subsec_nanosecond() % NANOSECONDS_IN_MILLISECOND as i32 > 0;
+
+            (
+                (start.as_millisecond() + i64::from(extra_ms)).max(0),
+                HistoryLimit::Earliest(limit),
+            )
+        } else {
+            let limit = limit.unwrap_or(default_limit);
+            let lookback = i64::try_from(limit.saturating_add(1)).unwrap_or(i64::MAX);
+            let start_ms = end_ms
+                .saturating_sub(interval_ms.saturating_mul(lookback))
+                .max(0);
+            (start_ms, HistoryLimit::Latest(limit))
+        };
+
+        Ok((start_ms <= end_ms).then_some(Self {
+            start_ms,
+            end_ms: end_ms + 1,
+            limit,
+        }))
+    }
+
+    fn page_ends_ms(&self, end_ms: i64) -> (i64, i64) {
+        let end_ms = end_ms.min(self.end_ms);
+        let second_ms = MILLISECONDS_IN_SECOND.cast_signed();
+
+        // Lighter rejects query bounds within the same second
+        let query_end_ms = (end_ms + second_ms - 1) / second_ms * second_ms;
+        (query_end_ms.min(self.end_ms), query_end_ms)
+    }
+
+    fn limit_reached(&self, rows: usize) -> bool {
+        self.remaining(rows) == 0
+    }
+
+    fn remaining(&self, rows: usize) -> usize {
+        match self.limit {
+            HistoryLimit::Earliest(Some(limit)) => limit.saturating_sub(rows),
+            _ => usize::MAX,
+        }
+    }
+
+    fn retain_latest<T>(&self, rows: &mut Vec<T>) {
+        if let HistoryLimit::Latest(limit) = self.limit {
+            rows.drain(..rows.len().saturating_sub(limit));
+        }
+    }
+
+    fn finish(
+        &self,
+        rows: usize,
+        cursor_ms: i64,
+        pages: usize,
+        page_cap: usize,
+        data_type: &'static str,
+    ) -> LighterHttpResult<()> {
+        if pages >= page_cap && cursor_ms < self.end_ms && !self.limit_reached(rows) {
+            return Err(LighterHttpError::HistoryIncomplete { data_type, pages });
+        }
+
+        Ok(())
+    }
+}
+
 fn venue_error(code: i32, message: Option<&str>, default_message: &str) -> LighterHttpError {
     LighterHttpError::Venue {
         code: i64::from(code),
@@ -1663,9 +2307,59 @@ fn venue_error(code: i32, message: Option<&str>, default_message: &str) -> Light
 
 #[cfg(test)]
 mod tests {
+    use nautilus_model::{
+        data::BarSpecification,
+        enums::{AggregationSource, BarAggregation, PriceType},
+    };
     use rstest::rstest;
 
     use super::*;
+
+    #[rstest]
+    #[case::reversed_future_bounds(4_000, 3_000, true)]
+    #[case::equal_future_bounds(3_000, 3_000, false)]
+    #[case::valid_future_range(3_000, 4_000, false)]
+    fn test_history_range_distinguishes_invalid_and_empty_requests(
+        #[case] start_ms: i64,
+        #[case] end_ms: i64,
+        #[case] invalid: bool,
+    ) {
+        let start = Timestamp::from_millisecond(start_ms).unwrap();
+        let end = Timestamp::from_millisecond(end_ms).unwrap();
+        let now = Timestamp::from_millisecond(2_000).unwrap();
+        let result = HistoryRange::new(Some(start), Some(end), now, None, 10, 1_000, "bar");
+        if invalid {
+            let Some(LighterHttpError::Parse(message)) = result.err() else {
+                panic!("expected a history range parse error");
+            };
+
+            assert_eq!(
+                message,
+                format!("invalid bar request range: start={start}, end={end}")
+            );
+        } else {
+            assert!(result.is_ok_and(|range| range.is_none()));
+        }
+    }
+
+    #[rstest]
+    #[case::exact_millisecond(1_000_000_000, 1_000_000_000, Some(1_000..1_001))]
+    #[case::inside_millisecond(1_000_000_001, 1_000_999_999, None)]
+    #[case::fractional_bounds(1_000_000_001, 1_002_999_999, Some(1_001..1_003))]
+    fn test_history_range_preserves_inclusive_bounds(
+        #[case] start_ns: i128,
+        #[case] end_ns: i128,
+        #[case] expected: Option<Range<i64>>,
+    ) {
+        let start = Timestamp::from_nanosecond(start_ns).unwrap();
+        let end = Timestamp::from_nanosecond(end_ns).unwrap();
+        let now = Timestamp::from_second(2).unwrap();
+        let range = HistoryRange::new(Some(start), Some(end), now, None, 10, 1_000, "bar")
+            .unwrap()
+            .map(|range| range.start_ms..range.end_ms);
+
+        assert_eq!(range, expected);
+    }
 
     #[rstest]
     fn test_parse_response_does_not_register_live_markets() {
@@ -1696,5 +2390,94 @@ mod tests {
             LighterRawHttpClient::rate_limit_keys(endpoint),
             vec![LIGHTER_REST_BUCKET.to_string(), route.to_string()],
         );
+    }
+
+    #[tokio::test]
+    async fn test_request_bars_rejects_binary_option_instrument() {
+        let client = LighterHttpClient::new(LighterEnvironment::Mainnet, None, 10, None).unwrap();
+        let fixture = include_str!("../../test_data/http_binary_option_events.json");
+        let events: LighterEvents = serde_json::from_str(fixture).unwrap();
+        let parsed = client
+            .parse_binary_option_events_with_lifecycle(&events.events, None, true)
+            .unwrap();
+        let (bo_instrument, _) = &parsed[0];
+
+        let bar_type = BarType::new(
+            bo_instrument.id(),
+            BarSpecification::new(1, BarAggregation::Minute, PriceType::Last),
+            AggregationSource::External,
+        );
+
+        let err = client
+            .request_bars(bo_instrument, bar_type, None, None, None)
+            .await
+            .unwrap_err();
+        assert!(
+            err.to_string().contains("binary option"),
+            "expected binary option rejection, was: {err}",
+        );
+    }
+
+    #[rstest]
+    fn test_collect_binary_option_trade_page_filters_range_dedups_and_enforces_limit() {
+        let client = LighterHttpClient::new(LighterEnvironment::Mainnet, None, 10, None).unwrap();
+        let fixture = include_str!("../../test_data/http_binary_option_events.json");
+        let events: LighterEvents = serde_json::from_str(fixture).unwrap();
+        let parsed = client
+            .parse_binary_option_events_with_lifecycle(&events.events, None, true)
+            .unwrap();
+        let (bo_instrument, _) = &parsed[0];
+
+        let make_trade = |trade_id: i64, ts_ms: i64, kind: &str, price: &str| -> LighterTrade {
+            serde_json::from_value(serde_json::json!({
+                "trade_id": trade_id,
+                "tx_hash": "0x01",
+                "type": kind,
+                "market_id": 4331,
+                "size": "1.000",
+                "price": price,
+                "usd_amount": price,
+                "ask_id": 10,
+                "bid_id": 11,
+                "ask_client_id": 0,
+                "bid_client_id": 0,
+                "ask_account_id": 1,
+                "bid_account_id": 2,
+                "is_maker_ask": true,
+                "block_height": 100,
+                "timestamp": ts_ms,
+                "transaction_time": ts_ms * 1_000
+            }))
+            .unwrap()
+        };
+
+        let page = vec![
+            make_trade(105, 5_000, "trade", "0.550"), // after end_nanos
+            make_trade(104, 4_000, "market-settlement", "0.393"), // settlement row skipped
+            make_trade(103, 3_500, "trade", "0.530"), // included (1)
+            make_trade(103, 3_500, "trade", "0.530"), // duplicate skipped
+            make_trade(102, 2_500, "trade", "0.520"), // included (2) -> hits limit
+            make_trade(101, 1_000, "trade", "0.510"), // after limit
+        ];
+
+        let filter = BinaryOptionTradePageFilter {
+            instrument: bo_instrument,
+            start_nanos: Some(UnixNanos::from(2_000_000_000)),
+            end_nanos: Some(UnixNanos::from(4_500_000_000)),
+            limit: Some(2),
+        };
+
+        let mut seen = AHashSet::new();
+        let mut ticks = Vec::new();
+        let (oldest_ms, limit_reached) =
+            collect_binary_option_trade_page(&page, &filter, &mut seen, &mut ticks).unwrap();
+
+        assert_eq!(oldest_ms, Some(2_500));
+        assert!(limit_reached);
+        assert_eq!(ticks.len(), 2);
+        assert_eq!(ticks[0].trade_id.as_str(), "103");
+        assert_eq!(ticks[0].ts_init, ticks[0].ts_event);
+        assert_eq!(ticks[1].trade_id.as_str(), "102");
+        assert_eq!(ticks[1].ts_init, ticks[1].ts_event);
     }
 }

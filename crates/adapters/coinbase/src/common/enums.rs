@@ -20,16 +20,16 @@ use strum::{AsRefStr, Display, EnumIter, EnumString};
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[cfg_attr(
     feature = "python",
+    pyo3_stub_gen::derive::gen_stub_pyclass_enum(module = "nautilus_trader.adapters.coinbase")
+)]
+#[cfg_attr(
+    feature = "python",
     pyo3::pyclass(
         module = "nautilus_trader.adapters.coinbase",
         eq,
         from_py_object,
         rename_all = "SCREAMING_SNAKE_CASE"
     )
-)]
-#[cfg_attr(
-    feature = "python",
-    pyo3_stub_gen::derive::gen_stub_pyclass_enum(module = "nautilus_trader.adapters.coinbase")
 )]
 pub enum CoinbaseEnvironment {
     /// Production environment.
@@ -180,6 +180,10 @@ pub enum CoinbaseOrderPlacementSource {
 #[strum(serialize_all = "SCREAMING_SNAKE_CASE")]
 #[cfg_attr(
     feature = "python",
+    pyo3_stub_gen::derive::gen_stub_pyclass_enum(module = "nautilus_trader.adapters.coinbase")
+)]
+#[cfg_attr(
+    feature = "python",
     pyo3::pyclass(
         module = "nautilus_trader.adapters.coinbase",
         eq,
@@ -188,10 +192,6 @@ pub enum CoinbaseOrderPlacementSource {
         from_py_object,
         rename_all = "SCREAMING_SNAKE_CASE"
     )
-)]
-#[cfg_attr(
-    feature = "python",
-    pyo3_stub_gen::derive::gen_stub_pyclass_enum(module = "nautilus_trader.adapters.coinbase")
 )]
 pub enum CoinbaseMarginType {
     #[serde(alias = "Cross")]
@@ -225,6 +225,8 @@ pub enum CoinbaseProductVenue {
     Cbe,
     /// Futures Commission Merchant (futures/perpetuals).
     Fcm,
+    #[serde(other)]
+    Other,
 }
 
 /// Coinbase FCM trading session state.
@@ -236,6 +238,8 @@ pub enum CoinbaseFcmTradingSessionState {
     #[serde(rename = "FCM_TRADING_SESSION_STATE_OPEN")]
     #[strum(serialize = "FCM_TRADING_SESSION_STATE_OPEN")]
     Open,
+    #[serde(other)]
+    Unknown,
 }
 
 /// Coinbase FCM trading session closed reason.
@@ -247,6 +251,8 @@ pub enum CoinbaseFcmTradingSessionClosedReason {
     #[serde(rename = "FCM_TRADING_SESSION_CLOSED_REASON_EXCHANGE_MAINTENANCE")]
     #[strum(serialize = "FCM_TRADING_SESSION_CLOSED_REASON_EXCHANGE_MAINTENANCE")]
     ExchangeMaintenance,
+    #[serde(other)]
+    Other,
 }
 
 /// Coinbase risk management owner.
@@ -357,6 +363,8 @@ pub enum CoinbaseFuturesAssetType {
     #[serde(rename = "FUTURES_ASSET_TYPE_STOCKS")]
     #[strum(serialize = "FUTURES_ASSET_TYPE_STOCKS")]
     Stocks,
+    #[serde(other)]
+    Other,
 }
 
 /// Coinbase fill liquidity indicator.
@@ -395,6 +403,7 @@ pub enum CoinbaseGranularity {
     TwoHour,
     SixHour,
     OneDay,
+    FourHour,
 }
 
 /// Coinbase WebSocket channel type.

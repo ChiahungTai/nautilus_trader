@@ -19,18 +19,10 @@
 //! including linear and quadratic interpolation functions commonly used in financial
 //! data processing and analysis.
 //!
-//! # Epsilon Values
+//! # Interpolation Stability
 //!
-//! Two epsilon thresholds are used in this module:
-//!
-//! - **`f64::EPSILON * 2.0` (~4.44e-16), scaled by magnitude:** Used for detecting
-//!   near-coincident abscissas in `linear_weight` and `quad_polynomial` to prevent
-//!   division instability. The threshold scales with `max(1, |x1|, |x2|)` so that
-//!   large-magnitude inputs whose difference is below their floating-point
-//!   resolution are also rejected.
-//!
-//! - **`1e-8`:** Used in `quadratic_interpolation` for detecting exact sample points.
-//!   This is an application-level threshold appropriate for typical financial data.
+//! [`linear_weight`] and [`quad_polynomial`] panic when [`too_close_for_interpolation`]
+//! detects abscissas too close for stable interpolation.
 
 /// Macro for approximate floating-point equality comparison.
 ///
@@ -84,12 +76,12 @@ pub fn linear_weight(x1: f64, x2: f64, x: f64) -> f64 {
 
 /// Performs linear interpolation using a weight factor.
 ///
-/// Given ordinates `y1` and `y2` and a weight `x1_diff`, computes the
-/// interpolated value using the formula: `y1 + x1_diff * (y2 - y1)`.
+/// Given ordinates `y1` and `y2` and a `weight`, computes the
+/// interpolated value using the formula: `y1 + weight * (y2 - y1)`.
 #[inline]
 #[must_use]
-pub fn linear_weighting(y1: f64, y2: f64, x1_diff: f64) -> f64 {
-    x1_diff.mul_add(y2 - y1, y1)
+pub fn linear_weighting(y1: f64, y2: f64, weight: f64) -> f64 {
+    weight.mul_add(y2 - y1, y1)
 }
 
 /// Finds the position for interpolation in a sorted array.
@@ -102,17 +94,11 @@ pub fn linear_weighting(y1: f64, y2: f64, x1_diff: f64) -> f64 {
 /// - For empty arrays, returns 0
 /// - For single-element arrays, always returns index 0, regardless of whether `x > xs[0]`
 /// - For values below the minimum, returns 0
-/// - For values at or above the maximum, returns `xs.len() - 1`
+/// - For values above the maximum, returns `xs.len() - 1`
 #[inline]
 #[must_use]
 pub fn pos_search(x: f64, xs: &[f64]) -> usize {
-    if xs.is_empty() {
-        return 0;
-    }
-
-    let n_elem = xs.len();
-    let pos = xs.partition_point(|&val| val < x);
-    pos.saturating_sub(1).min(n_elem - 1)
+    xs.partition_point(|&val| val < x).saturating_sub(1)
 }
 
 /// Evaluates the quadratic Lagrange polynomial defined by three points.
@@ -156,13 +142,19 @@ pub fn quad_polynomial(x: f64, x0: f64, x1: f64, x2: f64, y0: f64, y1: f64, y2: 
 
 /// Performs quadratic interpolation for the point `x` given vectors of abscissas `xs` and ordinates `ys`.
 ///
+/// `xs` must be sorted in ascending order. The result for unsorted `xs` is meaningless.
+/// When `x` equals an abscissa in `xs`, the function returns the corresponding ordinate.
+/// A point at or beyond either end of `xs` returns that end's ordinate.
+///
 /// # Panics
 ///
-/// Panics if `xs.len() < 3` or `xs.len() != ys.len()`.
+/// Panics if:
+/// - The length of `xs` is less than 3 or differs from the length of `ys`.
+/// - The point `x` is NaN, or a value that the polynomial evaluation uses is non-finite.
+/// - Two abscissas that the polynomial evaluation uses are too close for stable interpolation.
 #[must_use]
 pub fn quadratic_interpolation(x: f64, xs: &[f64], ys: &[f64]) -> f64 {
     let n_elem = xs.len();
-    let epsilon = 1e-8;
 
     assert!(
         n_elem >= 3,
@@ -179,8 +171,9 @@ pub fn quadratic_interpolation(x: f64, xs: &[f64], ys: &[f64]) -> f64 {
     }
 
     let pos = pos_search(x, xs);
-    if (xs[pos] - x).abs() < epsilon {
-        return ys[pos];
+    #[allow(clippy::float_cmp, reason = "only exact samples bypass interpolation")]
+    if x == xs[pos + 1] {
+        return ys[pos + 1];
     }
 
     if pos == 0 {
@@ -437,6 +430,29 @@ mod tests {
             let result = quadratic_interpolation(x, &xs, &ys);
             assert!(approx_eq!(f64, result, ys[i], epsilon = 1e-6));
         }
+    }
+
+    #[rstest]
+    fn test_quadratic_interpolation_preserves_close_sample() {
+        let xs = [0.0, 1e-9, 2e-9];
+        let ys = [0.02, 0.03, 0.04];
+
+        let result = quadratic_interpolation(xs[1], &xs, &ys);
+
+        assert_eq!(result.to_bits(), ys[1].to_bits());
+    }
+
+    #[rstest]
+    #[case(0.5, 0.025)]
+    #[case(1.5, 0.035)]
+    fn test_quadratic_interpolation_close_samples(#[case] offset: f64, #[case] expected: f64) {
+        let step = 2.0_f64.powi(-28);
+        let xs = [0.25, 0.25 + step, 0.25 + 2.0 * step];
+        let ys = [0.02, 0.03, 0.04];
+
+        let result = quadratic_interpolation(xs[0] + offset * step, &xs, &ys);
+
+        assert!(approx_eq!(f64, result, expected, epsilon = f64::EPSILON));
     }
 
     #[rstest]

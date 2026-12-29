@@ -23,6 +23,8 @@ use serde::{Deserialize, Serialize};
 use smallvec::SmallVec;
 
 use super::{ARROW_TIMESTAMP_NANOSECOND, HasTsInit, order::BookOrder};
+#[cfg(any(test, feature = "test-support", feature = "python"))]
+use crate::types::{Price, Quantity};
 use crate::{
     enums::OrderSide,
     identifiers::InstrumentId,
@@ -169,16 +171,16 @@ impl OrderBookDepth {
         BC: IntoIterator<Item = u32>,
         AC: IntoIterator<Item = u32>,
     {
-        let bids = bids
+        let mut bids = bids
             .into_iter()
             .collect::<SmallVec<[BookOrder; DEPTH_INLINE_LEN]>>();
-        let asks = asks
+        let mut asks = asks
             .into_iter()
             .collect::<SmallVec<[BookOrder; DEPTH_INLINE_LEN]>>();
-        let bid_counts = bid_counts
+        let mut bid_counts = bid_counts
             .into_iter()
             .collect::<SmallVec<[u32; DEPTH_INLINE_LEN]>>();
-        let ask_counts = ask_counts
+        let mut ask_counts = ask_counts
             .into_iter()
             .collect::<SmallVec<[u32; DEPTH_INLINE_LEN]>>();
         anyhow::ensure!(
@@ -189,30 +191,40 @@ impl OrderBookDepth {
             asks.len() == ask_counts.len(),
             "ask order and count lengths must match"
         );
-        let (bids, bid_counts): (
-            SmallVec<[BookOrder; DEPTH_INLINE_LEN]>,
-            SmallVec<[u32; DEPTH_INLINE_LEN]>,
-        ) = bids
-            .into_iter()
-            .zip(bid_counts)
-            .filter(|(order, _)| is_depth_level_present(order))
-            .unzip();
-        let (asks, ask_counts): (
-            SmallVec<[BookOrder; DEPTH_INLINE_LEN]>,
-            SmallVec<[u32; DEPTH_INLINE_LEN]>,
-        ) = asks
-            .into_iter()
-            .zip(ask_counts)
-            .filter(|(order, _)| is_depth_level_present(order))
-            .unzip();
-        anyhow::ensure!(
-            bids.iter().all(|order| order.side == Some(OrderSide::Buy)),
-            "bid levels must have Buy side"
-        );
-        anyhow::ensure!(
-            asks.iter().all(|order| order.side == Some(OrderSide::Sell)),
-            "ask levels must have Sell side"
-        );
+
+        for (orders, counts, side, message) in [
+            (
+                &mut bids,
+                &mut bid_counts,
+                OrderSide::Buy,
+                "bid levels must have Buy side",
+            ),
+            (
+                &mut asks,
+                &mut ask_counts,
+                OrderSide::Sell,
+                "ask levels must have Sell side",
+            ),
+        ] {
+            let mut padded = false;
+
+            for order in orders.iter() {
+                if is_depth_level_present(order) {
+                    anyhow::ensure!(order.side == Some(side), message);
+                } else {
+                    padded = true;
+                }
+            }
+
+            if padded {
+                (*orders, *counts) = orders
+                    .iter()
+                    .copied()
+                    .zip(counts.iter().copied())
+                    .filter(|(order, _)| is_depth_level_present(order))
+                    .unzip();
+            }
+        }
 
         Ok(Self {
             instrument_id,
@@ -259,6 +271,60 @@ impl OrderBookDepth {
         );
         metadata
     }
+
+    #[cfg(any(test, feature = "test-support", feature = "python"))]
+    pub(crate) fn stub(levels: usize) -> Self {
+        let instrument_id = InstrumentId::from("AAPL.XNAS");
+        let flags = 0;
+        let sequence = 0;
+        let ts_event = 1;
+        let ts_init = 2;
+
+        let mut bids = SmallVec::<[BookOrder; DEPTH_INLINE_LEN]>::with_capacity(levels);
+        let mut asks = SmallVec::<[BookOrder; DEPTH_INLINE_LEN]>::with_capacity(levels);
+
+        let mut price = 99.00;
+        let mut quantity = 100.0;
+
+        for i in 0..levels {
+            bids.push(BookOrder::new(
+                OrderSide::Buy,
+                Price::new(price, 2),
+                Quantity::new(quantity, 0),
+                (i + 1) as u64,
+            ));
+
+            price -= 1.0;
+            quantity += 100.0;
+        }
+
+        let mut price = 100.00;
+        let mut quantity = 100.0;
+
+        for i in 0..levels {
+            asks.push(BookOrder::new(
+                OrderSide::Sell,
+                Price::new(price, 2),
+                Quantity::new(quantity, 0),
+                (i + levels + 1) as u64,
+            ));
+
+            price += 1.0;
+            quantity += 100.0;
+        }
+
+        Self::new(
+            instrument_id,
+            bids,
+            asks,
+            std::iter::repeat_n(1, levels),
+            std::iter::repeat_n(1, levels),
+            flags,
+            sequence,
+            ts_event.into(),
+            ts_init.into(),
+        )
+    }
 }
 
 /// Returns whether an order represents a populated depth level.
@@ -270,7 +336,6 @@ pub fn is_depth_level_present(order: &BookOrder) -> bool {
         && order.size.is_positive()
 }
 
-// TODO: Exact format for Debug and Display TBD
 impl Display for OrderBookDepth {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         write!(
@@ -405,24 +470,28 @@ mod tests {
     #[case::size(false)]
     fn test_depths_drop_partial_undefined_level(#[case] price_undefined: bool) {
         let instrument_id = InstrumentId::from("AUD/USD.SIM");
+
         let bid = BookOrder::new(
             OrderSide::Buy,
             Price::from("1.23"),
             Quantity::from("100.00"),
             1,
         );
+
         let ask = BookOrder::new(
             OrderSide::Sell,
             Price::from("1.24"),
             Quantity::from("100.00"),
             2,
         );
+
         let mut asks = [ask; DEPTH10_LEN];
         if price_undefined {
             asks[1].price = Price::from_raw(PRICE_UNDEF, 0);
         } else {
             asks[1].size = Quantity::from_raw(QUANTITY_UNDEF, 0);
         }
+
         let depth = OrderBookDepth::new(
             instrument_id,
             [bid; DEPTH10_LEN],
@@ -434,6 +503,7 @@ mod tests {
             1.into(),
             1.into(),
         );
+
         let expected = OrderBookDepth::new(
             instrument_id,
             [bid; DEPTH10_LEN],
@@ -517,6 +587,33 @@ mod tests {
             result.unwrap_err().to_string(),
             "ask levels must have Sell side",
         );
+    }
+
+    #[rstest]
+    #[case::ask_length_first("1", vec![], "ask order and count lengths must match")]
+    #[case::bid_side_first("1", vec![2], "bid levels must have Buy side")]
+    #[case::skip_empty_bid("0", vec![2], "ask levels must have Sell side")]
+    fn test_order_book_depths_new_checked_error_order(
+        #[case] bid_size: &str,
+        #[case] ask_counts: Vec<u32>,
+        #[case] expected: &str,
+    ) {
+        let bid = create_test_book_order(OrderSide::Sell, "1.0500", bid_size, 1);
+        let ask = create_test_book_order(OrderSide::Buy, "1.0501", "10", 2);
+
+        let result = OrderBookDepth::new_checked(
+            InstrumentId::from("EURUSD.SIM"),
+            [bid],
+            [ask],
+            [1],
+            ask_counts,
+            0,
+            0,
+            UnixNanos::from(1),
+            UnixNanos::from(2),
+        );
+
+        assert_eq!(result.unwrap_err().to_string(), expected);
     }
 
     #[rstest]
@@ -738,6 +835,7 @@ mod tests {
         let inline = create_test_depth();
         let bid = inline.bids[0];
         let ask = inline.asks[0];
+
         let spilled = OrderBookDepth::new(
             inline.instrument_id,
             vec![bid; 25],
@@ -765,12 +863,20 @@ mod tests {
     #[rstest]
     fn test_order_book_depths_debug() {
         let depth = create_test_depth();
-        let debug_str = format!("{depth:?}");
 
-        assert!(debug_str.contains("OrderBookDepth"));
-        assert!(debug_str.contains("EURUSD.SIM"));
-        assert!(debug_str.contains("flags: 32"));
-        assert!(debug_str.contains("sequence: 12345"));
+        let expected = format!(
+            "OrderBookDepth {{ instrument_id: {:?}, bids: {:?}, asks: {:?}, bid_counts: {:?}, \
+             ask_counts: {:?}, flags: 32, sequence: 12345, ts_event: {:?}, ts_init: {:?} }}",
+            depth.instrument_id,
+            depth.bids,
+            depth.asks,
+            depth.bid_counts,
+            depth.ask_counts,
+            depth.ts_event,
+            depth.ts_init,
+        );
+
+        assert_eq!(format!("{depth:?}"), expected);
     }
 
     #[rstest]
@@ -1040,10 +1146,29 @@ mod tests {
         assert_eq!(depth.asks[0].price, Price::from("100.0"));
         assert_eq!(depth.bids[0].price, Price::from("99.0"));
         assert_eq!(depth.bids[9].price, Price::from("90.0"));
-        assert_eq!(depth.bid_counts.len(), 10);
-        assert_eq!(depth.ask_counts.len(), 10);
-        assert_eq!(depth.bid_counts[0], 1);
-        assert_eq!(depth.ask_counts[0], 1);
+        assert_eq!(depth.bid_counts.as_slice(), &[1; 10]);
+        assert_eq!(depth.ask_counts.as_slice(), &[1; 10]);
+        assert_eq!(
+            depth
+                .bids
+                .iter()
+                .map(|order| order.order_id)
+                .collect::<Vec<_>>(),
+            (1..=10).collect::<Vec<_>>(),
+        );
+        assert_eq!(
+            depth
+                .asks
+                .iter()
+                .map(|order| order.order_id)
+                .collect::<Vec<_>>(),
+            (11..=20).collect::<Vec<_>>(),
+        );
+
+        for order in depth.bids.iter().chain(&depth.asks) {
+            assert_eq!((order.price.precision, order.size.precision), (2, 0));
+        }
+
         assert_eq!(depth.flags, 0);
         assert_eq!(depth.sequence, 0);
         assert_eq!(depth.ts_event, UnixNanos::from(1));

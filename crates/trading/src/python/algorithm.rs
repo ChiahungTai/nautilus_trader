@@ -83,10 +83,43 @@ use crate::{
     algorithm::{
         EmulatedOrderSubmissionError, ExecutionAlgorithm, ExecutionAlgorithmConfig,
         ExecutionAlgorithmCore, ExecutionAlgorithmNative, ImportableExecutionAlgorithmConfig,
-        Primary, begin_execute, maintain_order_event, maintain_position_event,
+        Primary, SplitAlgorithm, TwapAlgorithm, begin_execute, maintain_order_event,
+        maintain_position_event, with_denials,
     },
+    native_component_class,
     python::delivery::{Backend, Callback, Event, call_aggregate_hook, call_specific_hook},
 };
+
+native_component_class!(
+    /// Execution algorithm which splits orders into quantity-capped slices and runs in Rust.
+    ///
+    /// The execution algorithm ID defaults to `SPLIT`.
+    PySplitAlgorithm,
+    "SplitAlgorithm",
+    "nautilus_trader.trading",
+    ExecutionAlgorithmConfig,
+    SplitAlgorithm,
+    |config| Ok(SplitAlgorithm::new(config)),
+);
+
+native_component_class!(
+    /// Time-weighted average price (TWAP) execution algorithm, which runs in Rust.
+    ///
+    /// The config must set `exec_algorithm_id`.
+    PyTwapAlgorithm,
+    "TwapAlgorithm",
+    "nautilus_trader.trading",
+    ExecutionAlgorithmConfig,
+    TwapAlgorithm,
+    |config: ExecutionAlgorithmConfig| {
+        if config.exec_algorithm_id.is_none() {
+            return Err(to_pyvalue_err(
+                "TwapAlgorithm config requires `exec_algorithm_id`",
+            ));
+        }
+        Ok(TwapAlgorithm::new(config))
+    },
+);
 
 /// Inner state of `PyExecutionAlgorithm`, shared by the Python and Rust registries.
 pub struct PyExecutionAlgorithmInner {
@@ -154,6 +187,7 @@ impl Debug for PyExecutionAlgorithmInner {
 
 /// Python-facing wrapper for execution algorithms.
 #[allow(non_camel_case_types)]
+#[pyo3_stub_gen::derive::gen_stub_pyclass(module = "nautilus_trader.trading")]
 #[pyo3::pyclass(
     module = "nautilus_trader.trading",
     name = "ExecutionAlgorithm",
@@ -161,7 +195,6 @@ impl Debug for PyExecutionAlgorithmInner {
     subclass,
     weakref
 )]
-#[pyo3_stub_gen::derive::gen_stub_pyclass(module = "nautilus_trader.trading")]
 #[derive(Clone)]
 pub struct PyExecutionAlgorithm {
     inner: Rc<UnsafeCell<PyExecutionAlgorithmInner>>,
@@ -493,7 +526,7 @@ impl ExecutionAlgorithm for PyExecutionAlgorithmInner {
     }
 
     fn run_execute(entry: &ActorEntry<Self>, command: TradingCommand) -> anyhow::Result<()> {
-        match entry.step(|algo| begin_execute(algo, command))?? {
+        match with_denials(|events| entry.step(|algo| begin_execute(algo, command, events))?)? {
             Some(primary) => Self::call_primary_hook(entry, primary),
             None => Ok(()),
         }
@@ -505,12 +538,6 @@ impl ExecutionAlgorithm for PyExecutionAlgorithmInner {
     }
 
     fn on_stop(&mut self) -> anyhow::Result<()> {
-        Ok(())
-    }
-
-    fn on_reset(&mut self) -> anyhow::Result<()> {
-        self.unsubscribe_all_strategy_events();
-        self.core.reset();
         Ok(())
     }
 
@@ -681,8 +708,8 @@ impl Backend for PyExecutionAlgorithmInner {
     }
 }
 
-#[pyo3::pymethods]
 #[pyo3_stub_gen::derive::gen_stub_pymethods]
+#[pyo3::pymethods]
 #[allow(
     clippy::large_types_passed_by_value,
     reason = "PyO3 callbacks accept Python-owned event values"
@@ -690,6 +717,7 @@ impl Backend for PyExecutionAlgorithmInner {
 impl PyExecutionAlgorithm {
     /// Creates a new [`PyExecutionAlgorithm`] instance.
     #[new]
+    #[gen_stub(override_return_type(type_repr = "typing.Self", imports = ("typing",)))]
     #[pyo3(signature = (config=None))]
     fn py_new(config: Option<Py<PyAny>>) -> Self {
         let algorithm_config = config
@@ -1483,11 +1511,12 @@ impl PyExecutionAlgorithm {
     }
 }
 
-#[pyo3::pymethods]
 #[pyo3_stub_gen::derive::gen_stub_pymethods]
+#[pyo3::pymethods]
 impl ExecutionAlgorithmConfig {
     /// Configuration for an execution algorithm.
     #[new]
+    #[gen_stub(override_return_type(type_repr = "typing.Self", imports = ("typing",)))]
     #[pyo3(signature = (
         exec_algorithm_id=None,
         use_hyphens_in_client_order_ids=None,
@@ -1543,8 +1572,8 @@ impl ExecutionAlgorithmConfig {
     }
 }
 
-#[pyo3::pymethods]
 #[pyo3_stub_gen::derive::gen_stub_pymethods]
+#[pyo3::pymethods]
 impl ImportableExecutionAlgorithmConfig {
     /// Configuration for creating execution algorithms from importable paths.
     #[new]

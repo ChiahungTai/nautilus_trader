@@ -26,6 +26,16 @@
 //! - Configuration and state management.
 //! - Integration with live trading systems for direct deployment.
 //!
+//! # Synchronous Replay
+//!
+//! Backtest replay and data engine calls are synchronous. The `check-tokio-usage` pre-commit
+//! hook rejects a direct Tokio dependency in this crate's regular dependencies.
+//!
+//! The default build has no Tokio runtime dependency. The `streaming` feature enables
+//! catalog storage, which uses Tokio for async I/O behind a synchronous API. The `python`
+//! and `extension-module` features enable `streaming`. Enabling the optional
+//! `nautilus-persistence` dependency directly also adds Tokio to the dependency graph.
+//!
 //! # NautilusTrader
 //!
 //! [NautilusTrader](https://nautilustrader.io) is an open-source, production-grade, Rust-native
@@ -49,7 +59,6 @@
 //!   to use 128-bit value types.
 //! - `mimalloc`: Uses [mimalloc](https://crates.io/crates/mimalloc) as the global allocator for
 //!   bundled Rust examples.
-//! - `plugin`: Provides a compatibility flag without enabling additional code.
 //! - `python`: Enables Python bindings from [PyO3](https://pyo3.rs).
 //! - `streaming`: Enables the `nautilus-persistence` dependency for streaming configuration.
 

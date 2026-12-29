@@ -100,6 +100,13 @@ impl InstrumentId {
         Self { symbol, venue }
     }
 
+    // Ustr pointers can differ across FFI boundaries even for identical identifiers.
+    pub(crate) fn matches(&self, other: &Self) -> bool {
+        self == other
+            || (self.symbol.as_str() == other.symbol.as_str()
+                && self.venue.as_str() == other.venue.as_str())
+    }
+
     #[must_use]
     pub fn is_synthetic(&self) -> bool {
         self.venue.is_synthetic()
@@ -138,6 +145,7 @@ impl InstrumentId {
         if root.is_empty() || suffix.contains('.') {
             return None;
         }
+
         let class = InstrumentClass::try_from_parent_suffix(suffix)?;
         Some((root, class))
     }
@@ -177,6 +185,7 @@ impl FromStr for InstrumentId {
                             reason: e.to_string(),
                         })?
                 };
+
                 Symbol::new_checked(validated_symbol).map_err(|source| {
                     InstrumentIdError::InvalidSymbol {
                         value: s.to_string(),

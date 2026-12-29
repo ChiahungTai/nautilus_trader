@@ -1148,7 +1148,8 @@ async fn test_reconciled_fill_delivery_schedules() {
     zero.last_qty = Quantity::zero(1);
     zero.commission = Money::from("123.45 USDT");
 
-    for schedule in recovery_schedules([ZeroFirst, First, Second], 8) {
+    // Four deliveries allow both trade IDs to replay after either fill order
+    for schedule in recovery_schedules([ZeroFirst, First, Second], 4) {
         let mut ctx = TestContext::new();
         ctx.add_instrument(test_instrument());
         ctx.add_order(create_accepted_order(
@@ -1173,12 +1174,6 @@ async fn test_reconciled_fill_delivery_schedules() {
                 &create_mass_status(vec![], vec![fill.clone()]),
                 &ctx.exec_engine,
             );
-            assert_eq!(
-                result.events.len(),
-                usize::from(apply),
-                "{schedule:?}: {:?}",
-                result.events
-            );
 
             if apply {
                 let [OrderEventAny::Filled(event)] = result.events.as_slice() else {
@@ -1193,6 +1188,12 @@ async fn test_reconciled_fill_delivery_schedules() {
                 ledger.qty += fill.last_qty.as_decimal();
                 ledger.value += fill.last_qty.as_decimal() * fill.last_px.as_decimal();
                 ledger.commission += fill.commission.as_decimal();
+            } else {
+                assert!(
+                    result.events.is_empty(),
+                    "{schedule:?}: {:?}",
+                    result.events
+                );
             }
 
             ledger.assert_matches(&ctx, client_order_id, position_id, &schedule);
@@ -1266,4 +1267,56 @@ impl FillLedger {
             );
         }
     }
+}
+
+#[rstest]
+#[case::canonical_duplicate("O-UNKNOWN", "BINANCE-001", test_instrument_id(), true)]
+#[case::different_account("O-RECENT", "OTHER-001", test_instrument_id(), false)]
+#[case::different_instrument("O-RECENT", "BINANCE-001", test_instrument_id2(), false)]
+fn test_commit_recent_fill_requires_matching_cached_trade(
+    #[case] client_order_id: &str,
+    #[case] account_id: &str,
+    #[case] instrument_id: InstrumentId,
+    #[case] expected: bool,
+) {
+    let mut ctx = TestContext::new();
+    let instrument = test_instrument();
+    ctx.add_instrument(instrument.clone());
+    let mut order = create_accepted_order(
+        "O-RECENT",
+        instrument.id(),
+        OrderSide::Buy,
+        "10.0",
+        "100.0",
+        VenueOrderId::from("V-RECENT"),
+    );
+    let event = TestOrderEventStubs::filled(
+        &order,
+        &instrument,
+        Some(TradeId::from("T-RECENT")),
+        None,
+        Some(Price::from("100.0")),
+        Some(Quantity::from("1.0")),
+        Some(LiquiditySide::Taker),
+        None,
+        None,
+        Some(test_account_id()),
+    );
+    order.apply(event.clone()).unwrap();
+    ctx.add_order(order);
+
+    let OrderEventAny::Filled(mut fill) = event else {
+        unreachable!()
+    };
+
+    fill.client_order_id = ClientOrderId::from(client_order_id);
+    fill.account_id = AccountId::from(account_id);
+    fill.instrument_id = instrument_id;
+    ctx.manager.commit_recent_fill_if_applied(&fill);
+
+    assert_eq!(
+        ctx.manager
+            .is_fill_recently_processed(fill.account_id, fill.instrument_id, fill.trade_id),
+        expected
+    );
 }

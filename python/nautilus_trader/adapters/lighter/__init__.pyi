@@ -14,10 +14,12 @@ __all__ = [
     "LIGHTER_ROBINHOOD_CLIENT_ID",
     "LIGHTER_ROBINHOOD_VENUE",
     "LIGHTER_VENUE",
+    "LighterBinaryOptionsConfig",
     "LighterDataClientConfig",
     "LighterDataClientFactory",
     "LighterDeployment",
     "LighterEnvironment",
+    "LighterEventKind",
     "LighterExecutionClientConfig",
     "LighterExecutionClientFactory",
     "revoke_lighter_integrator",
@@ -25,10 +27,40 @@ __all__ = [
 
 LIGHTER: str
 LIGHTER_CLIENT_ID: model.ClientId
-LIGHTER_VENUE: model.Venue
 LIGHTER_ROBINHOOD: str
 LIGHTER_ROBINHOOD_CLIENT_ID: model.ClientId
 LIGHTER_ROBINHOOD_VENUE: model.Venue
+LIGHTER_VENUE: model.Venue
+
+@typing.final
+class LighterBinaryOptionsConfig:
+    @property
+    def creator_account_index(self) -> int | None: ...
+    @property
+    def operator_account_index(self) -> int | None: ...
+    @property
+    def market_deployer(self) -> str | None: ...
+    @property
+    def tag(self) -> str | None: ...
+    @property
+    def event_kind(self) -> LighterEventKind | None: ...
+    @property
+    def event_ids(self) -> list[int]: ...
+    @property
+    def market_ids(self) -> list[int]: ...
+    @property
+    def active(self) -> bool | None: ...
+    def __new__(
+        cls,
+        creator_account_index: int | None = None,
+        operator_account_index: int | None = None,
+        market_deployer: str | None = None,
+        tag: str | None = None,
+        event_kind: LighterEventKind | None = None,
+        event_ids: typing.Sequence[int] | None = None,
+        market_ids: typing.Sequence[int] | None = None,
+        active: bool | None = True,
+    ) -> LighterBinaryOptionsConfig: ...
 
 @typing.final
 class LighterDataClientConfig:
@@ -58,8 +90,12 @@ class LighterDataClientConfig:
     def rest_quota_per_min(self) -> int | None: ...
     @property
     def transport_backend(self) -> network.TransportBackend: ...
-    def __init__(
-        self,
+    @property
+    def binary_options(self) -> LighterBinaryOptionsConfig | None: ...
+    @property
+    def has_proxy_url(self) -> bool: ...
+    def __new__(
+        cls,
         base_url_http: str | None = None,
         base_url_ws: str | None = None,
         proxy_url: str | None = None,
@@ -75,13 +111,12 @@ class LighterDataClientConfig:
         deployment: LighterDeployment | None = None,
         venue: model.Venue | None = None,
         book_snapshot_timeout_secs: int | None = None,
-    ) -> None: ...
-    @property
-    def has_proxy_url(self) -> bool: ...
+        binary_options: LighterBinaryOptionsConfig | None = None,
+    ) -> LighterDataClientConfig: ...
 
 @typing.final
 class LighterDataClientFactory:
-    def __init__(self) -> None: ...
+    def __new__(cls) -> LighterDataClientFactory: ...
     def name(self) -> str: ...
 
 @typing.final
@@ -118,8 +153,12 @@ class LighterExecutionClientConfig:
     def use_gtd(self) -> bool: ...
     @property
     def scheduled_cancel_timeout_secs(self) -> int | None: ...
-    def __init__(
-        self,
+    @property
+    def binary_options(self) -> LighterBinaryOptionsConfig | None: ...
+    @property
+    def has_proxy_url(self) -> bool: ...
+    def __new__(
+        cls,
         account_id: model.AccountId,
         account_index: int | None = None,
         api_key_index: int | None = None,
@@ -138,13 +177,12 @@ class LighterExecutionClientConfig:
         venue: model.Venue | None = None,
         use_gtd: bool = True,
         scheduled_cancel_timeout_secs: int | None = None,
-    ) -> None: ...
-    @property
-    def has_proxy_url(self) -> bool: ...
+        binary_options: LighterBinaryOptionsConfig | None = None,
+    ) -> LighterExecutionClientConfig: ...
 
 @typing.final
 class LighterExecutionClientFactory:
-    def __init__(self) -> None: ...
+    def __new__(cls) -> LighterExecutionClientFactory: ...
     def name(self) -> str: ...
 
 @typing.final
@@ -156,6 +194,11 @@ class LighterDeployment(enum.Enum):
 class LighterEnvironment(enum.Enum):
     MAINNET = ...
     TESTNET = ...
+
+@typing.final
+class LighterEventKind(enum.Enum):
+    ONE_OFF = ...
+    RECURRENT = ...
 
 def revoke_lighter_integrator(
     environment: LighterEnvironment = LighterEnvironment.MAINNET,

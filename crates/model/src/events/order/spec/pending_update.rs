@@ -19,6 +19,7 @@ use crate::{
     events::OrderPendingUpdate,
     identifiers::{AccountId, ClientOrderId, InstrumentId, StrategyId, TraderId, VenueOrderId},
     stubs::{TestDefault, test_uuid},
+    types::Quantity,
 };
 
 /// Test-only fluent spec for [`OrderPendingUpdate`].
@@ -47,6 +48,8 @@ pub struct OrderPendingUpdateSpec {
     #[builder(default = false)]
     pub reconciliation: bool,
     pub venue_order_id: Option<VenueOrderId>,
+    pub quantity: Option<Quantity>,
+    pub causation_id: Option<UUID4>,
 }
 
 impl<S: order_pending_update_spec_builder::IsComplete> OrderPendingUpdateSpecBuilder<S> {
@@ -54,6 +57,7 @@ impl<S: order_pending_update_spec_builder::IsComplete> OrderPendingUpdateSpecBui
     #[must_use]
     pub fn build(self) -> OrderPendingUpdate {
         let spec = self.into_spec();
+
         OrderPendingUpdate::new(
             spec.trader_id,
             spec.strategy_id,
@@ -65,7 +69,9 @@ impl<S: order_pending_update_spec_builder::IsComplete> OrderPendingUpdateSpecBui
             spec.ts_init,
             spec.reconciliation,
             spec.venue_order_id,
+            spec.quantity,
         )
+        .with_causation_id(spec.causation_id)
     }
 }
 

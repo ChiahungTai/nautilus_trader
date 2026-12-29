@@ -49,16 +49,19 @@ use nautilus_common::{
         LiveClock, dst,
         runner::{get_data_event_sender, get_exec_event_sender},
     },
-    logging::{logger::LoggerConfig, logging_sync_to_disk, writer::FileWriterConfig},
+    logging::{
+        logger::LoggerConfig, logging_sync_to_disk, take_shutdown_on_error_trigger,
+        writer::FileWriterConfig,
+    },
     messages::{
         DataEvent, ExecutionEvent,
         data::DataResponseEnvelope,
         execution::{
             GenerateFillReports, GenerateOrderStatusReport, GenerateOrderStatusReports,
             GenerateOrderStatusReportsBuilder, GeneratePositionStatusReports, QueryOrder,
-            TradingCommand,
+            SubmitOrder, TradingCommand,
         },
-        system::{QueueStateChanged, ShutdownSystem},
+        system::{QueueStateChanged, ShutdownSystem, TradingStateChanged},
     },
     msgbus::{
         self, BusMessage, InstrumentSubscription, MessageBusExternalIngress, MessagingSwitchboard,
@@ -72,7 +75,7 @@ use nautilus_common::{
 use nautilus_core::{Params, UUID4, UnixNanos};
 use nautilus_live::{
     builder::LiveNodeBuilder,
-    config::{LiveExecutionEngineConfig, LiveNodeConfig},
+    config::{LiveExecutionEngineConfig, LiveNodeConfig, LiveRiskEngineConfig},
     node::{LiveNode, LiveNodeHandle, NodeRunMode, NodeState},
     runner::{AsyncRunner, AsyncTimeEventSender},
 };
@@ -80,9 +83,11 @@ use nautilus_model::{
     accounts::AccountAny,
     enums::{
         AccountType, LiquiditySide, OmsType, OrderSide, OrderStatus, OrderType, PositionSide,
-        TimeInForce,
+        TimeInForce, TradingState,
     },
-    events::{OrderEventAny, PositionEvent, account::state::AccountState},
+    events::{
+        OrderDenied, OrderEventAny, OrderModifyDenied, PositionEvent, account::state::AccountState,
+    },
     identifiers::{
         AccountId, ActorId, ClientId, ClientOrderId, ExecAlgorithmId, InstrumentId, PositionId,
         StrategyId, TradeId, TraderId, Venue, VenueOrderId,
@@ -113,10 +118,14 @@ use rstest::rstest;
 use rust_decimal::Decimal;
 use rust_decimal_macros::dec;
 
+use super::dispatch_fixtures;
+
 mod dispatch;
 mod external_msgbus;
 mod lifecycle;
 mod routing;
+#[path = "../common/startup_execution.rs"]
+mod startup_execution;
 
 #[derive(Debug)]
 struct TestActor {
@@ -138,19 +147,30 @@ nautilus_actor!(TestActor);
 #[derive(Debug)]
 struct TestStrategy {
     core: StrategyCore,
+    stop_count: Rc<Cell<usize>>,
 }
 
 impl TestStrategy {
     fn new(config: StrategyConfig) -> Self {
         Self {
             core: StrategyCore::new(config),
+            stop_count: Rc::default(),
         }
     }
 }
 
-impl DataActor for TestStrategy {}
+impl DataActor for TestStrategy {
+    fn on_stop(&mut self) -> anyhow::Result<()> {
+        self.stop_count.set(self.stop_count.get() + 1);
+        Ok(())
+    }
+}
 
-nautilus_strategy!(TestStrategy);
+nautilus_strategy!(TestStrategy, {
+    fn external_order_instrument_ids(&self) -> Option<Vec<InstrumentId>> {
+        self.core.config.external_order_instrument_ids.clone()
+    }
+});
 
 #[derive(Debug)]
 struct PositionStartupStrategy {
@@ -233,35 +253,6 @@ impl DataActor for StopOnStartStrategy {
 }
 
 nautilus_strategy!(StopOnStartStrategy);
-
-#[derive(Debug)]
-struct ClaimingTestStrategy {
-    core: StrategyCore,
-    external_order_instrument_ids: Vec<InstrumentId>,
-}
-
-impl ClaimingTestStrategy {
-    fn new(strategy_id: StrategyId, instrument_id: InstrumentId) -> Self {
-        let external_order_instrument_ids = vec![instrument_id];
-
-        Self {
-            core: StrategyCore::new(StrategyConfig {
-                strategy_id: Some(strategy_id),
-                external_order_instrument_ids: Some(external_order_instrument_ids.clone()),
-                ..Default::default()
-            }),
-            external_order_instrument_ids,
-        }
-    }
-}
-
-impl DataActor for ClaimingTestStrategy {}
-
-nautilus_strategy!(ClaimingTestStrategy, {
-    fn external_order_instrument_ids(&self) -> Option<Vec<InstrumentId>> {
-        Some(self.external_order_instrument_ids.clone())
-    }
-});
 
 #[derive(Debug)]
 struct StartupTraceStrategy {
@@ -430,15 +421,19 @@ pub(crate) mod serial_tests {
             StartupMassStatusExecutionClient, StartupMassStatusExecutionClientConfig,
             StartupMassStatusExecutionClientFactory, add_reconciliation_test_account,
         },
+        startup_execution::run_until_started,
         *,
     };
 
-    #[cfg(not(madsim))]
-    mod reconciliation_bench;
-
+    mod callbacks;
     mod lifecycle;
+    mod replay;
     mod report_acceptance;
     mod startup;
+    mod strategy;
+
+    #[cfg(not(madsim))]
+    mod reconciliation_bench;
 
     #[derive(Default)]
     struct FailingIngress {
@@ -1457,6 +1452,7 @@ pub(crate) mod serial_tests {
 
                     *state.report_thread.lock() = Some(std::thread::current().id());
                     Self::run_report_cpu(&state, request_count);
+
                     if order_reports_complete {
                         state
                             .report_response_returned
@@ -1814,6 +1810,7 @@ pub(crate) mod serial_tests {
         let exec_engine = node.kernel().exec_engine().clone();
         for event in events {
             exec_engine.borrow_mut().process(event);
+
             if let OrderEventAny::Filled(fill) = event {
                 node.exec_manager_mut().commit_recent_fill_if_applied(fill);
             }
@@ -1991,15 +1988,26 @@ pub(crate) mod serial_tests {
     }
 
     #[rstest]
-    fn test_live_node_build_preserves_sandbox_environment() {
+    fn test_live_node_build_preserves_sandbox_environment(#[values(false, true)] builder: bool) {
         let config = LiveNodeConfig {
             environment: Environment::Sandbox,
             trader_id: TraderId::from("TESTER-001"),
             ..Default::default()
         };
 
-        let node = LiveNode::build("TestNode".to_string(), Some(config)).unwrap();
+        let node = if builder {
+            LiveNode::builder(config.trader_id, config.environment)
+                .unwrap()
+                .build()
+                .unwrap()
+        } else {
+            LiveNode::build("TestNode".to_string(), Some(config)).unwrap()
+        };
 
+        assert_eq!(node.state(), NodeState::Idle);
+        assert!(!node.is_running());
+        assert_eq!(node.handle().state(), NodeState::Idle);
+        assert!(!node.handle().is_running());
         assert_eq!(node.environment(), Environment::Sandbox);
         assert_eq!(node.trader_id(), TraderId::from("TESTER-001"));
     }
@@ -2027,6 +2035,9 @@ pub(crate) mod serial_tests {
 
         assert_eq!(handle.state(), NodeState::Idle);
         assert!(!handle.should_stop());
+
+        handle.stop();
+        assert!(node.handle().should_stop());
     }
 
     #[rstest]
@@ -2244,43 +2255,6 @@ pub(crate) mod serial_tests {
     }
 
     #[rstest]
-    fn test_add_strategy_rejects_duplicate_external_order_claim() {
-        let mut node = LiveNode::build("TestNode".to_string(), None).unwrap();
-        let instrument_id = InstrumentId::from("AUDUSD.SIM");
-        let first_strategy =
-            ClaimingTestStrategy::new(StrategyId::from("CLAIM-001"), instrument_id);
-        let duplicate_strategy =
-            ClaimingTestStrategy::new(StrategyId::from("CLAIM-002"), instrument_id);
-
-        node.add_strategy(first_strategy).unwrap();
-        let result = node.add_strategy(duplicate_strategy);
-
-        assert!(result.is_err());
-        assert!(
-            result
-                .unwrap_err()
-                .to_string()
-                .contains("already exists for CLAIM-001")
-        );
-    }
-
-    #[rstest]
-    fn test_add_exec_algorithm() {
-        let mut node = LiveNode::build("TestNode".to_string(), None).unwrap();
-
-        let config = ExecutionAlgorithmConfig {
-            exec_algorithm_id: Some(ExecAlgorithmId::from("TEST_ALGO")),
-            ..Default::default()
-        };
-
-        let algo = TestExecutionAlgorithm::new(config);
-
-        let result = node.add_exec_algorithm(algo);
-
-        assert!(result.is_ok());
-    }
-
-    #[rstest]
     fn test_add_exec_algorithm_registers_execute_endpoint() {
         let mut node = LiveNode::build("TestNode".to_string(), None).unwrap();
 
@@ -2294,23 +2268,6 @@ pub(crate) mod serial_tests {
         node.add_exec_algorithm(algo).unwrap();
 
         assert!(nautilus_common::msgbus::has_endpoint("MY_ALGO.execute"));
-    }
-
-    #[rstest]
-    fn test_handle_from_node_shares_state() {
-        let node = LiveNode::build("TestNode".to_string(), None).unwrap();
-        let handle = node.handle();
-
-        handle.stop();
-
-        assert!(handle.should_stop());
-    }
-
-    #[rstest]
-    fn test_node_starts_in_idle_state() {
-        let node = LiveNode::build("TestNode".to_string(), None).unwrap();
-
-        assert_eq!(node.state(), NodeState::Idle);
     }
 
     #[rstest]
@@ -2835,10 +2792,10 @@ pub(crate) mod serial_tests {
             stop_handle.stop();
         });
 
-        // With no clients, run() completes startup immediately and waits for stop signal
-        let result = node.run().await;
-
-        assert!(result.is_ok());
+        tokio::time::timeout(Duration::from_secs(5), node.run())
+            .await
+            .expect("run should complete after a stop request")
+            .unwrap();
         assert_eq!(handle.state(), NodeState::Stopped);
     }
 
@@ -2909,6 +2866,7 @@ pub(crate) mod serial_tests {
         let mut node = LiveNode::build("TestNode".to_string(), Some(config)).unwrap();
         let handle = node.handle();
         let state_handle = handle.clone();
+
         let log_thread = std::thread::spawn(move || {
             wait_until(|| state_handle.is_running(), Duration::from_secs(5));
             log::error!("LiveNode shutdown-on-error smoke test");
@@ -2918,43 +2876,6 @@ pub(crate) mod serial_tests {
         log_thread.join().unwrap();
 
         assert!(result.is_ok());
-        assert_eq!(handle.state(), NodeState::Stopped);
-    }
-
-    #[rstest]
-    #[tokio::test]
-    async fn test_handle_stop_completes_within_timeout() {
-        let config = LiveNodeConfig {
-            exec_engine: LiveExecutionEngineConfig {
-                reconciliation: false,
-                ..Default::default()
-            },
-            delay_post_stop: Duration::from_millis(50),
-            ..Default::default()
-        };
-
-        let mut node = LiveNode::build("TestNode".to_string(), Some(config)).unwrap();
-        let handle = node.handle();
-
-        let stop_handle = handle.clone();
-
-        tokio::spawn(async move {
-            wait_until_async(
-                || async { stop_handle.is_running() },
-                Duration::from_secs(5),
-            )
-            .await;
-            stop_handle.stop();
-        });
-
-        // The biased select in the event loop prioritizes signals over data,
-        // so stop should complete well within 5 seconds even under load
-        let result = tokio::time::timeout(Duration::from_secs(5), node.run()).await;
-
-        assert!(
-            result.is_ok(),
-            "run() should complete within 5 seconds after stop"
-        );
         assert_eq!(handle.state(), NodeState::Stopped);
     }
 
@@ -3807,17 +3728,17 @@ pub(crate) mod serial_tests {
     }
 
     #[rstest]
+    #[case::matching_origin(Some("SOURCE-CLIENT"))]
     #[case::missing_origin(None)]
-    #[case::conflicting_origin(Some("OTHER"))]
     #[tokio::test]
-    async fn test_startup_mass_status_warns_on_untrusted_cached_order_origin(
+    async fn test_startup_mass_status_reconciles_matching_or_missing_cached_order_origin(
         #[case] cached_client_id: Option<&str>,
     ) {
         let source_client_id = ClientId::from("SOURCE-CLIENT");
         let source_account_id = AccountId::from("BLOCKING-REPORT-001");
         let source_venue = Venue::from("SOURCE");
-        let client_order_id = ClientOrderId::from("O-UNTRUSTED-SOURCE");
-        let venue_order_id = VenueOrderId::from("V-UNTRUSTED-SOURCE");
+        let client_order_id = ClientOrderId::from("O-CACHED-SOURCE");
+        let venue_order_id = VenueOrderId::from("V-CACHED-SOURCE");
         let state = StartupMassStatusClientState::default();
 
         let mut mass_status = ExecutionMassStatus::new(
@@ -3836,7 +3757,7 @@ pub(crate) mod serial_tests {
         )]);
         *state.mass_status.lock() = Some(mass_status);
         let mut node = live_node_with_available_mass_status(
-            "StartupMassStatusUntrustedOriginNode",
+            "StartupMassStatusCachedOriginNode",
             state.clone(),
             source_client_id,
             source_account_id,
@@ -3849,10 +3770,9 @@ pub(crate) mod serial_tests {
             cached_client_id.map(ClientId::from),
         );
 
-        node.start()
-            .await
-            .expect("untrusted cached order origin should warn, not abort startup");
+        node.start().await.unwrap();
 
+        assert_eq!(node.state(), NodeState::Running);
         assert!(state.registered_external_orders.lock().is_empty());
 
         {
@@ -3869,6 +3789,238 @@ pub(crate) mod serial_tests {
         }
 
         node.stop().await.unwrap();
+        node.dispose();
+    }
+
+    #[rstest]
+    #[case::working(true, OrderStatus::Accepted, 1, OrderStatus::PendingCancel)]
+    #[case::closed_at_venue(true, OrderStatus::Canceled, 0, OrderStatus::Canceled)]
+    #[case::disabled(false, OrderStatus::Accepted, 0, OrderStatus::Accepted)]
+    #[tokio::test]
+    async fn test_strategy_start_cancels_reconciled_algorithm_order(
+        #[case] enabled: bool,
+        #[case] venue_status: OrderStatus,
+        #[case] expected_cancels: usize,
+        #[case] expected_status: OrderStatus,
+    ) {
+        let client_id = ClientId::from("SOURCE-CLIENT");
+        let account_id = AccountId::from("BLOCKING-REPORT-001");
+        let venue = Venue::from("SOURCE");
+        let strategy_id = StrategyId::from("CANCEL-ALGO-001");
+        let client_order_id = ClientOrderId::from("O-ALGO");
+        let venue_order_id = VenueOrderId::from("V-ALGO");
+        let state = StartupMassStatusClientState::default();
+        let mut mass_status =
+            ExecutionMassStatus::new(client_id, account_id, venue, UnixNanos::default(), None);
+        mass_status.add_order_reports(vec![test_order_report(
+            account_id,
+            client_order_id,
+            venue_order_id,
+            venue_status,
+        )]);
+        *state.mass_status.lock() = Some(mass_status);
+        let mut node = live_node_with_available_mass_status(
+            "CancelAlgoOrdersNode",
+            state.clone(),
+            client_id,
+            account_id,
+            venue,
+        );
+        let mut order = OrderTestBuilder::new(OrderType::Limit)
+            .strategy_id(strategy_id)
+            .instrument_id(crypto_perpetual_ethusdt().id())
+            .client_order_id(client_order_id)
+            .quantity(Quantity::from("10.0"))
+            .price(Price::from("100.0"))
+            .exec_algorithm_id(ExecAlgorithmId::from("TWAP"))
+            .exec_spawn_id(client_order_id)
+            .build();
+        let submitted = TestOrderEventStubs::submitted(&order, account_id);
+        order.apply(submitted).unwrap();
+        let accepted = TestOrderEventStubs::accepted(&order, account_id, venue_order_id);
+        order.apply(accepted).unwrap();
+
+        {
+            let cache = node.kernel().cache();
+            let mut cache = cache.borrow_mut();
+            cache
+                .add_order(order, None, Some(client_id), false)
+                .unwrap();
+            cache.build_index();
+        }
+
+        node.add_strategy(TestStrategy::new(StrategyConfig {
+            strategy_id: Some(strategy_id),
+            cancel_algo_orders_on_start: enabled,
+            ..Default::default()
+        }))
+        .unwrap();
+
+        run_until_started(&mut node, NodeRunMode::Owned).await;
+
+        let order = node
+            .kernel()
+            .cache()
+            .borrow()
+            .order_owned(&client_order_id)
+            .unwrap();
+        assert_eq!(
+            state.cancel_orders_received.load(Ordering::Relaxed),
+            expected_cancels
+        );
+        assert_eq!(
+            state.cancel_orders_while_connected.load(Ordering::Relaxed),
+            expected_cancels > 0
+        );
+        assert_eq!(order.status(), expected_status);
+        node.dispose();
+    }
+
+    #[rstest]
+    #[case::order_by_client_id(false, true, false)]
+    #[case::order_by_venue_id(false, false, false)]
+    #[case::fill_by_client_id(true, true, false)]
+    #[case::fill_by_venue_id(true, false, false)]
+    #[case::order_claimed_during_raw_publish(false, true, true)]
+    #[tokio::test]
+    async fn test_startup_mass_status_rejects_conflicting_cached_order_origin(
+        #[case] fill_report: bool,
+        #[case] lookup_by_client_id: bool,
+        #[case] claim_during_raw_publish: bool,
+    ) {
+        let source_client_id = ClientId::from("SOURCE-CLIENT");
+        let other_client_id = ClientId::from("OTHER-CLIENT");
+        let account_id = AccountId::from("BLOCKING-REPORT-001");
+        let venue = Venue::from("SOURCE");
+        let client_order_id = ClientOrderId::from("O-CONFLICT");
+        let venue_order_id = VenueOrderId::from("V-CONFLICT");
+        let valid_client_order_id = ClientOrderId::from("O-MATCH");
+        let valid_venue_order_id = VenueOrderId::from("V-MATCH");
+        let state = StartupMassStatusClientState::default();
+
+        let reporting_venue_order_id = if lookup_by_client_id {
+            VenueOrderId::from("V-WITHOUT-INDEX")
+        } else {
+            venue_order_id
+        };
+
+        let reported_client_order_id = lookup_by_client_id.then_some(client_order_id);
+
+        let mut mass_status = ExecutionMassStatus::new(
+            source_client_id,
+            account_id,
+            venue,
+            UnixNanos::default(),
+            None,
+        );
+
+        mass_status.add_order_reports(vec![test_order_report(
+            account_id,
+            valid_client_order_id,
+            valid_venue_order_id,
+            OrderStatus::Canceled,
+        )]);
+
+        if fill_report {
+            let mut fill = reconciliation_fill_report(
+                client_order_id,
+                reporting_venue_order_id,
+                TradeId::from("T-CONFLICT"),
+                Price::from("100.0"),
+                Money::zero(Currency::USDT()),
+                UnixNanos::from(2_000_000),
+            );
+            fill.client_order_id = reported_client_order_id;
+            mass_status.add_fill_reports(vec![fill]);
+        } else {
+            let mut report = test_order_report(
+                account_id,
+                client_order_id,
+                reporting_venue_order_id,
+                OrderStatus::Canceled,
+            );
+            report.client_order_id = reported_client_order_id;
+            mass_status.add_order_reports(vec![report]);
+        }
+
+        *state.mass_status.lock() = Some(mass_status);
+        let mut node = live_node_with_available_mass_status(
+            "StartupMassStatusConflictingOriginNode",
+            state.clone(),
+            source_client_id,
+            account_id,
+            venue,
+        );
+        add_accepted_test_order_with_origin(
+            &node,
+            client_order_id,
+            venue_order_id,
+            (!claim_during_raw_publish).then_some(other_client_id),
+        );
+        add_accepted_test_order(
+            &node,
+            valid_client_order_id,
+            valid_venue_order_id,
+            source_client_id,
+        );
+        let trace = Rc::new(RefCell::new(Vec::new()));
+        node.add_strategy(StartupDeliveryStrategy {
+            core: StrategyCore::new(StrategyConfig::default()),
+            external_order_instrument_ids: Vec::new(),
+            trace: trace.clone(),
+        })
+        .unwrap();
+
+        let raw_pattern: msgbus::MStr<msgbus::Pattern> =
+            MessagingSwitchboard::reconciliation_raw_order_status_report_topic().into();
+
+        let handler = claim_during_raw_publish.then(|| {
+            let cache = node.kernel().cache();
+
+            let handler = ShareableMessageHandler::from_typed(move |report: &OrderStatusReport| {
+                if report.client_order_id == Some(client_order_id) {
+                    cache
+                        .borrow_mut()
+                        .claim_order_clients(&[(client_order_id, other_client_id)])
+                        .unwrap();
+                }
+            });
+
+            msgbus::subscribe_any(raw_pattern, handler.clone(), None);
+            handler
+        });
+
+        let result = node.start().await;
+
+        if let Some(handler) = handler {
+            msgbus::unsubscribe_any(raw_pattern, &handler);
+        }
+
+        let error = result.expect_err("conflicting cached order origin should abort startup");
+        assert_eq!(
+            error.to_string(),
+            "Found 1 cached order(s) with an execution client origin conflicting with \
+             mass status client SOURCE-CLIENT (O-CONFLICT -> OTHER-CLIENT)",
+        );
+        assert_eq!(node.state(), NodeState::Stopped);
+        assert!(trace.borrow().is_empty());
+        assert!(state.registered_external_orders.lock().is_empty());
+
+        {
+            let cache = node.kernel().cache();
+            let cache = cache.borrow();
+            for (id, owner) in [
+                (client_order_id, other_client_id),
+                (valid_client_order_id, source_client_id),
+            ] {
+                let order = cache.order(&id).unwrap();
+                assert_eq!(order.status(), OrderStatus::Accepted);
+                assert_eq!(order.filled_qty(), Quantity::from("0.0"));
+                assert_eq!(order.events().len(), 3);
+                assert_eq!(cache.client_id(&id).copied(), Some(owner));
+            }
+        }
+
         node.dispose();
     }
 
@@ -4571,13 +4723,18 @@ pub(crate) mod serial_tests {
     }
 
     #[rstest]
+    #[case::manual(None)]
+    #[case::hosted(Some(NodeRunMode::Hosted))]
     #[tokio::test]
-    async fn test_strategy_start_failure_stops_partial_start_and_disposes_resources() {
+    async fn test_strategy_start_failure_stops_partial_start_and_disposes_resources(
+        #[case] mode: Option<NodeRunMode>,
+    ) {
         let config = LiveNodeConfig {
             exec_engine: LiveExecutionEngineConfig {
                 reconciliation: false,
                 ..Default::default()
             },
+            delay_post_stop: Duration::ZERO,
             timeout_disconnection: Duration::from_millis(50),
             ..Default::default()
         };
@@ -4587,12 +4744,15 @@ pub(crate) mod serial_tests {
             config,
             StartupMassStatusBehavior::Unavailable,
         );
-        node.add_strategy(TestStrategy::new(StrategyConfig {
+
+        let strategy = TestStrategy::new(StrategyConfig {
             strategy_id: Some(StrategyId::from("MANAGED-STOP-001")),
             manage_stop: true,
             ..Default::default()
-        }))
-        .unwrap();
+        });
+
+        let stop_count = strategy.stop_count.clone();
+        node.add_strategy(strategy).unwrap();
 
         node.add_strategy(FailingStartStrategy::new(StrategyConfig {
             strategy_id: Some(StrategyId::from("FAILING-START-001")),
@@ -4603,7 +4763,12 @@ pub(crate) mod serial_tests {
 
         let handle = node.handle();
 
-        let err = node.start().await.expect_err("strategy start should fail");
+        let result = match mode {
+            Some(mode) => node.run_with_mode(mode).await,
+            None => node.start().await,
+        };
+
+        let err = result.expect_err("strategy start should fail");
 
         assert!(
             err.to_string()
@@ -4611,6 +4776,8 @@ pub(crate) mod serial_tests {
             "unexpected error: {err:#}"
         );
         assert_eq!(handle.state(), NodeState::Stopped);
+        assert_eq!(stop_count.get(), 1);
+        assert!(state.disconnect_attempted.load(Ordering::Relaxed));
         assert!(!state.connected.load(Ordering::Relaxed));
         assert!(node.kernel().trader().borrow().is_stopped());
         assert_eq!(node.kernel().trader().borrow().component_count(), 2);
@@ -5034,14 +5201,14 @@ pub(crate) mod serial_tests {
     }
 
     #[rstest]
-    #[tokio::test(flavor = "current_thread")]
+    #[tokio::test(start_paused = true)]
     async fn test_queue_monitor_unset_does_not_publish() {
         let config = LiveNodeConfig {
             exec_engine: LiveExecutionEngineConfig {
                 reconciliation: false,
                 ..Default::default()
             },
-            delay_post_stop: Duration::from_millis(50),
+            delay_post_stop: Duration::ZERO,
             ..Default::default()
         };
 
@@ -5067,14 +5234,26 @@ pub(crate) mod serial_tests {
                 Duration::from_secs(5),
             )
             .await;
-            tokio::time::sleep(Duration::from_millis(250)).await;
+            get_data_event_sender()
+                .send(crate::dispatch_fixtures::stub_data_event())
+                .unwrap();
+            wait_until_async(
+                || async {
+                    let snapshot = stop_handle.metrics_snapshot();
+                    snapshot.data_events.dispatched == 1
+                        && snapshot.elapsed_ns > snapshot.data_events.last_dispatch_at_ns
+                },
+                Duration::from_secs(5),
+            )
+            .await;
+
             stop_handle.stop();
         });
 
-        let result = tokio::time::timeout(Duration::from_secs(5), node.run()).await;
-
-        assert!(result.is_ok(), "run() should complete within timeout");
-        assert!(result.unwrap().is_ok(), "run() should succeed");
+        tokio::time::timeout(Duration::from_secs(5), node.run())
+            .await
+            .expect("run should reach the maintenance tick after dispatch")
+            .unwrap();
         assert_eq!(handle.state(), NodeState::Stopped);
         assert!(received.borrow().is_empty());
         msgbus::get_message_bus().borrow_mut().dispose();
@@ -5179,7 +5358,7 @@ pub(crate) mod serial_tests {
     }
 
     #[rstest]
-    #[tokio::test(flavor = "current_thread")]
+    #[tokio::test(start_paused = true)]
     async fn test_continuous_report_reconciliation_serializes_open_and_position_requests() {
         let config = LiveNodeConfig {
             exec_engine: LiveExecutionEngineConfig {
@@ -5189,7 +5368,7 @@ pub(crate) mod serial_tests {
                 position_check_interval_secs: Some(0.1),
                 ..Default::default()
             },
-            delay_post_stop: Duration::from_millis(50),
+            delay_post_stop: Duration::ZERO,
             ..Default::default()
         };
 
@@ -5222,20 +5401,19 @@ pub(crate) mod serial_tests {
                 Duration::from_secs(5),
             )
             .await;
-            tokio::time::sleep(Duration::from_millis(250)).await;
+            let elapsed_ns = stop_handle.metrics_snapshot().elapsed_ns;
+            wait_until_async(
+                || async { stop_handle.metrics_snapshot().elapsed_ns > elapsed_ns },
+                Duration::from_secs(5),
+            )
+            .await;
             stop_handle.stop();
         });
 
-        let result = tokio::time::timeout(Duration::from_secs(2), node.run()).await;
-
-        assert!(
-            result.is_ok(),
-            "run() should not block while a report request is pending"
-        );
-        assert!(
-            result.unwrap().is_ok(),
-            "run() should stop cleanly after serializing report reconciliation"
-        );
+        tokio::time::timeout(Duration::from_secs(5), node.run())
+            .await
+            .expect("run should reach the next maintenance tick with an open report pending")
+            .unwrap();
         assert!(blocking_order_report_requested.load(Ordering::Relaxed));
         assert!(!position_report_requested.load(Ordering::Relaxed));
         assert!(!query_order_received.load(Ordering::Relaxed));
@@ -7428,6 +7606,7 @@ pub(crate) mod serial_tests {
         let mut order_reports = Vec::with_capacity(ORDER_COUNT);
         let mut fill_reports = Vec::with_capacity(ORDER_COUNT);
         let mut order_ids = Vec::with_capacity(ORDER_COUNT);
+
         for index in 0..ORDER_COUNT {
             let client_order_id = ClientOrderId::from(format!("O-STRESS-{index:02}").as_str());
             let venue_order_id = VenueOrderId::from(format!("V-STRESS-{index:02}").as_str());
@@ -7593,5 +7772,1308 @@ pub(crate) mod serial_tests {
         );
         assert_eq!(metrics.exec_events.queue_depth, 0, "seed={SEED:#x}");
         assert_eq!(handle.state(), NodeState::Stopped, "seed={SEED:#x}");
+    }
+
+    #[derive(Debug)]
+    struct TradingStateProbeStrategy {
+        core: StrategyCore,
+        instrument_id: InstrumentId,
+        submit_on_start: Option<ClientOrderId>,
+        modify_on_start: Option<ClientOrderId>,
+        cancel_on_start: Option<ClientOrderId>,
+        denied_reasons: Arc<Mutex<Vec<(ClientOrderId, String)>>>,
+        modify_denied_reasons: Arc<Mutex<Vec<(ClientOrderId, String)>>>,
+        started: Arc<AtomicBool>,
+        observed_handle: Option<(LiveNodeHandle, Arc<Mutex<Option<TradingState>>>)>,
+    }
+
+    impl DataActor for TradingStateProbeStrategy {
+        fn on_start(&mut self) -> anyhow::Result<()> {
+            if let Some((handle, observed)) = &self.observed_handle {
+                *observed.lock() = Some(handle.trading_state());
+            }
+
+            if let Some(client_order_id) = self.submit_on_start {
+                let order = OrderTestBuilder::new(OrderType::Limit)
+                    .trader_id(self.trader_id().unwrap())
+                    .strategy_id(self.core.strategy_id().unwrap())
+                    .instrument_id(self.instrument_id)
+                    .client_order_id(client_order_id)
+                    .side(OrderSide::Buy)
+                    .quantity(Quantity::from("1.0"))
+                    .price(Price::from("2000.00"))
+                    .build();
+                self.submit_order(order, None, None, None)?;
+            }
+
+            if let Some(client_order_id) = self.modify_on_start {
+                self.modify_order(
+                    client_order_id,
+                    Some(Quantity::from("2.0")),
+                    None,
+                    None,
+                    None,
+                    None,
+                )?;
+            }
+
+            if let Some(client_order_id) = self.cancel_on_start {
+                self.cancel_order(client_order_id, None, None)?;
+            }
+
+            self.started.store(true, Ordering::Release);
+            Ok(())
+        }
+    }
+
+    nautilus_strategy!(TradingStateProbeStrategy, {
+        fn on_order_denied(&mut self, event: OrderDenied) {
+            self.denied_reasons
+                .lock()
+                .push((event.client_order_id, event.reason.to_string()));
+        }
+
+        fn on_order_modify_denied(&mut self, event: OrderModifyDenied) {
+            self.modify_denied_reasons
+                .lock()
+                .push((event.client_order_id, event.reason.to_string()));
+        }
+    });
+
+    fn build_trading_state_test_node(
+        name: &str,
+        initial_trading_state: TradingState,
+        delay_post_stop: Duration,
+    ) -> (
+        LiveNode,
+        StartupMassStatusClientState,
+        InstrumentAny,
+        ClientId,
+        AccountId,
+    ) {
+        let instrument = InstrumentAny::CryptoPerpetual(crypto_perpetual_ethusdt());
+        let client_id = ClientId::from(StartupMassStatusExecutionClient::CLIENT_ID);
+        let account_id = AccountId::from("STARTUP-MASS-STATUS-001");
+        let venue = instrument.id().venue;
+        let state = StartupMassStatusClientState::default();
+
+        let account = AccountState::new(
+            account_id,
+            AccountType::Margin,
+            vec![AccountBalance::new(
+                Money::from("1000000 USDT"),
+                Money::from("0 USDT"),
+                Money::from("1000000 USDT"),
+            )],
+            vec![],
+            true,
+            UUID4::new(),
+            UnixNanos::default(),
+            UnixNanos::default(),
+            Some(Currency::USDT()),
+        );
+
+        *state.connect_account.lock() = Some(account);
+        *state.connect_instrument.lock() = Some(instrument.clone());
+
+        let config = LiveNodeConfig {
+            risk_engine: LiveRiskEngineConfig {
+                initial_trading_state,
+                ..Default::default()
+            },
+            exec_engine: LiveExecutionEngineConfig {
+                reconciliation: false,
+                ..Default::default()
+            },
+            delay_post_stop,
+            timeout_connection: Duration::from_secs(2),
+            timeout_disconnection: Duration::from_secs(2),
+            ..Default::default()
+        };
+
+        let factory = StartupMassStatusExecutionClientFactory::new(
+            state.clone(),
+            StartupMassStatusBehavior::Unavailable,
+        )
+        .with_identity(client_id, account_id, venue)
+        .with_oms_type(OmsType::Netting);
+
+        let node = LiveNodeBuilder::from_config(config)
+            .unwrap()
+            .with_name(name)
+            .add_exec_client(
+                Some("startup-mass-status".to_string()),
+                Box::new(factory),
+                Box::new(StartupMassStatusExecutionClientConfig),
+            )
+            .unwrap()
+            .build()
+            .unwrap();
+
+        (node, state, instrument, client_id, account_id)
+    }
+
+    #[rstest]
+    #[tokio::test(flavor = "current_thread")]
+    async fn test_live_node_starts_halted_denies_submit_and_modify_allows_cancel_and_resumes() {
+        let (mut node, state, instrument, client_id, account_id) = build_trading_state_test_node(
+            "InitialHaltedNode",
+            TradingState::Halted,
+            Duration::from_millis(50),
+        );
+        let handle = node.handle();
+        let trader_id = node.trader_id();
+        let strategy_id = StrategyId::from("HALT-TEST-001");
+        let working_modify_id = ClientOrderId::from("O-WORKING-MODIFY");
+        let working_cancel_id = ClientOrderId::from("O-WORKING-CANCEL");
+        let halted_submit_id = ClientOrderId::from("O-HALTED-SUBMIT");
+        let resumed_submit_id = ClientOrderId::from("O-RESUMED-SUBMIT");
+
+        assert_eq!(handle.trading_state(), TradingState::Halted);
+
+        let make_working_order = |client_order_id: ClientOrderId, venue_order_id: &str| {
+            let mut order = OrderTestBuilder::new(OrderType::Limit)
+                .trader_id(trader_id)
+                .strategy_id(strategy_id)
+                .instrument_id(instrument.id())
+                .client_order_id(client_order_id)
+                .side(OrderSide::Buy)
+                .quantity(Quantity::from("1.0"))
+                .price(Price::from("2000.00"))
+                .build();
+            let submitted = TestOrderEventStubs::submitted(&order, account_id);
+            order.apply(submitted).unwrap();
+            let accepted = TestOrderEventStubs::accepted(
+                &order,
+                account_id,
+                VenueOrderId::from(venue_order_id),
+            );
+            order.apply(accepted).unwrap();
+            order
+        };
+
+        let working_modify = make_working_order(working_modify_id, "V-1");
+        let working_cancel = make_working_order(working_cancel_id, "V-2");
+
+        {
+            let cache = node.kernel().cache();
+            let mut cache = cache.borrow_mut();
+            cache.add_instrument(instrument.clone()).unwrap();
+            cache
+                .add_order(working_modify, None, Some(client_id), false)
+                .unwrap();
+            cache
+                .add_order(working_cancel, None, Some(client_id), false)
+                .unwrap();
+            cache.build_index();
+        }
+
+        let denied_reasons = Arc::new(Mutex::new(Vec::new()));
+        let modify_denied_reasons = Arc::new(Mutex::new(Vec::new()));
+        let started = Arc::new(AtomicBool::new(false));
+        node.add_strategy(TradingStateProbeStrategy {
+            core: StrategyCore::new(StrategyConfig {
+                strategy_id: Some(strategy_id),
+                ..Default::default()
+            }),
+            instrument_id: instrument.id(),
+            submit_on_start: Some(halted_submit_id),
+            modify_on_start: Some(working_modify_id),
+            cancel_on_start: Some(working_cancel_id),
+            denied_reasons: denied_reasons.clone(),
+            modify_denied_reasons: modify_denied_reasons.clone(),
+            started: started.clone(),
+            observed_handle: None,
+        })
+        .unwrap();
+
+        let driver_handle = handle.clone();
+        let driver_state = state.clone();
+        let driver_denied = denied_reasons.clone();
+        let driver_modify_denied = modify_denied_reasons.clone();
+        let driver_cache = node.kernel().cache();
+        let driver_instrument_id = instrument.id();
+
+        let driver = async move {
+            wait_until_async(
+                || async {
+                    driver_handle.is_running()
+                        && !driver_denied.lock().is_empty()
+                        && !driver_modify_denied.lock().is_empty()
+                        && driver_state.cancel_orders_received.load(Ordering::Relaxed) == 1
+                },
+                Duration::from_secs(5),
+            )
+            .await;
+
+            assert!(driver_state.submitted_orders.lock().is_empty());
+            assert!(driver_state.modified_orders.lock().is_empty());
+            assert_eq!(driver_handle.trading_state(), TradingState::Halted);
+
+            // Wait for idle timer sync before submitting so this exercises non-order sync
+            driver_handle
+                .set_trading_state(TradingState::Active)
+                .unwrap();
+
+            wait_until_async(
+                || async { driver_handle.trading_state() == TradingState::Active },
+                Duration::from_secs(5),
+            )
+            .await;
+
+            let resumed_order = OrderTestBuilder::new(OrderType::Limit)
+                .trader_id(trader_id)
+                .strategy_id(strategy_id)
+                .instrument_id(driver_instrument_id)
+                .client_order_id(resumed_submit_id)
+                .side(OrderSide::Buy)
+                .quantity(Quantity::from("1.0"))
+                .price(Price::from("2000.00"))
+                .build();
+
+            let submit = SubmitOrder::new(
+                trader_id,
+                Some(client_id),
+                strategy_id,
+                driver_instrument_id,
+                resumed_order.client_order_id(),
+                resumed_order.init_event().clone(),
+                None,
+                None,
+                None,
+                UUID4::new(),
+                UnixNanos::default(),
+                None,
+            );
+
+            driver_cache
+                .borrow_mut()
+                .add_order(resumed_order.clone(), None, Some(client_id), false)
+                .unwrap();
+            msgbus::send_trading_command(
+                MessagingSwitchboard::risk_engine_queue_execute(),
+                TradingCommand::SubmitOrder(submit),
+            );
+
+            wait_until_async(
+                || async {
+                    driver_state.submitted_orders.lock().len() == 1
+                        && driver_handle.trading_state() == TradingState::Active
+                },
+                Duration::from_secs(5),
+            )
+            .await;
+
+            // Resolve the accepted submission so shutdown recovery completes cleanly
+            let submitted = TestOrderEventStubs::submitted(&resumed_order, account_id);
+            let accepted = TestOrderEventStubs::accepted(
+                &resumed_order,
+                account_id,
+                VenueOrderId::from("V-3"),
+            );
+            get_exec_event_sender()
+                .send(ExecutionEvent::Order(submitted))
+                .unwrap();
+            get_exec_event_sender()
+                .send(ExecutionEvent::Order(accepted))
+                .unwrap();
+
+            wait_until_async(
+                || async {
+                    driver_cache
+                        .borrow()
+                        .order(&resumed_submit_id)
+                        .is_some_and(|order| order.status() == OrderStatus::Accepted)
+                },
+                Duration::from_secs(5),
+            )
+            .await;
+
+            driver_handle.stop();
+        };
+
+        let ((), run_result) = tokio::join!(driver, node.run());
+        run_result.unwrap();
+
+        assert_eq!(state.connect_count.load(Ordering::Relaxed), 1);
+        assert_eq!(state.cancel_orders_received.load(Ordering::Relaxed), 1);
+        assert!(state.modified_orders.lock().is_empty());
+        assert_eq!(state.submitted_orders.lock().len(), 1);
+        assert_eq!(state.submitted_orders.lock()[0].0, resumed_submit_id);
+        assert_eq!(denied_reasons.lock()[0].0, halted_submit_id);
+        assert!(denied_reasons.lock()[0].1.contains("TRADING_HALTED"));
+        assert_eq!(modify_denied_reasons.lock()[0].0, working_modify_id);
+        assert!(modify_denied_reasons.lock()[0].1.contains("TRADING_HALTED"));
+        assert_eq!(handle.state(), NodeState::Stopped);
+        assert!(handle.set_trading_state(TradingState::Halted).is_err());
+
+        node.dispose();
+    }
+
+    #[rstest]
+    #[case::run(false)]
+    #[case::standalone_start(true)]
+    #[tokio::test(flavor = "current_thread")]
+    async fn test_live_node_pre_run_handle_halt_applies_before_strategy_start(
+        #[case] standalone_start: bool,
+    ) {
+        let (mut node, state, instrument, _client_id, _account_id) = build_trading_state_test_node(
+            "PreRunHaltNode",
+            TradingState::Active,
+            Duration::from_millis(50),
+        );
+        let handle = node.handle();
+        let strategy_id = StrategyId::from("PRE-RUN-HALT-001");
+        let submit_id = ClientOrderId::from("O-PRE-RUN-HALT");
+
+        assert_eq!(handle.trading_state(), TradingState::Active);
+        handle.set_trading_state(TradingState::Halted).unwrap();
+
+        let denied_reasons = Arc::new(Mutex::new(Vec::new()));
+        let modify_denied_reasons = Arc::new(Mutex::new(Vec::new()));
+        let started = Arc::new(AtomicBool::new(false));
+        let observed_on_start = Arc::new(Mutex::new(None));
+        node.add_strategy(TradingStateProbeStrategy {
+            core: StrategyCore::new(StrategyConfig {
+                strategy_id: Some(strategy_id),
+                ..Default::default()
+            }),
+            instrument_id: instrument.id(),
+            submit_on_start: Some(submit_id),
+            modify_on_start: None,
+            cancel_on_start: None,
+            denied_reasons: denied_reasons.clone(),
+            modify_denied_reasons,
+            started: started.clone(),
+            observed_handle: Some((handle.clone(), observed_on_start.clone())),
+        })
+        .unwrap();
+
+        if standalone_start {
+            node.start().await.unwrap();
+            assert!(started.load(Ordering::Acquire));
+            assert_eq!(*observed_on_start.lock(), Some(TradingState::Halted));
+            assert_eq!(handle.trading_state(), TradingState::Halted);
+            node.stop().await.unwrap();
+        } else {
+            let driver_handle = handle.clone();
+            let driver_denied = denied_reasons.clone();
+
+            let driver = async move {
+                wait_until_async(
+                    || async { driver_handle.is_running() && !driver_denied.lock().is_empty() },
+                    Duration::from_secs(5),
+                )
+                .await;
+                driver_handle.stop();
+            };
+
+            let ((), run_result) = tokio::join!(driver, node.run());
+            run_result.unwrap();
+        }
+
+        assert!(started.load(Ordering::Acquire));
+        assert_eq!(*observed_on_start.lock(), Some(TradingState::Halted));
+        assert_eq!(handle.trading_state(), TradingState::Halted);
+        assert!(state.submitted_orders.lock().is_empty());
+        assert_eq!(
+            node.kernel()
+                .cache()
+                .borrow()
+                .order(&submit_id)
+                .unwrap()
+                .status(),
+            OrderStatus::Denied,
+        );
+
+        if !standalone_start {
+            assert_eq!(denied_reasons.lock().len(), 1);
+            assert_eq!(denied_reasons.lock()[0].0, submit_id);
+            assert!(denied_reasons.lock()[0].1.contains("TRADING_HALTED"));
+        }
+
+        node.dispose();
+    }
+
+    #[rstest]
+    #[tokio::test(flavor = "current_thread", start_paused = true)]
+    async fn test_live_node_handle_reducing_and_shutdown_trading_state_updates() {
+        let (mut node, state, instrument, client_id, account_id) = build_trading_state_test_node(
+            "ReducingAndShutdownNode",
+            TradingState::Active,
+            Duration::from_secs(1),
+        );
+        let handle = node.handle();
+        let trader_id = node.trader_id();
+        let strategy_id = StrategyId::from("REDUCING-TEST-001");
+        let position_id = PositionId::from("ETHUSDT-PERP.BINANCE-REDUCING-TEST-001");
+        let open_submit_id = ClientOrderId::from("O-OPEN-IN-REDUCING");
+        let close_submit_id = ClientOrderId::from("O-CLOSE-IN-REDUCING");
+
+        let fill_order = OrderTestBuilder::new(OrderType::Market)
+            .trader_id(trader_id)
+            .strategy_id(strategy_id)
+            .instrument_id(instrument.id())
+            .client_order_id(ClientOrderId::from("O-EXISTING-FILL"))
+            .side(OrderSide::Buy)
+            .quantity(Quantity::from("2.0"))
+            .build();
+
+        let OrderEventAny::Filled(fill) = OrderFilledTestBuilder::new(&fill_order, &instrument)
+            .account_id(account_id)
+            .trade_id(TradeId::from("T-FILL-1"))
+            .last_qty(Quantity::from("2.0"))
+            .last_px(Price::from("2000.00"))
+            .liquidity_side(LiquiditySide::Taker)
+            .position_id(position_id)
+            .build()
+        else {
+            unreachable!();
+        };
+
+        let position = Position::new(&instrument, fill);
+
+        {
+            let cache = node.kernel().cache();
+            let mut cache = cache.borrow_mut();
+            cache.add_instrument(instrument.clone()).unwrap();
+            cache.add_position(&position, OmsType::Netting).unwrap();
+        }
+
+        let denied_reasons = Arc::new(Mutex::new(Vec::new()));
+        node.add_strategy(TradingStateProbeStrategy {
+            core: StrategyCore::new(StrategyConfig {
+                strategy_id: Some(strategy_id),
+                ..Default::default()
+            }),
+            instrument_id: instrument.id(),
+            submit_on_start: None,
+            modify_on_start: None,
+            cancel_on_start: None,
+            denied_reasons: denied_reasons.clone(),
+            modify_denied_reasons: Arc::new(Mutex::new(Vec::new())),
+            started: Arc::new(AtomicBool::new(false)),
+            observed_handle: None,
+        })
+        .unwrap();
+
+        let driver_handle = handle.clone();
+        let driver_state = state.clone();
+        let driver_denied = denied_reasons.clone();
+        let driver_cache = node.kernel().cache();
+        let driver_instrument_id = instrument.id();
+
+        let driver = async move {
+            wait_until_async(
+                || async { driver_handle.is_running() },
+                Duration::from_secs(5),
+            )
+            .await;
+
+            // Submit an opening order (denied) and a reduce-only exit (allowed) under Reducing
+            driver_handle
+                .set_trading_state(TradingState::Reducing)
+                .unwrap();
+
+            let opening = OrderTestBuilder::new(OrderType::Limit)
+                .trader_id(trader_id)
+                .strategy_id(strategy_id)
+                .instrument_id(driver_instrument_id)
+                .client_order_id(open_submit_id)
+                .side(OrderSide::Buy)
+                .quantity(Quantity::from("1.0"))
+                .price(Price::from("2000.00"))
+                .build();
+
+            let opening_submit = SubmitOrder::new(
+                trader_id,
+                Some(client_id),
+                strategy_id,
+                driver_instrument_id,
+                opening.client_order_id(),
+                opening.init_event().clone(),
+                None,
+                None,
+                None,
+                UUID4::new(),
+                UnixNanos::default(),
+                None,
+            );
+
+            driver_cache
+                .borrow_mut()
+                .add_order(opening, None, Some(client_id), false)
+                .unwrap();
+            msgbus::send_trading_command(
+                MessagingSwitchboard::risk_engine_queue_execute(),
+                TradingCommand::SubmitOrder(opening_submit),
+            );
+
+            let closing = OrderTestBuilder::new(OrderType::Limit)
+                .trader_id(trader_id)
+                .strategy_id(strategy_id)
+                .instrument_id(driver_instrument_id)
+                .client_order_id(close_submit_id)
+                .side(OrderSide::Sell)
+                .quantity(Quantity::from("1.0"))
+                .price(Price::from("2000.00"))
+                .reduce_only(true)
+                .build();
+
+            let closing_submit = SubmitOrder::new(
+                trader_id,
+                Some(client_id),
+                strategy_id,
+                driver_instrument_id,
+                closing.client_order_id(),
+                closing.init_event().clone(),
+                None,
+                Some(position_id),
+                None,
+                UUID4::new(),
+                UnixNanos::default(),
+                None,
+            );
+
+            driver_cache
+                .borrow_mut()
+                .add_order(closing.clone(), Some(position_id), Some(client_id), false)
+                .unwrap();
+            msgbus::send_trading_command(
+                MessagingSwitchboard::risk_engine_queue_execute(),
+                TradingCommand::SubmitOrder(closing_submit),
+            );
+
+            wait_until_async(
+                || async {
+                    driver_handle.trading_state() == TradingState::Reducing
+                        && driver_denied.lock().len() == 1
+                        && driver_state.submitted_orders.lock().len() == 1
+                },
+                Duration::from_secs(5),
+            )
+            .await;
+
+            let submitted = TestOrderEventStubs::submitted(&closing, account_id);
+            let accepted = TestOrderEventStubs::accepted(
+                &closing,
+                account_id,
+                VenueOrderId::from("V-CLOSE-1"),
+            );
+            get_exec_event_sender()
+                .send(ExecutionEvent::Order(submitted))
+                .unwrap();
+            get_exec_event_sender()
+                .send(ExecutionEvent::Order(accepted))
+                .unwrap();
+            wait_until_async(
+                || async {
+                    driver_cache
+                        .borrow()
+                        .order(&close_submit_id)
+                        .is_some_and(|order| order.status() == OrderStatus::Accepted)
+                },
+                Duration::from_secs(5),
+            )
+            .await;
+
+            // Verify state updates still apply during the shutdown grace period
+            driver_handle.stop();
+            wait_until_async(
+                || async { driver_handle.state() == NodeState::ShuttingDown },
+                Duration::from_secs(5),
+            )
+            .await;
+            driver_handle
+                .set_trading_state(TradingState::Halted)
+                .unwrap();
+            wait_until_async(
+                || async { driver_handle.trading_state() == TradingState::Halted },
+                Duration::from_secs(5),
+            )
+            .await;
+        };
+
+        let ((), run_result) = tokio::join!(driver, node.run());
+        run_result.unwrap();
+
+        assert_eq!(handle.state(), NodeState::Stopped);
+        assert_eq!(handle.trading_state(), TradingState::Halted);
+        assert_eq!(denied_reasons.lock()[0].0, open_submit_id);
+        assert!(
+            denied_reasons.lock()[0]
+                .1
+                .contains("TRADING_STATE_REDUCING")
+        );
+        assert_eq!(state.submitted_orders.lock()[0].0, close_submit_id);
+        assert!(handle.set_trading_state(TradingState::Active).is_err());
+
+        node.dispose();
+    }
+
+    #[rstest]
+    fn test_live_node_build_initializes_trading_state_syncs_direct_updates_and_rejects_after_dispose()
+     {
+        let config = LiveNodeConfig {
+            risk_engine: LiveRiskEngineConfig {
+                initial_trading_state: TradingState::Halted,
+                ..Default::default()
+            },
+            exec_engine: LiveExecutionEngineConfig {
+                reconciliation: false,
+                ..Default::default()
+            },
+            ..Default::default()
+        };
+
+        let mut node = LiveNode::build("BuildTradingStateNode".to_string(), Some(config)).unwrap();
+        let handle = node.handle();
+
+        assert_eq!(handle.trading_state(), TradingState::Halted);
+        assert_eq!(
+            node.kernel().risk_engine().borrow().trading_state(),
+            TradingState::Halted,
+        );
+
+        // Direct RiskEngine transitions and reset mirror back onto LiveNodeHandle
+        node.kernel()
+            .risk_engine()
+            .borrow_mut()
+            .set_trading_state(TradingState::Reducing);
+        assert_eq!(handle.trading_state(), TradingState::Reducing);
+
+        node.kernel().risk_engine().borrow_mut().reset();
+        assert_eq!(handle.trading_state(), TradingState::Halted);
+
+        node.dispose();
+        assert_eq!(handle.state(), NodeState::Stopped);
+        assert!(handle.set_trading_state(TradingState::Active).is_err());
+    }
+
+    #[rstest]
+    #[tokio::test(flavor = "current_thread", start_paused = true)]
+    async fn test_unrelated_risk_topic_payload_does_not_trigger_shutdown_on_error() {
+        let config = LiveNodeConfig {
+            shutdown_on_error: true,
+            exec_engine: LiveExecutionEngineConfig {
+                reconciliation: false,
+                ..Default::default()
+            },
+            delay_post_stop: Duration::from_millis(50),
+            ..Default::default()
+        };
+
+        let mut node = LiveNode::build("RiskTopicFilterNode".to_string(), Some(config)).unwrap();
+        let handle = node.handle();
+
+        node.start().await.unwrap();
+        assert!(handle.is_running());
+
+        msgbus::publish_any(
+            MessagingSwitchboard::risk_events_topic(),
+            &"unrelated-payload",
+        );
+
+        assert!(
+            take_shutdown_on_error_trigger().is_none(),
+            "unrelated events.risk payload must not trigger shutdown_on_error",
+        );
+        assert!(!node.kernel().is_shutdown_requested());
+        assert_eq!(handle.trading_state(), TradingState::Active);
+
+        node.stop().await.unwrap();
+        node.dispose();
+    }
+
+    #[rstest]
+    #[tokio::test(flavor = "current_thread", start_paused = true)]
+    async fn test_trading_state_subscriber_halt_blocks_queued_order() {
+        let (mut node, state, instrument, client_id, _account_id) = build_trading_state_test_node(
+            "SubscriberHaltNode",
+            TradingState::Halted,
+            Duration::from_millis(50),
+        );
+        let handle = node.handle();
+        let trader_id = node.trader_id();
+        let strategy_id = StrategyId::from("SUBSCRIBER-HALT-001");
+        let order_id = ClientOrderId::from("O-SUBSCRIBER-HALTED");
+
+        let order = OrderTestBuilder::new(OrderType::Limit)
+            .trader_id(trader_id)
+            .strategy_id(strategy_id)
+            .instrument_id(instrument.id())
+            .client_order_id(order_id)
+            .side(OrderSide::Buy)
+            .quantity(Quantity::from("1.0"))
+            .price(Price::from("2000.00"))
+            .build();
+
+        let submit = SubmitOrder::new(
+            trader_id,
+            Some(client_id),
+            strategy_id,
+            instrument.id(),
+            order.client_order_id(),
+            order.init_event().clone(),
+            None,
+            None,
+            None,
+            UUID4::new(),
+            UnixNanos::default(),
+            None,
+        );
+
+        {
+            let cache = node.kernel().cache();
+            let mut cache = cache.borrow_mut();
+            cache.add_instrument(instrument.clone()).unwrap();
+            cache
+                .add_order(order, None, Some(client_id), false)
+                .unwrap();
+        }
+
+        // Re-halt synchronously whenever a TradingStateChanged(Active) event is published
+        let subscriber_handle = handle.clone();
+
+        let subscriber = ShareableMessageHandler::from_any(move |message: &dyn Any| {
+            if let Some(event) = message.downcast_ref::<TradingStateChanged>()
+                && event.state == TradingState::Active
+            {
+                subscriber_handle
+                    .set_trading_state(TradingState::Halted)
+                    .unwrap();
+            }
+        });
+
+        msgbus::subscribe_any(
+            MessagingSwitchboard::risk_events_topic().into(),
+            subscriber,
+            None,
+        );
+
+        let driver_handle = handle.clone();
+        let cache = node.kernel().cache();
+        let driver_state = state.clone();
+
+        let driver = async move {
+            wait_until_async(
+                || async { driver_handle.is_running() },
+                Duration::from_secs(5),
+            )
+            .await;
+
+            // Offset from the 100 ms control timer so process_exec_command handles both updates
+            tokio::time::sleep(Duration::from_millis(10)).await;
+
+            driver_handle
+                .set_trading_state(TradingState::Active)
+                .unwrap();
+            msgbus::send_trading_command(
+                MessagingSwitchboard::risk_engine_queue_execute(),
+                TradingCommand::SubmitOrder(submit),
+            );
+
+            wait_until_async(
+                || {
+                    let cache = Rc::clone(&cache);
+                    let driver_state = driver_state.clone();
+                    async move {
+                        !driver_state.submitted_orders.lock().is_empty()
+                            || cache
+                                .borrow()
+                                .order(&order_id)
+                                .is_some_and(|o| o.status() == OrderStatus::Denied)
+                    }
+                },
+                Duration::from_secs(5),
+            )
+            .await;
+
+            driver_handle.stop();
+        };
+
+        let ((), run_result) = tokio::join!(driver, node.run());
+        run_result.unwrap();
+
+        assert_eq!(handle.trading_state(), TradingState::Halted);
+        assert!(state.submitted_orders.lock().is_empty());
+        assert_eq!(
+            node.kernel()
+                .cache()
+                .borrow()
+                .order(&order_id)
+                .unwrap()
+                .status(),
+            OrderStatus::Denied,
+        );
+
+        node.dispose();
+    }
+
+    #[rstest]
+    #[tokio::test(flavor = "current_thread", start_paused = true)]
+    async fn test_pre_run_halt_blocks_order_queued_before_startup_flush() {
+        let (mut node, state, instrument, client_id, _account_id) = build_trading_state_test_node(
+            "StartupFlushHaltNode",
+            TradingState::Active,
+            Duration::from_millis(50),
+        );
+        let handle = node.handle();
+        let trader_id = node.trader_id();
+        let strategy_id = StrategyId::from("STARTUP-FLUSH-HALT-001");
+        let order_id = ClientOrderId::from("O-STARTUP-QUEUED");
+
+        let order = OrderTestBuilder::new(OrderType::Limit)
+            .trader_id(trader_id)
+            .strategy_id(strategy_id)
+            .instrument_id(instrument.id())
+            .client_order_id(order_id)
+            .side(OrderSide::Buy)
+            .quantity(Quantity::from("1.0"))
+            .price(Price::from("2000.00"))
+            .build();
+
+        let submit = SubmitOrder::new(
+            trader_id,
+            Some(client_id),
+            strategy_id,
+            instrument.id(),
+            order.client_order_id(),
+            order.init_event().clone(),
+            None,
+            None,
+            None,
+            UUID4::new(),
+            UnixNanos::default(),
+            None,
+        );
+
+        {
+            let cache = node.kernel().cache();
+            let mut cache = cache.borrow_mut();
+            cache.add_instrument(instrument.clone()).unwrap();
+            cache
+                .add_order(order, None, Some(client_id), false)
+                .unwrap();
+        }
+
+        // Request halt and queue a submit onto risk before run() enters startup flush
+        handle.set_trading_state(TradingState::Halted).unwrap();
+        msgbus::send_trading_command(
+            MessagingSwitchboard::risk_engine_queue_execute(),
+            TradingCommand::SubmitOrder(submit),
+        );
+
+        let driver_handle = handle.clone();
+
+        let driver = async move {
+            wait_until_async(
+                || async { driver_handle.is_running() },
+                Duration::from_secs(5),
+            )
+            .await;
+            driver_handle.stop();
+        };
+
+        let ((), run_result) = tokio::join!(driver, node.run());
+        run_result.unwrap();
+
+        assert_eq!(handle.trading_state(), TradingState::Halted);
+        assert!(state.submitted_orders.lock().is_empty());
+        assert_eq!(
+            node.kernel()
+                .cache()
+                .borrow()
+                .order(&order_id)
+                .unwrap()
+                .status(),
+            OrderStatus::Denied,
+        );
+
+        node.dispose();
+    }
+
+    #[rstest]
+    #[tokio::test(flavor = "current_thread", start_paused = true)]
+    async fn test_trading_state_subscriber_stop_before_startup_skips_strategy_start() {
+        let (mut node, state, instrument, _client_id, _account_id) = build_trading_state_test_node(
+            "StartupSubscriberStopNode",
+            TradingState::Halted,
+            Duration::from_millis(50),
+        );
+        let handle = node.handle();
+        let strategy_id = StrategyId::from("STARTUP-SUB-STOP-001");
+        let submit_id = ClientOrderId::from("O-NEVER-STARTED");
+        let started = Arc::new(AtomicBool::new(false));
+
+        node.add_strategy(TradingStateProbeStrategy {
+            core: StrategyCore::new(StrategyConfig {
+                strategy_id: Some(strategy_id),
+                ..Default::default()
+            }),
+            instrument_id: instrument.id(),
+            submit_on_start: Some(submit_id),
+            modify_on_start: None,
+            cancel_on_start: None,
+            denied_reasons: Arc::new(Mutex::new(Vec::new())),
+            modify_denied_reasons: Arc::new(Mutex::new(Vec::new())),
+            started: started.clone(),
+            observed_handle: None,
+        })
+        .unwrap();
+
+        let subscriber_handle = handle.clone();
+
+        let subscriber = ShareableMessageHandler::from_any(move |message: &dyn Any| {
+            if let Some(event) = message.downcast_ref::<TradingStateChanged>()
+                && event.state == TradingState::Active
+            {
+                subscriber_handle.stop();
+            }
+        });
+
+        msgbus::subscribe_any(
+            MessagingSwitchboard::risk_events_topic().into(),
+            subscriber,
+            None,
+        );
+
+        handle.set_trading_state(TradingState::Active).unwrap();
+
+        node.run().await.unwrap();
+
+        assert!(!started.load(Ordering::Acquire));
+        assert!(state.submitted_orders.lock().is_empty());
+        assert_eq!(handle.state(), NodeState::Stopped);
+
+        node.dispose();
+    }
+
+    #[rstest]
+    #[tokio::test(flavor = "current_thread", start_paused = true)]
+    async fn test_trading_state_subscriber_callback_failure_precedes_stop_during_startup() {
+        let (mut node, state, instrument, _client_id, _account_id) = build_trading_state_test_node(
+            "StartupSubscriberCallbackFailureNode",
+            TradingState::Halted,
+            Duration::from_millis(50),
+        );
+        let handle = node.handle();
+        let strategy_id = StrategyId::from("STARTUP-SUB-CB-FAIL-001");
+        let submit_id = ClientOrderId::from("O-NEVER-STARTED-CB-FAIL");
+        let started = Arc::new(AtomicBool::new(false));
+
+        node.add_strategy(TradingStateProbeStrategy {
+            core: StrategyCore::new(StrategyConfig {
+                strategy_id: Some(strategy_id),
+                ..Default::default()
+            }),
+            instrument_id: instrument.id(),
+            submit_on_start: Some(submit_id),
+            modify_on_start: None,
+            cancel_on_start: None,
+            denied_reasons: Arc::new(Mutex::new(Vec::new())),
+            modify_denied_reasons: Arc::new(Mutex::new(Vec::new())),
+            started: started.clone(),
+            observed_handle: None,
+        })
+        .unwrap();
+
+        let subscriber_handle = handle.clone();
+
+        let subscriber = ShareableMessageHandler::from_any(move |message: &dyn Any| {
+            if let Some(event) = message.downcast_ref::<TradingStateChanged>()
+                && event.state == TradingState::Active
+            {
+                latch_publication_failure();
+                subscriber_handle.stop();
+            }
+        });
+
+        msgbus::subscribe_any(
+            MessagingSwitchboard::risk_events_topic().into(),
+            subscriber,
+            None,
+        );
+
+        handle.set_trading_state(TradingState::Active).unwrap();
+
+        let err = node.run().await.unwrap_err();
+        assert!(err.to_string().contains("Callback publication unwound"));
+        assert!(!started.load(Ordering::Acquire));
+        assert!(state.submitted_orders.lock().is_empty());
+        assert_eq!(handle.state(), NodeState::Stopped);
+
+        node.dispose();
+    }
+
+    #[rstest]
+    #[tokio::test(flavor = "current_thread", start_paused = true)]
+    async fn test_oscillating_trading_state_subscribers_fail_closed_and_allow_stop() {
+        let (mut node, state, instrument, client_id, _account_id) = build_trading_state_test_node(
+            "OscillatingSubscribersNode",
+            TradingState::Halted,
+            Duration::from_millis(50),
+        );
+        let handle = node.handle();
+        let trader_id = node.trader_id();
+        let strategy_id = StrategyId::from("OSCILLATING-SUB-001");
+        let order_id = ClientOrderId::from("O-OSCILLATING-DENIED");
+
+        let order = OrderTestBuilder::new(OrderType::Limit)
+            .trader_id(trader_id)
+            .strategy_id(strategy_id)
+            .instrument_id(instrument.id())
+            .client_order_id(order_id)
+            .side(OrderSide::Buy)
+            .quantity(Quantity::from("1.0"))
+            .price(Price::from("2000.00"))
+            .build();
+
+        let submit = SubmitOrder::new(
+            trader_id,
+            Some(client_id),
+            strategy_id,
+            instrument.id(),
+            order.client_order_id(),
+            order.init_event().clone(),
+            None,
+            None,
+            None,
+            UUID4::new(),
+            UnixNanos::default(),
+            None,
+        );
+
+        {
+            let cache = node.kernel().cache();
+            let mut cache = cache.borrow_mut();
+            cache.add_instrument(instrument.clone()).unwrap();
+            cache
+                .add_order(order, None, Some(client_id), false)
+                .unwrap();
+        }
+
+        let halt_handle = handle.clone();
+
+        let halt_sub = ShareableMessageHandler::from_any(move |message: &dyn Any| {
+            if let Some(event) = message.downcast_ref::<TradingStateChanged>()
+                && event.state == TradingState::Active
+            {
+                let _ = halt_handle.set_trading_state(TradingState::Halted);
+            }
+        });
+
+        let resume_handle = handle.clone();
+
+        let resume_sub = ShareableMessageHandler::from_any(move |message: &dyn Any| {
+            if let Some(event) = message.downcast_ref::<TradingStateChanged>()
+                && event.state == TradingState::Halted
+            {
+                let _ = resume_handle.set_trading_state(TradingState::Active);
+            }
+        });
+
+        msgbus::subscribe_any(
+            MessagingSwitchboard::risk_events_topic().into(),
+            halt_sub,
+            None,
+        );
+        msgbus::subscribe_any(
+            MessagingSwitchboard::risk_events_topic().into(),
+            resume_sub,
+            None,
+        );
+
+        let driver_handle = handle.clone();
+        let cache = node.kernel().cache();
+        let driver_state = state.clone();
+
+        let driver = async move {
+            wait_until_async(
+                || async { driver_handle.is_running() },
+                Duration::from_secs(5),
+            )
+            .await;
+
+            tokio::time::sleep(Duration::from_millis(10)).await;
+
+            driver_handle
+                .set_trading_state(TradingState::Active)
+                .unwrap();
+            msgbus::send_trading_command(
+                MessagingSwitchboard::risk_engine_queue_execute(),
+                TradingCommand::SubmitOrder(submit),
+            );
+
+            wait_until_async(
+                || {
+                    let cache = Rc::clone(&cache);
+                    let driver_state = driver_state.clone();
+                    async move {
+                        !driver_state.submitted_orders.lock().is_empty()
+                            || cache
+                                .borrow()
+                                .order(&order_id)
+                                .is_some_and(|o| o.status() == OrderStatus::Denied)
+                    }
+                },
+                Duration::from_secs(5),
+            )
+            .await;
+
+            driver_handle.stop();
+        };
+
+        let ((), run_result) = tokio::join!(driver, node.run());
+        run_result.unwrap();
+
+        assert_eq!(handle.trading_state(), TradingState::Halted);
+        assert_eq!(
+            node.kernel().risk_engine().borrow().trading_state(),
+            TradingState::Halted,
+        );
+        assert!(state.submitted_orders.lock().is_empty());
+        assert_eq!(
+            node.kernel()
+                .cache()
+                .borrow()
+                .order(&order_id)
+                .unwrap()
+                .status(),
+            OrderStatus::Denied,
+        );
+
+        node.dispose();
+    }
+
+    #[rstest]
+    fn test_retained_risk_engine_does_not_overwrite_replacement_node_handle() {
+        let make_config = || LiveNodeConfig {
+            exec_engine: LiveExecutionEngineConfig {
+                reconciliation: false,
+                ..Default::default()
+            },
+            ..Default::default()
+        };
+
+        let mut first_node = LiveNode::build("FirstNode".to_string(), Some(make_config())).unwrap();
+        let retained_risk_engine = Rc::clone(first_node.kernel().risk_engine());
+        first_node.dispose();
+        drop(first_node);
+
+        let mut second_node =
+            LiveNode::build("SecondNode".to_string(), Some(make_config())).unwrap();
+        let second_handle = second_node.handle();
+        assert_eq!(second_handle.trading_state(), TradingState::Active);
+
+        retained_risk_engine
+            .borrow_mut()
+            .set_trading_state(TradingState::Halted);
+
+        assert_eq!(second_handle.trading_state(), TradingState::Active);
+        assert_eq!(
+            second_node.kernel().risk_engine().borrow().trading_state(),
+            TradingState::Active,
+        );
+
+        second_node.dispose();
+    }
+
+    #[rstest]
+    #[tokio::test(flavor = "current_thread", start_paused = true)]
+    async fn test_shutdown_halt_during_disconnect_blocks_final_drain_order() {
+        let (mut node, state, instrument, client_id, _account_id) = build_trading_state_test_node(
+            "DisconnectDrainHaltNode",
+            TradingState::Active,
+            Duration::from_millis(50),
+        );
+        let (disconnect_tx, disconnect_rx) = tokio::sync::oneshot::channel();
+        *state.disconnect_gate.lock() = Some(disconnect_rx);
+
+        let handle = node.handle();
+        let trader_id = node.trader_id();
+        let strategy_id = StrategyId::from("DISCONNECT-DRAIN-HALT-001");
+        let order_id = ClientOrderId::from("O-FINAL-DRAIN-DENIED");
+
+        let order = OrderTestBuilder::new(OrderType::Limit)
+            .trader_id(trader_id)
+            .strategy_id(strategy_id)
+            .instrument_id(instrument.id())
+            .client_order_id(order_id)
+            .side(OrderSide::Buy)
+            .quantity(Quantity::from("1.0"))
+            .price(Price::from("2000.00"))
+            .build();
+
+        let submit = SubmitOrder::new(
+            trader_id,
+            Some(client_id),
+            strategy_id,
+            instrument.id(),
+            order.client_order_id(),
+            order.init_event().clone(),
+            None,
+            None,
+            None,
+            UUID4::new(),
+            UnixNanos::default(),
+            None,
+        );
+
+        {
+            let cache = node.kernel().cache();
+            let mut cache = cache.borrow_mut();
+            cache.add_instrument(instrument.clone()).unwrap();
+            cache
+                .add_order(order, None, Some(client_id), false)
+                .unwrap();
+        }
+
+        let driver_handle = handle.clone();
+        let driver_state = state.clone();
+
+        let driver = async move {
+            wait_until_async(
+                || async { driver_handle.is_running() },
+                Duration::from_secs(5),
+            )
+            .await;
+
+            driver_handle.stop();
+
+            wait_until_async(
+                || async { driver_state.disconnect_attempted.load(Ordering::Relaxed) },
+                Duration::from_secs(5),
+            )
+            .await;
+
+            // Accept halt during client disconnection and queue an order for drain_final_channels
+            driver_handle
+                .set_trading_state(TradingState::Halted)
+                .unwrap();
+            msgbus::send_trading_command(
+                MessagingSwitchboard::risk_engine_queue_execute(),
+                TradingCommand::SubmitOrder(submit),
+            );
+
+            let _ = disconnect_tx.send(());
+        };
+
+        let ((), run_result) = tokio::join!(driver, node.run());
+        run_result.unwrap();
+
+        assert_eq!(handle.trading_state(), TradingState::Halted);
+        assert!(state.submitted_orders.lock().is_empty());
+        assert_eq!(
+            node.kernel()
+                .cache()
+                .borrow()
+                .order(&order_id)
+                .unwrap()
+                .status(),
+            OrderStatus::Denied,
+        );
+
+        node.dispose();
     }
 }

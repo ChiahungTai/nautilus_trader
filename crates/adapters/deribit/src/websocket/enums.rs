@@ -41,7 +41,7 @@ use strum::{AsRefStr, Display, EnumIter, EnumString};
 )]
 #[serde(rename_all = "snake_case")]
 pub enum DeribitUpdateInterval {
-    /// Raw updates - immediate delivery of each event.
+    /// Raw notifications may combine several changes, depending on the channel.
     /// Requires authentication.
     #[strum(serialize = "raw", serialize = "Raw")]
     Raw,
@@ -421,6 +421,20 @@ pub enum DeribitBookMsgType {
     Change,
 }
 
+/// Deribit heartbeat types.
+#[derive(
+    Clone, Debug, PartialEq, Eq, Hash, AsRefStr, Display, EnumString, Serialize, Deserialize,
+)]
+#[serde(rename_all = "snake_case")]
+pub enum DeribitHeartbeatType {
+    /// Server heartbeat notification.
+    #[serde(rename = "heartbeat")]
+    Heartbeat,
+    /// Server requesting client response.
+    #[serde(rename = "test_request")]
+    TestRequest,
+}
+
 #[cfg(test)]
 mod tests {
     use rstest::rstest;
@@ -463,18 +477,4 @@ mod tests {
         assert!(!DeribitWsChannel::requires_auth("platform_state"));
         assert!(!DeribitWsChannel::requires_auth("announcements"));
     }
-}
-
-/// Deribit heartbeat types.
-#[derive(
-    Clone, Debug, PartialEq, Eq, Hash, AsRefStr, Display, EnumString, Serialize, Deserialize,
-)]
-#[serde(rename_all = "snake_case")]
-pub enum DeribitHeartbeatType {
-    /// Server heartbeat notification.
-    #[serde(rename = "heartbeat")]
-    Heartbeat,
-    /// Server requesting client response.
-    #[serde(rename = "test_request")]
-    TestRequest,
 }

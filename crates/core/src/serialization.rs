@@ -69,8 +69,7 @@ pub mod sorted_hashset {
         T: Deserialize<'de> + Eq + std::hash::Hash,
         D: Deserializer<'de>,
     {
-        let vec = Vec::<T>::deserialize(d)?;
-        Ok(vec.into_iter().collect())
+        AHashSet::<T>::deserialize(d)
     }
 }
 
@@ -93,7 +92,7 @@ impl<'de> Visitor<'de> for DecimalVisitor {
             return Ok(Decimal::ZERO);
         }
 
-        parse_decimal_str(v).map_err(E::custom)
+        parse_decimal_str(v)
     }
 
     // Owned string (rare case, delegates to visit_str)
@@ -206,30 +205,28 @@ impl<'de> Visitor<'de> for OptionalDecimalVisitor {
 
 fn json_token_text(raw: &RawValue) -> serde_json::Result<Cow<'_, str>> {
     let text = raw.get();
-    if text.starts_with('"') {
-        // Generic deserializers can supply RawValue text without lexical validation.
-        if let Some(contents) = text
-            .strip_prefix('"')
-            .and_then(|text| text.strip_suffix('"'))
-            && !contents
-                .bytes()
-                .any(|byte| byte < 0x20 || byte == b'"' || byte == b'\\')
-        {
-            return Ok(Cow::Borrowed(contents));
-        }
 
-        serde_json::from_str::<String>(text).map(Cow::Owned)
-    } else {
-        Ok(Cow::Borrowed(text))
+    let Some(quoted) = text.strip_prefix('"') else {
+        return Ok(Cow::Borrowed(text));
+    };
+
+    if let Some(contents) = quoted.strip_suffix('"')
+        && !contents
+            .bytes()
+            .any(|byte| byte < 0x20 || byte == b'"' || byte == b'\\')
+    {
+        return Ok(Cow::Borrowed(contents));
     }
+
+    serde_json::from_str::<String>(text).map(Cow::Owned)
 }
 
-fn parse_decimal_str(value: &str) -> Result<Decimal, String> {
-    let parsed = if value.contains('e') || value.contains('E') {
+fn parse_decimal_str<E: Error>(value: &str) -> Result<Decimal, E> {
+    let parsed = if value.bytes().rev().any(|b| matches!(b, b'e' | b'E')) {
         if value.len() <= Decimal::MAX_SCALE as usize {
             Decimal::from_scientific(value)
         } else {
-            decimal::parse(value).or_else(|_| Decimal::from_scientific(value))
+            decimal::parse(value)
         }
     } else {
         Decimal::from_str(value)
@@ -237,24 +234,12 @@ fn parse_decimal_str(value: &str) -> Result<Decimal, String> {
 
     match parsed {
         Ok(decimal) => Ok(decimal),
-        Err(e) => decimal_str_rounded(value).ok_or_else(|| e.to_string()),
+        Err(e) => decimal_str_rounded(value).ok_or_else(|| E::custom(e)),
     }
 }
 
-// Fractional digits beyond Decimal's maximum scale are sub-representable; round to the highest
-// scale that fits (venues quoting 18-decimal on-chain units emit such values)
+// Apply the exponent before parsing so Decimal rounds only once, at the final scale
 fn decimal_str_rounded(value: &str) -> Option<Decimal> {
-    for scale in (0..=Decimal::MAX_SCALE as usize).rev() {
-        let clamped = decimal_string_clamped_to_scale(value, scale)?;
-        if let Ok(decimal) = Decimal::from_str(&clamped) {
-            return Some(decimal);
-        }
-    }
-
-    None
-}
-
-fn decimal_string_clamped_to_scale(value: &str, max_scale: usize) -> Option<String> {
     let (coefficient, exponent) = match value.find(['e', 'E']) {
         Some(index) => {
             let exponent = value[index + 1..].parse::<i32>().ok()?;
@@ -269,13 +254,12 @@ fn decimal_string_clamped_to_scale(value: &str, max_scale: usize) -> Option<Stri
         _ => ("", coefficient),
     };
 
-    let (integer, fractional) = decimal_components(unsigned)?;
-    let digits = format!("{integer}{fractional}");
-    if decimal_digits_are_zero(&digits, "") {
-        return Some("0".to_string());
+    let (mut digits, point) = decimal_digits(unsigned)?;
+    if digits.bytes().all(|digit| digit == b'0') {
+        return Some(Decimal::ZERO);
     }
 
-    let point = i32::try_from(integer.len()).ok()?.checked_add(exponent)?;
+    let point = i32::try_from(point).ok()?.checked_add(exponent)?;
 
     // Decimal can hold at most 29 significant integer digits, and
     // `Decimal::from_str` below still rejects values above Decimal::MAX.
@@ -285,56 +269,47 @@ fn decimal_string_clamped_to_scale(value: &str, max_scale: usize) -> Option<Stri
         return None;
     }
 
-    let (integer, fractional) = if point <= 0 {
-        // Digits past the rounding position are leading zeros, so the cap
-        // cannot change the result; bounds allocation for absurd exponents.
+    let expanded = if point <= 0 {
+        // Zeros beyond the rounding digit cannot affect the result
         let zero_count = usize::try_from(point.checked_neg()?)
             .ok()?
-            .min(max_scale + 1);
-
-        (
-            "0".to_string(),
-            format!("{}{digits}", "0".repeat(zero_count)),
-        )
+            .min(Decimal::MAX_SCALE as usize + 1);
+        format!("{sign}0.{}{digits}", "0".repeat(zero_count))
     } else {
         let point = usize::try_from(point).ok()?;
         if point >= digits.len() {
-            (
-                format!("{}{}", digits, "0".repeat(point - digits.len())),
-                String::new(),
-            )
+            digits.extend(std::iter::repeat_n('0', point - digits.len()));
         } else {
-            (digits[..point].to_string(), digits[point..].to_string())
+            digits.insert(point, '.');
         }
+
+        digits.insert_str(0, sign);
+        digits
     };
 
-    let (integer, fractional) = round_decimal_components(integer, fractional, max_scale);
-    let sign = if sign == "-" && decimal_digits_are_zero(&integer, &fractional) {
-        ""
-    } else {
-        sign
-    };
-
-    if fractional.is_empty() {
-        Some(format!("{sign}{integer}"))
-    } else {
-        Some(format!("{sign}{integer}.{fractional}"))
-    }
+    Decimal::from_str(&expanded).ok()
 }
 
-fn decimal_components(value: &str) -> Option<(&str, &str)> {
-    let mut split = value.split('.');
-    let integer = split.next()?;
-    let fractional = split.next().unwrap_or("");
-    if split.next().is_some()
-        || (integer.is_empty() && fractional.is_empty())
-        || !integer.chars().all(|c| c.is_ascii_digit())
-        || !fractional.chars().all(|c| c.is_ascii_digit())
-    {
+// Returns the digits and the decimal point position before applying the exponent
+fn decimal_digits(value: &str) -> Option<(String, usize)> {
+    let mut digits = String::with_capacity(value.len());
+    let mut point = None;
+
+    for byte in value.bytes() {
+        match byte {
+            b'0'..=b'9' => digits.push(char::from(byte)),
+            b'.' if point.is_none() => point = Some(digits.len()),
+            b'_' if !digits.is_empty() => {}
+            _ => return None,
+        }
+    }
+
+    if digits.is_empty() {
         return None;
     }
 
-    Some((integer, fractional))
+    let point = point.unwrap_or(digits.len());
+    Some((digits, point))
 }
 
 fn decimal_integer_digits_exceed_max(digits: &str, point: i32) -> bool {
@@ -353,58 +328,6 @@ fn decimal_integer_digits_exceed_max(digits: &str, point: i32) -> bool {
     };
 
     point.saturating_sub(first_non_zero) > DECIMAL_MAX_INTEGER_DIGITS
-}
-
-fn round_decimal_components(
-    mut integer: String,
-    fractional: String,
-    max_scale: usize,
-) -> (String, String) {
-    if fractional.len() <= max_scale {
-        return (integer, fractional);
-    }
-
-    let mut rounded = fractional.as_bytes()[..max_scale].to_vec();
-    if fractional.as_bytes()[max_scale] >= b'5' {
-        increment_decimal_digits(&mut integer, &mut rounded);
-    }
-
-    (
-        integer,
-        String::from_utf8(rounded).expect("decimal digits are ASCII"),
-    )
-}
-
-fn increment_decimal_digits(integer: &mut String, fractional: &mut [u8]) {
-    for digit in fractional.iter_mut().rev() {
-        if *digit < b'9' {
-            *digit += 1;
-            return;
-        }
-
-        *digit = b'0';
-    }
-
-    let mut integer_digits = integer.as_bytes().to_vec();
-    for digit in integer_digits.iter_mut().rev() {
-        if *digit < b'9' {
-            *digit += 1;
-            *integer = String::from_utf8(integer_digits).expect("decimal digits are ASCII");
-            return;
-        }
-
-        *digit = b'0';
-    }
-
-    integer_digits.insert(0, b'1');
-    *integer = String::from_utf8(integer_digits).expect("decimal digits are ASCII");
-}
-
-fn decimal_digits_are_zero(integer: &str, fractional: &str) -> bool {
-    integer
-        .bytes()
-        .chain(fractional.bytes())
-        .all(|digit| digit == b'0')
 }
 
 /// Represents types which are serializable for JSON specifications.
@@ -760,13 +683,11 @@ pub fn deserialize_optional_decimal_str<'de, D>(
 where
     D: Deserializer<'de>,
 {
-    let s: std::borrow::Cow<'de, str> = Deserialize::deserialize(deserializer)?;
+    let s = String::deserialize(deserializer)?;
     if s.is_empty() || s == "0" {
         Ok(None)
     } else {
-        Decimal::from_str(s.as_ref())
-            .map(Some)
-            .map_err(D::Error::custom)
+        Decimal::from_str(&s).map(Some).map_err(D::Error::custom)
     }
 }
 
@@ -803,11 +724,9 @@ where
     D: Deserializer<'de>,
 {
     let opt: Option<String> = Deserialize::deserialize(deserializer)?;
-    match opt {
-        None => Ok(Decimal::ZERO),
-        Some(s) if s.is_empty() || s == "0" => Ok(Decimal::ZERO),
-        Some(s) => Decimal::from_str(&s).map_err(D::Error::custom),
-    }
+    opt.map_or(Ok(Decimal::ZERO), |s| {
+        DecimalStringVisitor::<true>.visit_str(&s)
+    })
 }
 
 /// Deserializes a `Vec<Decimal>` from a JSON array of strings.
@@ -851,7 +770,7 @@ where
     S: Serializer,
 {
     match decimal {
-        Some(d) => serializer.serialize_str(&d.to_string()),
+        Some(d) => serialize_decimal_as_str(d, serializer),
         None => serializer.serialize_none(),
     }
 }
@@ -941,12 +860,12 @@ pub fn deserialize_string_to_u8<'de, D>(deserializer: D) -> Result<u8, D::Error>
 where
     D: Deserializer<'de>,
 {
-    let s: std::borrow::Cow<'de, str> = Deserialize::deserialize(deserializer)?;
+    let s = String::deserialize(deserializer)?;
     if s.is_empty() {
         return Ok(0);
     }
 
-    s.as_ref().parse::<u8>().map_err(D::Error::custom)
+    s.parse::<u8>().map_err(D::Error::custom)
 }
 
 /// Deserializes a `u64` from a string field.
@@ -960,11 +879,11 @@ pub fn deserialize_string_to_u64<'de, D>(deserializer: D) -> Result<u64, D::Erro
 where
     D: Deserializer<'de>,
 {
-    let s: std::borrow::Cow<'de, str> = Deserialize::deserialize(deserializer)?;
+    let s = String::deserialize(deserializer)?;
     if s.is_empty() {
         Ok(0)
     } else {
-        s.as_ref().parse::<u64>().map_err(D::Error::custom)
+        s.parse::<u64>().map_err(D::Error::custom)
     }
 }
 
@@ -997,7 +916,7 @@ mod tests {
         Deserialize, Serialize,
         de::{Visitor, value::Error as ValueError},
     };
-    use serde_json::json;
+    use serde_json::{json, value::RawValue};
     use ustr::Ustr;
 
     use super::{
@@ -1039,15 +958,14 @@ mod tests {
     #[case("\"1\0\"")]
     #[case("\"1\n\"")]
     fn test_json_decimal_rejects_malformed_raw_strings(#[case] raw: &str) {
-        // A generic deserializer can supply RawValue text without serde_json's lexical validation.
-        let expected = serde_json::from_str::<String>(raw).unwrap_err().to_string();
-
         let deserializer = serde::de::value::MapDeserializer::<_, ValueError>::new(
             [("$serde_json::private::RawValue", raw)].into_iter(),
         );
 
+        let expected = Box::<RawValue>::deserialize(deserializer.clone()).unwrap_err();
+
         let error = decimal::deserialize_json(deserializer).unwrap_err();
-        assert_eq!(error.to_string(), expected);
+        assert_eq!(error, expected);
     }
 
     #[rstest]
@@ -1891,6 +1809,33 @@ mod tests {
     }
 
     #[rstest]
+    #[case("0.000000000000000000000000000049000000000000000000000000001e28", dec!(0.49))]
+    #[case("0.123456789012345678901234567849e28", dec!(1234567890123456789012345678.5))]
+    #[case("800000000000000000000000000049e-29", dec!(8))]
+    #[case("-800000000000000000000000000049e-29", dec!(-8))]
+    #[case("1_0.0000000000000000000000000005e1", dec!(100.00000000000000000000000001))]
+    #[case("1_0e-29", dec!(0.0000000000000000000000000001))]
+    #[case("1_0e-30", Decimal::ZERO)]
+    fn test_deserialize_decimal_rounds_once_after_exponent(
+        #[case] value: &str,
+        #[case] expected: Decimal,
+    ) {
+        let json = format!(r#"{{"value":"{value}","optional_value":"{value}"}}"#);
+        let flexible: TestFlexibleDecimal = serde_json::from_str(&json).unwrap();
+        let token: TestDecimalToken = serde_json::from_str(&json).unwrap();
+        let borrowed: TestDecimalTokenBorrowed = serde_json::from_str(&json).unwrap();
+
+        for (required, optional) in [
+            (flexible.value, flexible.optional_value),
+            (token.value, token.optional_value),
+            (borrowed.value, borrowed.optional_value),
+        ] {
+            assert_eq!(required, expected);
+            assert_eq!(optional, Some(expected));
+        }
+    }
+
+    #[rstest]
     #[case(23, 28, 23)]
     #[case(24, 29, 0)]
     fn test_deserialize_decimal_scientific_length_boundary(
@@ -2002,7 +1947,6 @@ mod tests {
         assert_eq!(result.value.to_string(), expected);
     }
 
-    #[rstest]
     #[rstest]
     fn test_deserialize_decimal_negative_rounding_to_zero_loses_sign() {
         let json = r#"{"value": "-1.5e-999999"}"#;

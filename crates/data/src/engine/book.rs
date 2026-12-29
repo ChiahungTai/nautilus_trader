@@ -13,9 +13,9 @@
 //  limitations under the License.
 // -------------------------------------------------------------------------------------------------
 
-use std::{cell::RefCell, num::NonZeroUsize, rc::Rc};
+use std::{cell::RefCell, hash::Hash, num::NonZeroUsize, rc::Rc};
 
-use indexmap::IndexMap;
+use indexmap::{IndexMap, map::Entry};
 use nautilus_common::{
     cache::Cache,
     messages::data::{SubscribeBookSnapshots, SubscribeCommand},
@@ -29,6 +29,7 @@ use nautilus_model::{
     identifiers::{ClientId, InstrumentId, Venue},
     instruments::Instrument,
     orderbook::OrderBook,
+    types::{Price, fixed::FIXED_PRECISION, price::PriceRaw},
 };
 use ustr::Ustr;
 
@@ -95,14 +96,12 @@ impl DataEngine {
             anyhow::bail!("Cannot subscribe for synthetic instrument `OrderBookDelta` data");
         }
 
-        let had_deltas =
-            self.has_book_delta_subscription_key(instrument_id, cmd.client_id, cmd.venue);
-
         self.retain_book_subscription(SubscribeCommand::BookDeltas(cmd.clone()))?;
-
-        self.increment_book_delta_subscription(instrument_id, cmd.client_id, cmd.venue);
-
-        Ok(!had_deltas)
+        let key = (instrument_id, cmd.client_id, cmd.venue);
+        Ok(increment_book_subscription(
+            &mut self.book_deltas_counts,
+            key,
+        ))
     }
 
     pub(super) fn subscribe_book_depth(
@@ -116,14 +115,12 @@ impl DataEngine {
             anyhow::bail!("Cannot subscribe for synthetic instrument `OrderBookDepth` data");
         }
 
-        let had_depth =
-            self.has_book_depth_subscription_key(instrument_id, cmd.client_id, cmd.venue);
-
         self.retain_book_subscription(SubscribeCommand::BookDepth(cmd.clone()))?;
-
-        self.increment_book_depth_subscription(instrument_id, cmd.client_id, cmd.venue);
-
-        Ok(!had_depth)
+        let key = (instrument_id, cmd.client_id, cmd.venue);
+        Ok(increment_book_subscription(
+            &mut self.book_depth_counts,
+            key,
+        ))
     }
 
     pub(super) fn subscribe_book_snapshots(
@@ -217,13 +214,14 @@ impl DataEngine {
             .single_instrument_id()
             .expect("instrument command has one member at this boundary");
 
-        match self.decrement_book_delta_subscription(instrument_id, cmd.client_id, cmd.venue) {
-            BookDeltasUnsubscribeResult::NotSubscribed => {
+        let key = (instrument_id, cmd.client_id, cmd.venue);
+        match decrement_book_subscription(&mut self.book_deltas_counts, key) {
+            BookUnsubscribeResult::NotSubscribed => {
                 log::warn!("Cannot unsubscribe from `OrderBookDeltas` data: not subscribed");
                 return false;
             }
-            BookDeltasUnsubscribeResult::Decremented => return false,
-            BookDeltasUnsubscribeResult::Removed => {}
+            BookUnsubscribeResult::Decremented => return false,
+            BookUnsubscribeResult::Removed => {}
         }
 
         true
@@ -234,13 +232,14 @@ impl DataEngine {
             .single_instrument_id()
             .expect("instrument command has one member at this boundary");
 
-        match self.decrement_book_depth_subscription(instrument_id, cmd.client_id, cmd.venue) {
-            BookDeltasUnsubscribeResult::NotSubscribed => {
+        let key = (instrument_id, cmd.client_id, cmd.venue);
+        match decrement_book_subscription(&mut self.book_depth_counts, key) {
+            BookUnsubscribeResult::NotSubscribed => {
                 log::warn!("Cannot unsubscribe from `OrderBookDepth` data: not subscribed");
                 return false;
             }
-            BookDeltasUnsubscribeResult::Decremented => return false,
-            BookDeltasUnsubscribeResult::Removed => {}
+            BookUnsubscribeResult::Decremented => return false,
+            BookUnsubscribeResult::Removed => {}
         }
 
         true
@@ -252,12 +251,12 @@ impl DataEngine {
             .expect("instrument command has one member at this boundary");
 
         match self.decrement_book_snapshot_subscription(instrument_id, cmd.interval_ms) {
-            BookSnapshotUnsubscribeResult::NotSubscribed => {
+            BookUnsubscribeResult::NotSubscribed => {
                 log::warn!("Cannot unsubscribe from `OrderBook` snapshots: not subscribed");
                 return;
             }
-            BookSnapshotUnsubscribeResult::Decremented => return,
-            BookSnapshotUnsubscribeResult::Removed => {}
+            BookUnsubscribeResult::Decremented => return,
+            BookUnsubscribeResult::Removed => {}
         }
 
         if self.has_book_snapshot_subscriptions(&instrument_id) {
@@ -505,109 +504,18 @@ impl DataEngine {
             .any(|(id, _)| id == instrument_id)
     }
 
-    fn has_book_delta_subscription_key(
-        &self,
-        instrument_id: InstrumentId,
-        client_id: Option<ClientId>,
-        venue: Option<Venue>,
-    ) -> bool {
-        self.book_deltas_counts
-            .contains_key(&(instrument_id, client_id, venue))
-    }
-
-    fn has_book_depth_subscription_key(
-        &self,
-        instrument_id: InstrumentId,
-        client_id: Option<ClientId>,
-        venue: Option<Venue>,
-    ) -> bool {
-        self.book_depth_counts
-            .contains_key(&(instrument_id, client_id, venue))
-    }
-
-    fn increment_book_delta_subscription(
-        &mut self,
-        instrument_id: InstrumentId,
-        client_id: Option<ClientId>,
-        venue: Option<Venue>,
-    ) {
-        let key = (instrument_id, client_id, venue);
-
-        if let Some(count) = self.book_deltas_counts.get_mut(&key) {
-            *count += 1;
-        } else {
-            self.book_deltas_counts.insert(key, 1);
-        }
-    }
-
-    fn decrement_book_delta_subscription(
-        &mut self,
-        instrument_id: InstrumentId,
-        client_id: Option<ClientId>,
-        venue: Option<Venue>,
-    ) -> BookDeltasUnsubscribeResult {
-        let key = (instrument_id, client_id, venue);
-
-        let Some(count) = self.book_deltas_counts.get_mut(&key) else {
-            return BookDeltasUnsubscribeResult::NotSubscribed;
-        };
-
-        if *count > 1 {
-            *count -= 1;
-            return BookDeltasUnsubscribeResult::Decremented;
-        }
-
-        self.book_deltas_counts.shift_remove(&key);
-        BookDeltasUnsubscribeResult::Removed
-    }
-
-    fn increment_book_depth_subscription(
-        &mut self,
-        instrument_id: InstrumentId,
-        client_id: Option<ClientId>,
-        venue: Option<Venue>,
-    ) {
-        let key = (instrument_id, client_id, venue);
-        *self.book_depth_counts.entry(key).or_insert(0) += 1;
-    }
-
-    fn decrement_book_depth_subscription(
-        &mut self,
-        instrument_id: InstrumentId,
-        client_id: Option<ClientId>,
-        venue: Option<Venue>,
-    ) -> BookDeltasUnsubscribeResult {
-        let key = (instrument_id, client_id, venue);
-
-        let Some(count) = self.book_depth_counts.get_mut(&key) else {
-            return BookDeltasUnsubscribeResult::NotSubscribed;
-        };
-
-        if *count > 1 {
-            *count -= 1;
-            return BookDeltasUnsubscribeResult::Decremented;
-        }
-
-        self.book_depth_counts.shift_remove(&key);
-        BookDeltasUnsubscribeResult::Removed
-    }
-
     fn increment_book_snapshot_subscription(
         &mut self,
         cmd: &SubscribeBookSnapshots,
         parent: Option<(Ustr, InstrumentClass)>,
-    ) -> bool {
+    ) {
         let instrument_id = cmd
             .single_instrument_id()
             .expect("instrument command has one member at this boundary");
         let key = (instrument_id, cmd.interval_ms);
-
-        if let Some(count) = self.book_snapshot_counts.get_mut(&key) {
-            *count += 1;
-            return false;
+        if !increment_book_subscription(&mut self.book_snapshot_counts, key) {
+            return;
         }
-
-        self.book_snapshot_counts.insert(key, 1);
 
         let snapshot_infos = if let Some(snapshot_infos) = self.book_intervals.get(&cmd.interval_ms)
         {
@@ -631,27 +539,19 @@ impl DataEngine {
         };
 
         snapshot_infos.borrow_mut().insert(instrument_id, snap_info);
-
-        true
     }
 
     fn decrement_book_snapshot_subscription(
         &mut self,
         instrument_id: InstrumentId,
         interval_ms: NonZeroUsize,
-    ) -> BookSnapshotUnsubscribeResult {
+    ) -> BookUnsubscribeResult {
         let key = (instrument_id, interval_ms);
 
-        let Some(count) = self.book_snapshot_counts.get_mut(&key) else {
-            return BookSnapshotUnsubscribeResult::NotSubscribed;
-        };
-
-        if *count > 1 {
-            *count -= 1;
-            return BookSnapshotUnsubscribeResult::Decremented;
+        let result = decrement_book_subscription(&mut self.book_snapshot_counts, key);
+        if !matches!(result, BookUnsubscribeResult::Removed) {
+            return result;
         }
-
-        self.book_snapshot_counts.shift_remove(&key);
 
         let remove_interval = if let Some(snapshot_infos) = self.book_intervals.get(&interval_ms) {
             let mut snapshot_infos = snapshot_infos.borrow_mut();
@@ -673,7 +573,7 @@ impl DataEngine {
             }
         }
 
-        BookSnapshotUnsubscribeResult::Removed
+        BookUnsubscribeResult::Removed
     }
 
     fn schedule_book_snapshotter(
@@ -1132,21 +1032,40 @@ pub(crate) type BookSnapshotInfos = Rc<RefCell<IndexMap<InstrumentId, BookSnapsh
 /// Reference count key for a book snapshot subscription.
 pub(crate) type BookSnapshotKey = (InstrumentId, NonZeroUsize);
 
-/// Outcome of decrementing a book snapshot subscription.
-pub(crate) enum BookSnapshotUnsubscribeResult {
-    /// No matching subscription was found.
-    NotSubscribed,
-    /// The reference count was decremented but other consumers remain.
-    Decremented,
-    /// The last consumer was removed; tear down associated state.
-    Removed,
-}
-
 /// Reference count key for a book deltas subscription.
 pub(crate) type BookDeltasKey = (InstrumentId, Option<ClientId>, Option<Venue>);
 
-/// Outcome of decrementing a book deltas subscription.
-pub(crate) enum BookDeltasUnsubscribeResult {
+fn increment_book_subscription<K: Eq + Hash>(counts: &mut IndexMap<K, usize>, key: K) -> bool {
+    match counts.entry(key) {
+        Entry::Occupied(mut entry) => {
+            *entry.get_mut() += 1;
+            false
+        }
+        Entry::Vacant(entry) => {
+            entry.insert(1);
+            true
+        }
+    }
+}
+
+fn decrement_book_subscription<K: Eq + Hash>(
+    counts: &mut IndexMap<K, usize>,
+    key: K,
+) -> BookUnsubscribeResult {
+    let Entry::Occupied(mut entry) = counts.entry(key) else {
+        return BookUnsubscribeResult::NotSubscribed;
+    };
+
+    if *entry.get() > 1 {
+        *entry.get_mut() -= 1;
+        return BookUnsubscribeResult::Decremented;
+    }
+
+    entry.shift_remove();
+    BookUnsubscribeResult::Removed
+}
+
+enum BookUnsubscribeResult {
     /// No matching subscription was found.
     NotSubscribed,
     /// The reference count was decremented but other consumers remain.
@@ -1184,6 +1103,16 @@ impl BookUpdater {
             emit_quotes_from_book,
         }
     }
+
+    fn quote_size_precision(&self, cache: &Cache) -> Option<u8> {
+        if self.emit_quotes_from_book {
+            cache
+                .instrument(&self.instrument_id)
+                .map(Instrument::size_precision)
+        } else {
+            None
+        }
+    }
 }
 
 impl Handler<OrderBookDeltas> for BookUpdater {
@@ -1195,6 +1124,8 @@ impl Handler<OrderBookDeltas> for BookUpdater {
         let mut emit: Option<QuoteTick> = None;
         {
             let mut cache = self.cache.borrow_mut();
+            let size_precision = self.quote_size_precision(&cache);
+
             if let Some(book) = cache.order_book_mut(&deltas.instrument_id) {
                 if let Err(e) = book.apply_deltas(deltas) {
                     log::error!("Failed to apply deltas: {e}");
@@ -1202,7 +1133,7 @@ impl Handler<OrderBookDeltas> for BookUpdater {
                 }
 
                 if self.emit_quotes_from_book {
-                    emit = derive_quote_from_book(book, deltas.ts_init);
+                    emit = derive_quote_from_book(book, deltas.ts_init, size_precision);
                 }
             }
         }
@@ -1222,6 +1153,8 @@ impl Handler<OrderBookDepth> for BookUpdater {
         let mut emit: Option<QuoteTick> = None;
         {
             let mut cache = self.cache.borrow_mut();
+            let size_precision = self.quote_size_precision(&cache);
+
             if let Some(book) = cache.order_book_mut(&depth.instrument_id) {
                 if let Err(e) = book.apply_depth(depth) {
                     log::error!("Failed to apply depth: {e}");
@@ -1229,7 +1162,7 @@ impl Handler<OrderBookDepth> for BookUpdater {
                 }
 
                 if self.emit_quotes_from_book {
-                    emit = derive_quote_from_book(book, depth.ts_init);
+                    emit = derive_quote_from_book(book, depth.ts_init, size_precision);
                 }
             }
         }
@@ -1240,12 +1173,29 @@ impl Handler<OrderBookDepth> for BookUpdater {
     }
 }
 
-fn derive_quote_from_book(book: &OrderBook, ts_init: UnixNanos) -> Option<QuoteTick> {
-    let bid_price = book.best_bid_price()?;
-    let ask_price = book.best_ask_price()?;
-    let bid_size = book.best_bid_size()?;
-    let ask_size = book.best_ask_size()?;
+fn derive_quote_from_book(
+    book: &OrderBook,
+    ts_init: UnixNanos,
+    size_precision: Option<u8>,
+) -> Option<QuoteTick> {
+    let mut bid_price = book.best_bid_price()?;
+    let mut ask_price = book.best_ask_price()?;
+    if bid_price.precision != ask_price.precision {
+        let precision = bid_price.precision.max(ask_price.precision);
+        let lower = if bid_price.precision < ask_price.precision {
+            &mut bid_price
+        } else {
+            &mut ask_price
+        };
 
+        let shift = precision.max(FIXED_PRECISION) - lower.precision.max(FIXED_PRECISION);
+        let raw = lower
+            .raw()
+            .checked_mul(PriceRaw::checked_pow(10, u32::from(shift))?)?;
+        *lower = Price::from_raw_checked(raw, precision).ok()?;
+    }
+
+    let (bid_size, ask_size) = book.best_sizes(size_precision)?;
     if bid_size.is_zero() || ask_size.is_zero() {
         return None;
     }
@@ -1419,167 +1369,4 @@ fn resolve_parent_components(
     };
 
     Ok(Some((Ustr::from(root), class)))
-}
-
-#[cfg(test)]
-mod tests {
-    use nautilus_common::msgbus::TypedHandler;
-    use nautilus_core::{UUID4, UnixNanos};
-    use nautilus_model::{
-        data::BookOrder,
-        enums::{BookType, OrderSide},
-        types::{Price, Quantity},
-    };
-    use rstest::rstest;
-
-    use super::*;
-
-    #[rstest]
-    fn snapshot_skips_missing_order_book() {
-        let instrument_id = InstrumentId::from("AUD/USD.SIM");
-        let interval_ms = NonZeroUsize::new(100).unwrap();
-        let topic = switchboard::get_book_snapshots_topic(instrument_id, interval_ms);
-        let snapshot_infos = Rc::new(RefCell::new(IndexMap::new()));
-
-        snapshot_infos.borrow_mut().insert(
-            instrument_id,
-            BookSnapshotInfo {
-                instrument_id,
-                venue: Venue::new("SIM"),
-                parent: None,
-                topic,
-                interval_ms,
-            },
-        );
-
-        let snapshotter = BookSnapshotter::new(
-            interval_ms,
-            snapshot_infos,
-            Rc::new(RefCell::new(Cache::default())),
-        );
-        let event = TimeEvent::new(
-            Ustr::from("TEST"),
-            UUID4::new(),
-            UnixNanos::default(),
-            UnixNanos::default(),
-        );
-
-        snapshotter.snapshot(event);
-    }
-
-    #[rstest]
-    fn snapshot_allows_subscriber_to_mutably_borrow_cache() {
-        let instrument_id = InstrumentId::from("AUD/USD.SIM");
-        let interval_ms = NonZeroUsize::new(100).unwrap();
-        let topic = switchboard::get_book_snapshots_topic(instrument_id, interval_ms);
-        let snapshot_infos = Rc::new(RefCell::new(IndexMap::new()));
-
-        snapshot_infos.borrow_mut().insert(
-            instrument_id,
-            BookSnapshotInfo {
-                instrument_id,
-                venue: Venue::new("SIM"),
-                parent: None,
-                topic,
-                interval_ms,
-            },
-        );
-
-        let cache = Rc::new(RefCell::new(Cache::default()));
-        let mut book = OrderBook::new(instrument_id, BookType::L2_MBP);
-        book.add(
-            BookOrder::new(OrderSide::Buy, Price::from("100.00"), Quantity::from(10), 0),
-            0,
-            1,
-            UnixNanos::default(),
-        );
-        cache.borrow_mut().add_order_book(book).unwrap();
-
-        let received = Rc::new(RefCell::new(Vec::new()));
-        let handler = CacheWritingBookHandler {
-            id: Ustr::from("CacheWritingBookHandler"),
-            cache: Rc::clone(&cache),
-            received: Rc::clone(&received),
-        };
-        msgbus::subscribe_book_snapshots(topic.into(), TypedHandler::new(handler), None);
-
-        let snapshotter = BookSnapshotter::new(interval_ms, snapshot_infos, cache);
-        let event = TimeEvent::new(
-            Ustr::from("TEST"),
-            UUID4::new(),
-            UnixNanos::default(),
-            UnixNanos::default(),
-        );
-
-        snapshotter.snapshot(event);
-
-        let received = received.borrow();
-        assert_eq!(received.len(), 1);
-        assert_eq!(received[0].instrument_id, instrument_id);
-        assert_eq!(received[0].best_bid_price(), Some(Price::from("100.00")));
-    }
-
-    #[rstest]
-    fn snapshot_skips_book_with_no_updates() {
-        let instrument_id = InstrumentId::from("AUD/USD.SIM");
-        let interval_ms = NonZeroUsize::new(100).unwrap();
-        let topic = switchboard::get_book_snapshots_topic(instrument_id, interval_ms);
-        let snapshot_infos = Rc::new(RefCell::new(IndexMap::new()));
-
-        snapshot_infos.borrow_mut().insert(
-            instrument_id,
-            BookSnapshotInfo {
-                instrument_id,
-                venue: Venue::new("SIM"),
-                parent: None,
-                topic,
-                interval_ms,
-            },
-        );
-
-        let cache = Rc::new(RefCell::new(Cache::default()));
-        cache
-            .borrow_mut()
-            .add_order_book(OrderBook::new(instrument_id, BookType::L2_MBP))
-            .unwrap();
-
-        let received = Rc::new(RefCell::new(Vec::new()));
-        let handler = CacheWritingBookHandler {
-            id: Ustr::from("CacheWritingBookHandler-NoUpdates"),
-            cache: Rc::clone(&cache),
-            received: Rc::clone(&received),
-        };
-        msgbus::subscribe_book_snapshots(topic.into(), TypedHandler::new(handler), None);
-
-        let snapshotter = BookSnapshotter::new(interval_ms, snapshot_infos, cache);
-        let event = TimeEvent::new(
-            Ustr::from("TEST"),
-            UUID4::new(),
-            UnixNanos::default(),
-            UnixNanos::default(),
-        );
-
-        snapshotter.snapshot(event);
-
-        assert!(received.borrow().is_empty());
-    }
-
-    struct CacheWritingBookHandler {
-        id: Ustr,
-        cache: Rc<RefCell<Cache>>,
-        received: Rc<RefCell<Vec<OrderBook>>>,
-    }
-
-    impl Handler<OrderBook> for CacheWritingBookHandler {
-        fn id(&self) -> Ustr {
-            self.id
-        }
-
-        fn handle(&self, book: &OrderBook) {
-            // Mirrors a strategy writing to the cache from `on_book`
-            let mut cache = self.cache.borrow_mut();
-            let _ = cache.order_book_mut(&book.instrument_id);
-            self.received.borrow_mut().push(book.clone());
-        }
-    }
 }

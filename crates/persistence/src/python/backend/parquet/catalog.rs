@@ -118,7 +118,7 @@ where
             .optimize_file_loading(optimize_file_loading)
             .execute()
     })
-    .map_err(|e| PyIOError::new_err(format!("{error_context}: {e}")))
+    .map_err(|e| PyIOError::new_err(format!("{error_context}: {e:#}")))
 }
 
 fn reject_parquet_as_of(as_of: Option<&Bound<'_, PyAny>>) -> PyResult<()> {
@@ -130,15 +130,15 @@ fn reject_parquet_as_of(as_of: Option<&Bound<'_, PyAny>>) -> PyResult<()> {
 }
 
 /// A catalog for writing data to Parquet files.
-#[pyclass(name = "ParquetDataCatalog", module = "nautilus_trader.persistence")]
 #[pyo3_stub_gen::derive::gen_stub_pyclass(module = "nautilus_trader.persistence")]
+#[pyclass(name = "ParquetDataCatalog", module = "nautilus_trader.persistence")]
 pub struct PyParquetDataCatalog {
     inner: ParquetDataCatalog,
     mutation_lock: Mutex<()>,
 }
 
-#[pymethods]
 #[pyo3_stub_gen::derive::gen_stub_pymethods]
+#[pymethods]
 impl PyParquetDataCatalog {
     /// Create a new `ParquetCatalog` with the given base path and optional parameters.
     ///
@@ -595,7 +595,7 @@ impl PyParquetDataCatalog {
                     instrument_type.as_ref(),
                 )
             })
-            .map_err(|e| PyIOError::new_err(format!("Failed to query instruments: {e}")))?;
+            .map_err(|e| PyIOError::new_err(format!("Failed to query instruments: {e:#}")))?;
 
         rust_instruments
             .into_iter()
@@ -633,7 +633,7 @@ impl PyParquetDataCatalog {
                     instrument_type.as_ref(),
                 )
             })
-            .map_err(|e| PyIOError::new_err(format!("Failed query instruments: {e}")))?;
+            .map_err(|e| PyIOError::new_err(format!("Failed query instruments: {e:#}")))?;
 
         let batch = encode_instruments(&instruments)
             .map_err(|e| PyIOError::new_err(format!("Failed encode instruments: {e}")))?;
@@ -671,7 +671,7 @@ impl PyParquetDataCatalog {
                     instrument_type.as_ref(),
                 )
             })
-            .map_err(|e| PyIOError::new_err(format!("Failed query instruments: {e}")))?;
+            .map_err(|e| PyIOError::new_err(format!("Failed query instruments: {e:#}")))?;
 
         let batch = encode_instruments(&instruments)
             .map_err(|e| PyIOError::new_err(format!("Failed encode instruments: {e}")))?;
@@ -736,7 +736,7 @@ impl PyParquetDataCatalog {
                 deduplicate,
             )
         })
-        .map_err(|e| PyIOError::new_err(format!("Failed to consolidate catalog: {e}")))
+        .map_err(|e| PyIOError::new_err(format!("Failed to consolidate catalog: {e:#}")))
     }
 
     /// Consolidate data files for a specific data type within the specified time range.
@@ -775,7 +775,7 @@ impl PyParquetDataCatalog {
                 deduplicate,
             )
         })
-        .map_err(|e| PyIOError::new_err(format!("Failed to consolidate data: {e}")))
+        .map_err(|e| PyIOError::new_err(format!("Failed to consolidate data: {e:#}")))
     }
 
     /// Consolidate all data files in the catalog by splitting them into fixed time periods.
@@ -811,7 +811,7 @@ impl PyParquetDataCatalog {
                 ensure_contiguous_files,
             )
             .map_err(|e| {
-                PyIOError::new_err(format!("Failed to consolidate catalog by period: {e}"))
+                PyIOError::new_err(format!("Failed to consolidate catalog by period: {e:#}"))
             })
     }
 
@@ -866,13 +866,14 @@ impl PyParquetDataCatalog {
             py.detach(consolidate)
         };
 
-        result.map_err(|e| PyIOError::new_err(format!("Failed to consolidate data by period: {e}")))
+        result
+            .map_err(|e| PyIOError::new_err(format!("Failed to consolidate data by period: {e:#}")))
     }
 
     /// Reset all catalog file names to their canonical form.
     pub fn reset_all_file_names(&self, py: Python<'_>) -> PyResult<()> {
         self.mutate(py, || self.inner.reset_all_file_names())
-            .map_err(|e| PyIOError::new_err(format!("Failed to reset catalog file names: {e}")))
+            .map_err(|e| PyIOError::new_err(format!("Failed to reset catalog file names: {e:#}")))
     }
 
     /// Reset data file names for a specific data class to their canonical form.
@@ -894,7 +895,7 @@ impl PyParquetDataCatalog {
             self.inner
                 .reset_data_file_names(&data_type, identifier.as_deref())
         })
-        .map_err(|e| PyIOError::new_err(format!("Failed to reset data file names: {e}")))
+        .map_err(|e| PyIOError::new_err(format!("Failed to reset data file names: {e:#}")))
     }
 
     /// Delete data within a specified time range across the entire catalog.
@@ -925,7 +926,7 @@ impl PyParquetDataCatalog {
 
         self.inner
             .delete_catalog_range(start_nanos, end_nanos)
-            .map_err(|e| PyIOError::new_err(format!("Failed to delete catalog range: {e}")))
+            .map_err(|e| PyIOError::new_err(format!("Failed to delete catalog range: {e:#}")))
     }
 
     /// Delete data within a specified time range for a specific data type and instrument.
@@ -977,7 +978,7 @@ impl PyParquetDataCatalog {
             py.detach(delete)
         };
 
-        result.map_err(|e| PyIOError::new_err(format!("Failed to delete data range: {e}")))
+        result.map_err(|e| PyIOError::new_err(format!("Failed to delete data range: {e:#}")))
     }
 
     /// Writes custom data to Parquet files.
@@ -1039,7 +1040,7 @@ impl PyParquetDataCatalog {
     ) -> PyResult<Vec<String>> {
         let data_type = data_type.into_inner();
         py.detach(|| self.inner.list_instruments(&data_type))
-            .map_err(|e| PyIOError::new_err(format!("Failed to list instruments: {e}")))
+            .map_err(|e| PyIOError::new_err(format!("Failed to list instruments: {e:#}")))
     }
 
     /// List all Parquet files in the catalog for a given data type and identifier.
@@ -1056,7 +1057,7 @@ impl PyParquetDataCatalog {
                 .make_path(prefix, Some(identifier))
                 .map_err(|e| PyIOError::new_err(format!("Failed to list parquet files: {e}")))?;
             py.detach(|| self.inner.list_parquet_files(&directory))
-                .map_err(|e| PyIOError::new_err(format!("Failed to list parquet files: {e}")))
+                .map_err(|e| PyIOError::new_err(format!("Failed to list parquet files: {e:#}")))
         };
         let mut files = Vec::new();
 
@@ -1098,7 +1099,7 @@ impl PyParquetDataCatalog {
             self.inner
                 .query_files(&data_type, identifiers, start_nanos, end_nanos)
         })
-        .map_err(|e| PyIOError::new_err(format!("Failed to query files list: {e}")))
+        .map_err(|e| PyIOError::new_err(format!("Failed to query files list: {e:#}")))
     }
 
     /// Query catalog metadata keyed by the first timestamp where each metadata is used.
@@ -1127,7 +1128,7 @@ impl PyParquetDataCatalog {
                         .with_where_clause(where_clause.map(str::to_string)),
                 )
             })
-            .map_err(|e| PyIOError::new_err(format!("Metadata query failed: {e}")))?;
+            .map_err(|e| PyIOError::new_err(format!("Metadata query failed: {e:#}")))?;
 
         catalog_metadata_to_pydict(py, metadata)
     }
@@ -1173,7 +1174,7 @@ impl PyParquetDataCatalog {
                     crate::common::arrow::data_to_arrow_batches(&data_type, data)
                 }
             })
-            .map_err(|e| PyIOError::new_err(format!("Query failed: {e}")))?;
+            .map_err(|e| PyIOError::new_err(format!("Query failed: {e:#}")))?;
 
         let schema = arrow_ipc_data_schema(&data_type, &batches, display)?;
         let batches = arrow_ipc_batches(&schema, batches)?;
@@ -1221,7 +1222,7 @@ impl PyParquetDataCatalog {
                     crate::common::arrow::data_to_arrow_batches(&data_type, data)
                 }
             })
-            .map_err(|e| PyIOError::new_err(format!("Query failed: {e}")))?;
+            .map_err(|e| PyIOError::new_err(format!("Query failed: {e:#}")))?;
 
         let schema = arrow_ipc_data_schema(&data_type, &batches, display)?;
         let batches = arrow_ipc_batches(&schema, batches)?;
@@ -1394,7 +1395,7 @@ impl PyParquetDataCatalog {
                 identifier.as_deref(),
             )
         })
-        .map_err(|e| PyIOError::new_err(format!("Failed to get missing intervals: {e}")))
+        .map_err(|e| PyIOError::new_err(format!("Failed to get missing intervals: {e:#}")))
     }
 
     /// Query the first timestamp for a specific data class and instrument.
@@ -1420,7 +1421,7 @@ impl PyParquetDataCatalog {
             self.inner
                 .query_first_timestamp(&data_type, identifier.as_deref())
         })
-        .map_err(|e| PyIOError::new_err(format!("Failed to query first timestamp: {e}")))
+        .map_err(|e| PyIOError::new_err(format!("Failed to query first timestamp: {e:#}")))
     }
 
     /// Query the last timestamp for a specific data class and instrument.
@@ -1446,7 +1447,7 @@ impl PyParquetDataCatalog {
             self.inner
                 .query_last_timestamp(&data_type, identifier.as_deref())
         })
-        .map_err(|e| PyIOError::new_err(format!("Failed to query last timestamp: {e}")))
+        .map_err(|e| PyIOError::new_err(format!("Failed to query last timestamp: {e:#}")))
     }
 
     /// Get time intervals covered by data for a specific data class and instrument.
@@ -1469,7 +1470,7 @@ impl PyParquetDataCatalog {
     ) -> PyResult<Vec<(u64, u64)>> {
         let data_type = data_type.into_inner();
         py.detach(|| self.inner.get_intervals(&data_type, identifier.as_deref()))
-            .map_err(|e| PyIOError::new_err(format!("Failed to get intervals: {e}")))
+            .map_err(|e| PyIOError::new_err(format!("Failed to get intervals: {e:#}")))
     }
 
     /// Queries one data family and returns the decoded Python objects.
@@ -1528,7 +1529,7 @@ impl PyParquetDataCatalog {
                         optimize_file_loading,
                     )
                 })
-                .map_err(|e| PyIOError::new_err(format!("Query failed: {e}")))?,
+                .map_err(|e| PyIOError::new_err(format!("Query failed: {e:#}")))?,
             NautilusDataType::Instrument => {
                 let instruments = py
                     .detach(|| {
@@ -1539,7 +1540,7 @@ impl PyParquetDataCatalog {
                             where_clause,
                         )
                     })
-                    .map_err(|e| PyIOError::new_err(format!("Query failed: {e}")))?;
+                    .map_err(|e| PyIOError::new_err(format!("Query failed: {e:#}")))?;
 
                 return instruments
                     .into_iter()
@@ -1944,7 +1945,7 @@ impl PyParquetDataCatalog {
     /// Returns a list of live run IDs (as directory stems) in the catalog.
     pub fn list_live_runs(&self, py: Python<'_>) -> PyResult<Vec<String>> {
         py.detach(|| self.inner.list_live_runs())
-            .map_err(|e| PyIOError::new_err(format!("Failed to list live runs: {e}")))
+            .map_err(|e| PyIOError::new_err(format!("Failed to list live runs: {e:#}")))
     }
 
     /// List all backtest run IDs available in the catalog.
@@ -1954,13 +1955,13 @@ impl PyParquetDataCatalog {
     /// Returns a list of backtest run IDs (as directory stems) in the catalog.
     pub fn list_backtest_runs(&self, py: Python<'_>) -> PyResult<Vec<String>> {
         py.detach(|| self.inner.list_backtest_runs())
-            .map_err(|e| PyIOError::new_err(format!("Failed to list backtest runs: {e}")))
+            .map_err(|e| PyIOError::new_err(format!("Failed to list backtest runs: {e:#}")))
     }
 
     /// List all backtest run instances available in the catalog.
     pub fn list_backtests(&self, py: Python<'_>) -> PyResult<Vec<String>> {
         py.detach(|| self.inner.list_backtest_runs())
-            .map_err(|e| PyIOError::new_err(format!("Failed to list backtests: {e}")))
+            .map_err(|e| PyIOError::new_err(format!("Failed to list backtests: {e:#}")))
     }
 
     /// Read data from a live run instance.
@@ -1977,7 +1978,7 @@ impl PyParquetDataCatalog {
         let data = self
             .inner
             .read_live_run(instance_id)
-            .map_err(|e| PyIOError::new_err(format!("Failed to read live run: {e}")))?;
+            .map_err(|e| PyIOError::new_err(format!("Failed to read live run: {e:#}")))?;
 
         let mut python_objects = Vec::new();
         for item in data {
@@ -2001,7 +2002,7 @@ impl PyParquetDataCatalog {
         let data = self
             .inner
             .read_backtest(instance_id)
-            .map_err(|e| PyIOError::new_err(format!("Failed to read backtest: {e}")))?;
+            .map_err(|e| PyIOError::new_err(format!("Failed to read backtest: {e:#}")))?;
 
         let mut python_objects = Vec::new();
         for item in data {
@@ -2069,7 +2070,7 @@ impl PyParquetDataCatalog {
                 use_ts_event_for_ts_init,
             )
         })
-        .map_err(|e| PyIOError::new_err(format!("Failed to convert stream to data: {e}")))
+        .map_err(|e| PyIOError::new_err(format!("Failed to convert stream to data: {e:#}")))
     }
 
     /// Query custom data from Parquet files.
@@ -2106,7 +2107,7 @@ impl PyParquetDataCatalog {
                     true,
                 )
             })
-            .map_err(|e| PyIOError::new_err(format!("Failed to query custom data: {e}")))?;
+            .map_err(|e| PyIOError::new_err(format!("Failed to query custom data: {e:#}")))?;
 
         let mut python_objects = Vec::new();
 
@@ -2161,28 +2162,38 @@ mod tests {
     use std::{
         borrow::Borrow,
         cell::Cell,
+        fs,
         sync::{Arc, Barrier, Once, TryLockError, mpsc},
         thread,
         time::Duration,
     };
 
-    use arrow::{datatypes::Schema, error::ArrowError, record_batch::RecordBatch};
+    use arrow::{
+        datatypes::{DataType as ArrowDataType, Schema},
+        error::ArrowError,
+        record_batch::RecordBatch,
+    };
+    use nautilus_core::{Params, UUID4};
     use nautilus_model::{
         custom_data,
         data::{
-            BookOrder, CustomData, CustomDataTrait, DataType, ensure_custom_data_json_registered,
-            register_arrow,
+            BookOrder, CustomData, CustomDataTrait, DataType, NautilusRecordType,
+            ensure_custom_data_json_registered, register_arrow,
         },
-        enums::{BookAction, OrderSide},
-        identifiers::InstrumentId,
-        python::data::PyNautilusDataType,
-        types::{Price, Quantity},
+        enums::{AccountType, BookAction, LiquiditySide, OrderSide},
+        events::AccountState,
+        identifiers::{AccountId, InstrumentId, TradeId, VenueOrderId},
+        python::data::{PyNautilusDataType, PyNautilusRecordType},
+        reports::FillReport,
+        types::{AccountBalance, Currency, Money, Price, Quantity},
     };
     use nautilus_serialization::{
         arrow::{ArrowSchemaProvider, DecodeDataFromRecordBatch, EncodingError},
         arrow_custom_data,
     };
+    use parquet::arrow::arrow_reader::ParquetRecordBatchReaderBuilder;
     use rstest::rstest;
+    use rust_decimal::Decimal;
     use tempfile::TempDir;
 
     use super::*;
@@ -2237,6 +2248,159 @@ mod tests {
 
         assert!(catalog.inner.file_exists(&path).unwrap());
         assert_eq!(loaded, vec![delta]);
+    }
+
+    #[rstest]
+    #[case::older_first("AUD/USD.SIM", "EUR/USD.SIM")]
+    #[case::older_last("EUR/USD.SIM", "AUD/USD.SIM")]
+    fn test_query_record_arrow_bytes_across_older_and_later_columns(
+        #[case] older_id: &str,
+        #[case] later_id: &str,
+    ) {
+        Python::initialize();
+        let directory = TempDir::new().unwrap();
+        let mut catalog = PyParquetDataCatalog::py_new(
+            directory.path().to_str().unwrap(),
+            None,
+            None,
+            None,
+            None,
+        )
+        .unwrap();
+
+        let older = FillReport::new(
+            AccountId::from("SIM-001"),
+            InstrumentId::from(older_id),
+            VenueOrderId::from("V-1"),
+            TradeId::from("T-1"),
+            OrderSide::Buy,
+            Quantity::from("100"),
+            Price::from("0.80000"),
+            Money::from("1.25 USD"),
+            LiquiditySide::Taker,
+            None,
+            None,
+            17.into(),
+            23.into(),
+            None,
+        );
+
+        let later = FillReport {
+            instrument_id: InstrumentId::from(later_id),
+            avg_px: Some(Decimal::new(80_125, 5)),
+            is_settlement: true,
+            ..older
+        };
+
+        for (report, omitted) in [(&older, 2), (&later, 0)] {
+            let batch =
+                FillReport::encode_batch(&report.metadata(), std::slice::from_ref(report)).unwrap();
+            let columns: Vec<_> = (0..batch.num_columns() - omitted).collect();
+            let batch = batch.project(&columns).unwrap();
+            let identifier = serde_json::json!(report.instrument_id.to_string());
+            let params = Params::new([("identifier".to_string(), identifier)].into());
+            CatalogWriter::write_records(
+                &mut catalog.inner,
+                NautilusRecordType::FillReport,
+                &[batch],
+                Some(params),
+            )
+            .unwrap();
+        }
+
+        let bytes = Python::attach(|py| {
+            let record_type = PyNautilusRecordType::new(NautilusRecordType::FillReport);
+            let record_type = Bound::new(py, record_type).unwrap().into_any();
+            catalog
+                .query_record_arrow_bytes(py, &record_type, None, None, None, None, false, None)
+                .unwrap()
+                .as_bytes(py)
+                .to_vec()
+        });
+
+        let mut reports: Vec<_> = arrow_record_batches_from_pybytes(bytes)
+            .unwrap()
+            .into_iter()
+            .flat_map(|batch| FillReport::decode_typed_batch(&HashMap::new(), batch).unwrap())
+            .collect();
+        reports.sort_by_key(|report| report.is_settlement);
+
+        assert_eq!(reports, vec![older, later]);
+    }
+
+    #[rstest]
+    fn test_write_record_arrow_bytes_stores_exported_records_like_native_ones() {
+        Python::initialize();
+        let directories = [TempDir::new().unwrap(), TempDir::new().unwrap()];
+
+        let [mut source, mut target] = directories.each_ref().map(|directory| {
+            PyParquetDataCatalog::py_new(directory.path().to_str().unwrap(), None, None, None, None)
+                .unwrap()
+        });
+
+        let state = |base_currency, ts_init: u64| {
+            AccountState::new(
+                AccountId::from("SIM-001"),
+                AccountType::Margin,
+                vec![AccountBalance::new(
+                    Money::from("1000.00 USD"),
+                    Money::from("200.00 USD"),
+                    Money::from("800.00 USD"),
+                )],
+                vec![],
+                true,
+                UUID4::new(),
+                17.into(),
+                ts_init.into(),
+                base_currency,
+            )
+        };
+
+        let states = [state(None, 23), state(Some(Currency::USD()), 29)];
+
+        let native = AccountState::encode_batch(&states[0].metadata(), &states).unwrap();
+        CatalogWriter::write_records(
+            &mut source.inner,
+            NautilusRecordType::AccountState,
+            std::slice::from_ref(&native),
+            None,
+        )
+        .unwrap();
+
+        let exported = Python::attach(|py| {
+            let record_type = PyNautilusRecordType::new(NautilusRecordType::AccountState);
+            let record_type = Bound::new(py, record_type).unwrap().into_any();
+            let bytes = source
+                .query_record_arrow_bytes(py, &record_type, None, None, None, None, false, None)
+                .unwrap();
+            let bytes = bytes.as_bytes(py).to_vec();
+            target
+                .write_record_arrow_bytes(py, &record_type, bytes.clone(), None, None)
+                .unwrap();
+            arrow_record_batches_from_pybytes(bytes).unwrap()
+        });
+
+        let files: Vec<_> = fs::read_dir(directories[1].path().join("data/account_state"))
+            .unwrap()
+            .map(|entry| entry.unwrap().path())
+            .collect();
+        let reader =
+            ParquetRecordBatchReaderBuilder::try_new(fs::File::open(&files[0]).unwrap()).unwrap();
+        let schema = reader.schema().clone();
+        let batches: Vec<_> = reader.build().unwrap().map(Result::unwrap).collect();
+
+        assert_eq!(
+            exported[0]
+                .schema()
+                .field_with_name("base_currency")
+                .unwrap()
+                .data_type(),
+            &ArrowDataType::Utf8View
+        );
+        assert_eq!(files.len(), 1);
+        assert_eq!(schema, native.schema());
+        assert_eq!(batches.len(), 1);
+        assert_eq!(batches[0].columns(), native.columns());
     }
 
     #[rstest]

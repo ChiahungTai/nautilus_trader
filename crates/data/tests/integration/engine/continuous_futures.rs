@@ -14,13 +14,20 @@
 // -------------------------------------------------------------------------------------------------
 
 use indexmap::IndexMap;
+use nautilus_model::enums::BarIntervalType;
 
-use super::*;
+use super::{
+    spread::{generic_futures_spread, generic_futures_spread_legs},
+    *,
+};
 
 #[rstest]
+#[case::default_alignment(0)]
+#[case::origin_offset(250_000_000)]
 fn test_continuous_future_time_bars_preserve_boundary_ticks_across_segments(
     stub_msgbus: Rc<RefCell<MessageBus>>,
     client_id: ClientId,
+    #[case] offset_ns: u64,
 ) {
     let _ = stub_msgbus;
     let clock = data_engine_clock_at(14_000_000_000);
@@ -41,23 +48,28 @@ fn test_continuous_future_time_bars_preserve_boundary_ticks_across_segments(
     );
     let bar_type = BarType::from("ES.GLBX-1-SECOND-LAST-INTERNAL");
     let parent_id = UUID4::new();
-    let params = params_from_json(json!({
+    let mut params = json!({
         "continuous_future_adjustment_mode": "BACKWARD_SPREAD",
         "continuous_future_transitions": [{
-            "transition_time_ns": 11_500_000_000_u64,
+            "transition_time_ns": 11_500_000_000_u64 + offset_ns,
             "pre_instrument_id": pre_id.to_string(),
             "post_instrument_id": post_id.to_string(),
             "pre_price": "100.00",
             "post_price": "95.00"
         }]
-    }));
+    });
+
+    if offset_ns != 0 {
+        params["origin_offset"] = json!(offset_ns);
+    }
+    let params = params_from_json(params);
     let (handler, saver) = get_response_saving_handler::<BarsResponse>(None);
     msgbus::register_response_handler(&parent_id, handler);
 
     let request = RequestBars::new(
         bar_type,
-        Some(UnixNanos::from(10_500_000_000).to_datetime_utc()),
-        Some(UnixNanos::from(12_000_000_000).to_datetime_utc()),
+        Some(UnixNanos::from(10_500_000_000 + offset_ns).to_datetime_utc()),
+        Some(UnixNanos::from(12_000_000_000 + offset_ns).to_datetime_utc()),
         None,
         Some(client_id),
         parent_id,
@@ -69,8 +81,8 @@ fn test_continuous_future_time_bars_preserve_boundary_ticks_across_segments(
         .unwrap();
     let child = recorded_trades_request(&recorder, 0);
     let trades = vec![
-        make_trade(pre_id, "100.00", 2, "pre-open", 10_500_000_000),
-        make_trade(pre_id, "101.00", 3, "pre-close", 11_000_000_000),
+        make_trade(pre_id, "100.00", 2, "pre-open", 10_500_000_000 + offset_ns),
+        make_trade(pre_id, "101.00", 3, "pre-close", 11_000_000_000 + offset_ns),
     ];
     engine.response(DataResponse::Trades(TradesResponse::new(
         child.request_id,
@@ -79,7 +91,7 @@ fn test_continuous_future_time_bars_preserve_boundary_ticks_across_segments(
         trades,
         None,
         None,
-        UnixNanos::from(11_000_000_000),
+        UnixNanos::from(11_000_000_000 + offset_ns),
         child.params,
     )));
     assert_eq!(cache.borrow().bars(&bar_type), None);
@@ -92,11 +104,17 @@ fn test_continuous_future_time_bars_preserve_boundary_ticks_across_segments(
         Price::from("95.00"),
         Price::from("96.00"),
         Quantity::from(5),
-        UnixNanos::from(11_000_000_000),
-        UnixNanos::from(11_000_000_000),
+        UnixNanos::from(11_000_000_000 + offset_ns),
+        UnixNanos::from(11_000_000_000 + offset_ns),
     );
     let child = recorded_trades_request(&recorder, 1);
-    let trade = make_trade(post_id, "98.00", 5, "post-first", 12_000_000_000);
+    let trade = make_trade(
+        post_id,
+        "98.00",
+        5,
+        "post-first",
+        12_000_000_000 + offset_ns,
+    );
     engine.response_envelope(DataResponseEnvelope::new(
         DataResponse::Trades(TradesResponse::new(
             child.request_id,
@@ -105,7 +123,7 @@ fn test_continuous_future_time_bars_preserve_boundary_ticks_across_segments(
             vec![trade],
             None,
             None,
-            UnixNanos::from(12_000_000_000),
+            UnixNanos::from(12_000_000_000 + offset_ns),
             child.params.clone(),
         )),
         false,
@@ -114,7 +132,7 @@ fn test_continuous_future_time_bars_preserve_boundary_ticks_across_segments(
     assert_eq!(cache.borrow().bars(&bar_type), Some(vec![first]));
     assert_eq!(saver.get_messages().len(), 0);
 
-    let trade = make_trade(post_id, "99.00", 7, "post-last", 12_000_000_000);
+    let trade = make_trade(post_id, "99.00", 7, "post-last", 12_000_000_000 + offset_ns);
     engine.response(DataResponse::Trades(TradesResponse::new(
         child.request_id,
         client_id,
@@ -122,7 +140,7 @@ fn test_continuous_future_time_bars_preserve_boundary_ticks_across_segments(
         vec![trade],
         None,
         None,
-        UnixNanos::from(12_000_000_000),
+        UnixNanos::from(12_000_000_000 + offset_ns),
         child.params,
     )));
 
@@ -133,8 +151,8 @@ fn test_continuous_future_time_bars_preserve_boundary_ticks_across_segments(
         Price::from("98.00"),
         Price::from("99.00"),
         Quantity::from(12),
-        UnixNanos::from(12_000_000_000),
-        UnixNanos::from(12_000_000_000),
+        UnixNanos::from(12_000_000_000 + offset_ns),
+        UnixNanos::from(12_000_000_000 + offset_ns),
     );
     let responses = saver.get_messages();
     assert_eq!(cache.borrow().bars(&bar_type), Some(vec![last, first]));
@@ -144,9 +162,13 @@ fn test_continuous_future_time_bars_preserve_boundary_ticks_across_segments(
 }
 
 #[rstest]
+#[case("LAST")]
+#[case("MARK")]
+#[case("INDEX")]
 fn test_continuous_future_request_adjusts_external_bars_across_transitions(
     stub_msgbus: Rc<RefCell<MessageBus>>,
     client_id: ClientId,
+    #[case] price_type: &str,
 ) {
     let _ = stub_msgbus;
     let minute = |value: u64| value * 60_000_000_000;
@@ -170,7 +192,8 @@ fn test_continuous_future_request_adjusts_external_bars_across_transitions(
         &mut data_engine,
     );
 
-    let target_bar_type = BarType::from("ES.GLBX-1-MINUTE-LAST-INTERNAL@1-MINUTE-EXTERNAL");
+    let target_bar_type =
+        BarType::from(format!("ES.GLBX-1-MINUTE-{price_type}-INTERNAL@1-MINUTE-EXTERNAL").as_str());
     let parent_id = UUID4::new();
     let params = params_from_json(json!({
         "continuous_future_adjustment_mode": "BACKWARD_SPREAD",
@@ -213,7 +236,7 @@ fn test_continuous_future_request_adjusts_external_bars_across_transitions(
     let parent_id_str = parent_id.to_string();
     assert_eq!(
         child.single_bar_type().unwrap(),
-        BarType::from("ESH24.GLBX-1-MINUTE-LAST-EXTERNAL")
+        BarType::from(format!("ESH24.GLBX-1-MINUTE-{price_type}-EXTERNAL").as_str())
     );
     assert_eq!(
         child
@@ -251,7 +274,7 @@ fn test_continuous_future_request_adjusts_external_bars_across_transitions(
     let child = recorded_bars_request(&recorder, 1);
     assert_eq!(
         child.single_bar_type().unwrap(),
-        BarType::from("ESM24.GLBX-1-MINUTE-LAST-EXTERNAL")
+        BarType::from(format!("ESM24.GLBX-1-MINUTE-{price_type}-EXTERNAL").as_str())
     );
     data_engine.response(DataResponse::Bars(BarsResponse::new(
         child.request_id,
@@ -282,7 +305,7 @@ fn test_continuous_future_request_adjusts_external_bars_across_transitions(
     let child = recorded_bars_request(&recorder, 2);
     assert_eq!(
         child.single_bar_type().unwrap(),
-        BarType::from("ESU24.GLBX-1-MINUTE-LAST-EXTERNAL")
+        BarType::from(format!("ESU24.GLBX-1-MINUTE-{price_type}-EXTERNAL").as_str())
     );
     data_engine.response(DataResponse::Bars(BarsResponse::new(
         child.request_id,
@@ -316,6 +339,113 @@ fn test_continuous_future_request_adjusts_external_bars_across_transitions(
     let responses = response_saver.get_messages();
     assert_eq!(responses.len(), 1);
     assert_eq!(response_data_count(&responses[0]), Some(3));
+}
+
+#[rstest]
+#[case::wrong_bar_type_in_header("INDEX", "LAST", true, true)]
+#[case::wrong_bar_type_in_row("INDEX", "LAST", false, true)]
+#[case::wrong_bar_type_in_partial_row("INDEX", "LAST", false, false)]
+#[case::index_row_in_last_response("LAST", "INDEX", false, true)]
+fn test_continuous_future_rejects_mismatched_bar_response(
+    stub_msgbus: Rc<RefCell<MessageBus>>,
+    client_id: ClientId,
+    #[case] price_type: &str,
+    #[case] wrong_price_type: &str,
+    #[case] wrong_header: bool,
+    #[case] completed: bool,
+) {
+    let minute = 60_000_000_000;
+    let cache = Rc::new(RefCell::new(Cache::default()));
+    let esh = add_es_contract(&cache, "ESH24.GLBX", "ESH24");
+    let esm = add_es_contract(&cache, "ESM24.GLBX", "ESM24");
+    let mut engine = DataEngine::new(data_engine_clock_at(2 * minute), Rc::clone(&cache), None);
+    let recorder = Rc::new(RefCell::new(Vec::new()));
+    register_mock_client(
+        Rc::new(RefCell::new(VirtualClock::new())),
+        Rc::clone(&cache),
+        client_id,
+        Venue::from("GLBX"),
+        None,
+        &recorder,
+        &mut engine,
+    );
+
+    let parent_id = UUID4::new();
+    let target =
+        BarType::from(format!("ES.GLBX-1-MINUTE-{price_type}-INTERNAL@1-MINUTE-EXTERNAL").as_str());
+    let params = params_from_json(json!({
+        "continuous_future_adjustment_mode": "BACKWARD_SPREAD",
+        "continuous_future_transitions": [{
+            "transition_time_ns": 2 * minute,
+            "pre_instrument_id": esh.to_string(),
+            "post_instrument_id": esm.to_string(),
+            "pre_price": "100.00",
+            "post_price": "95.00"
+        }]
+    }));
+    let (handler, saver) = get_typed_message_saving_handler::<DataResponseEnvelope>(None);
+    msgbus::register_response_handler(&parent_id, handler);
+    engine
+        .execute_request(RequestCommand::Bars(RequestBars::new(
+            target,
+            Some(UnixNanos::from(minute).to_datetime_utc()),
+            Some(UnixNanos::from(2 * minute).to_datetime_utc()),
+            None,
+            Some(client_id),
+            parent_id,
+            UnixNanos::default(),
+            Some(params),
+        )))
+        .unwrap();
+
+    let child = recorded_bars_request(&recorder, 0);
+    let expected = BarType::from(format!("ESH24.GLBX-1-MINUTE-{price_type}-EXTERNAL").as_str());
+    let wrong = BarType::from(format!("ESH24.GLBX-1-MINUTE-{wrong_price_type}-EXTERNAL").as_str());
+    assert_eq!(child.single_bar_type().unwrap(), expected);
+
+    let (header, row_type) = if wrong_header {
+        (wrong, expected)
+    } else {
+        (expected, wrong)
+    };
+
+    let reply = |header, row_type, completed| {
+        DataResponseEnvelope::new(
+            DataResponse::Bars(BarsResponse::new(
+                child.request_id,
+                client_id,
+                header,
+                vec![make_bar(
+                    row_type, "100.00", "101.00", "99.00", "100.50", 0, minute,
+                )],
+                None,
+                None,
+                UnixNanos::from(minute),
+                child.params.clone(),
+            )),
+            completed,
+            None,
+        )
+    };
+
+    engine.response_envelope(reply(header, row_type, completed));
+    if !completed {
+        engine.response_envelope(reply(expected, expected, false));
+        engine.response_envelope(reply(expected, wrong, true));
+    }
+
+    assert_eq!(stub_msgbus.borrow().res_count(), 1);
+    assert_eq!(recorder.borrow().len(), 1);
+    let responses = saver.get_messages();
+    assert_eq!(responses.len(), 1);
+    assert_eq!(responses[0].correlation_id(), &parent_id);
+    assert!(responses[0].completed());
+    assert!(responses[0].response().is_none());
+    let reason = format!("Continuous future segment response must contain only {expected} bars");
+    assert_eq!(responses[0].failure_reason(), Some(reason.as_str()));
+    assert_eq!(cache.borrow().bar(&expected), None);
+    assert_eq!(cache.borrow().bar(&wrong), None);
+    assert_eq!(cache.borrow().bar(&target.standard()), None);
 }
 
 #[rstest]
@@ -814,9 +944,12 @@ fn test_continuous_future_request_preserves_bar_type_chain(
 }
 
 #[rstest]
+#[case::request_type(false)]
+#[case::bar_types_override(true)]
 fn test_continuous_future_request_uses_quote_tick_source(
     stub_msgbus: Rc<RefCell<MessageBus>>,
     client_id: ClientId,
+    #[case] override_request_type: bool,
 ) {
     let _ = stub_msgbus;
     let clock = data_engine_clock_at(20);
@@ -840,7 +973,7 @@ fn test_continuous_future_request_uses_quote_tick_source(
 
     let target_bar_type = BarType::from("ES.GLBX-2-TICK-BID-INTERNAL");
     let parent_id = UUID4::new();
-    let params = params_from_json(json!({
+    let mut params = json!({
         "continuous_future_adjustment_mode": "BACKWARD_SPREAD",
         "continuous_future_transitions": [
             {
@@ -851,13 +984,22 @@ fn test_continuous_future_request_uses_quote_tick_source(
                 "post_price": "110.00"
             }
         ]
-    }));
+    });
+
+    let request_bar_type = if override_request_type {
+        params["bar_types"] = json!([target_bar_type.to_string()]);
+        BarType::from("ES.GLBX-2-TICK-LAST-INTERNAL")
+    } else {
+        target_bar_type
+    };
+
+    let params = params_from_json(params);
     let (response_handler, response_saver) =
         get_response_saving_handler::<BarsResponse>(Some(Ustr::from("continuous-quote-bars")));
     msgbus::register_response_handler(&parent_id, response_handler);
 
     let request = RequestBars::new(
-        target_bar_type,
+        request_bar_type,
         Some(UnixNanos::from(0).to_datetime_utc()),
         Some(UnixNanos::from(20).to_datetime_utc()),
         None,
@@ -1396,6 +1538,190 @@ fn test_continuous_future_params_require_request_bars(
 }
 
 #[rstest]
+#[case(
+    json!({"pre_instrument_id": "ESH24"}),
+    json!({}),
+    "Invalid continuous future transition instrument id"
+)]
+#[case(
+    json!({"transition_time_ns": null}),
+    json!({}),
+    "Invalid continuous future transition_time_ns"
+)]
+#[case(
+    json!({"pre_price": "not-a-price"}),
+    json!({}),
+    "Invalid continuous future transition price"
+)]
+#[case(
+    json!({"post_price": "0"}),
+    json!({"continuous_future_adjustment_mode": "FORWARD_RATIO"}),
+    "Continuous future ratio adjustment requires positive prices"
+)]
+#[case(
+    json!({"pre_price": "0"}),
+    json!({"continuous_future_adjustment_mode": "BACKWARD_RATIO"}),
+    "Continuous future ratio adjustment requires positive prices"
+)]
+#[case(
+    json!({}),
+    json!({"last_post_instrument_id": "ESZ24.GLBX"}),
+    "Continuous future last_post_instrument_id ESZ24.GLBX was not found in transitions"
+)]
+#[case(
+    json!({}),
+    json!({"first_pre_instrument_id": "ESZ24.GLBX"}),
+    "Continuous future first_pre_instrument_id ESZ24.GLBX was not found in transitions"
+)]
+fn test_continuous_future_request_rejects_invalid_transition_metadata(
+    #[from(stub_msgbus)] _stub_msgbus: Rc<RefCell<MessageBus>>,
+    data_engine: Rc<RefCell<DataEngine>>,
+    #[case] transition_overrides: Value,
+    #[case] params_overrides: Value,
+    #[case] expected: &str,
+) {
+    let mut transition = json!({
+        "transition_time_ns": 10,
+        "pre_instrument_id": "ESH24.GLBX",
+        "post_instrument_id": "ESM24.GLBX",
+        "pre_price": "100.00",
+        "post_price": "110.00"
+    });
+    let transition_row = transition.as_object_mut().unwrap();
+    for (key, value) in transition_overrides.as_object().unwrap() {
+        transition_row.insert(key.clone(), value.clone());
+    }
+
+    let mut params_value = json!({
+        "continuous_future_adjustment_mode": "BACKWARD_SPREAD",
+        "continuous_future_transitions": [transition]
+    });
+    let params_row = params_value.as_object_mut().unwrap();
+    for (key, value) in params_overrides.as_object().unwrap() {
+        params_row.insert(key.clone(), value.clone());
+    }
+
+    let params = params_from_json(params_value);
+    let request = continuous_future_validation_request(params);
+
+    let error = data_engine
+        .borrow_mut()
+        .execute_request(request)
+        .unwrap_err();
+
+    assert!(error.to_string().starts_with(expected), "{error}");
+}
+
+#[rstest]
+#[case::raw_mark(
+    &["ES.GLBX-5-MINUTE-MARK-INTERNAL"],
+    "Cannot request ES.GLBX-5-MINUTE-MARK-INTERNAL: historical MARK and INDEX aggregation requires source bars"
+)]
+#[case::raw_index(
+    &["ES.GLBX-5-MINUTE-INDEX-INTERNAL"],
+    "Cannot request ES.GLBX-5-MINUTE-INDEX-INTERNAL: historical MARK and INDEX aggregation requires source bars"
+)]
+#[case::disconnected_price(
+    &["ES.GLBX-5-MINUTE-LAST-INTERNAL", "ES.GLBX-10-MINUTE-INDEX-INTERNAL@5-MINUTE-INTERNAL"],
+    "Cannot aggregate ES.GLBX-10-MINUTE-INDEX-INTERNAL@5-MINUTE-INTERNAL from ES.GLBX-5-MINUTE-LAST-INTERNAL: the specified source bar chain is disconnected"
+)]
+#[case::disconnected_interval(
+    &["ES.GLBX-2-MINUTE-INDEX-INTERNAL@1-MINUTE-EXTERNAL", "ES.GLBX-10-MINUTE-INDEX-INTERNAL@5-MINUTE-INTERNAL"],
+    "Cannot aggregate ES.GLBX-10-MINUTE-INDEX-INTERNAL@5-MINUTE-INTERNAL from ES.GLBX-2-MINUTE-INDEX-INTERNAL: the specified source bar chain is disconnected"
+)]
+#[case::cycle(
+    &["ES.GLBX-5-MINUTE-LAST-INTERNAL@1-MINUTE-EXTERNAL", "ES.GLBX-10-MINUTE-LAST-INTERNAL@15-MINUTE-INTERNAL", "ES.GLBX-15-MINUTE-LAST-INTERNAL@10-MINUTE-INTERNAL"],
+    "Cannot request ES.GLBX-10-MINUTE-LAST-INTERNAL@15-MINUTE-INTERNAL: its source bar types form a circle"
+)]
+#[case::duplicate_source(
+    &["ES.GLBX-5-MINUTE-INDEX-INTERNAL@1-MINUTE-EXTERNAL", "ES.GLBX-5-MINUTE-INDEX-INTERNAL@5-MINUTE-INTERNAL"],
+    "Cannot aggregate ES.GLBX-5-MINUTE-INDEX-INTERNAL@5-MINUTE-INTERNAL: ES.GLBX-5-MINUTE-INDEX-INTERNAL already has a source"
+)]
+fn test_continuous_future_request_rejects_invalid_bar_chains(
+    #[from(stub_msgbus)] _stub_msgbus: Rc<RefCell<MessageBus>>,
+    data_engine: Rc<RefCell<DataEngine>>,
+    #[case] bar_types: &[&str],
+    #[case] expected: &str,
+) {
+    let pre_id = InstrumentId::from("ESH24.GLBX");
+    let post_id = InstrumentId::from("ESM24.GLBX");
+    let mut params = IndexMap::clone(&continuous_future_transitions_params(10, pre_id, post_id));
+    params.insert("bar_types".to_owned(), json!(bar_types));
+    let request = continuous_future_validation_request(Params::new(params));
+
+    let error = data_engine
+        .borrow_mut()
+        .execute_request(request)
+        .unwrap_err();
+
+    assert_eq!(error.to_string(), expected);
+}
+
+#[rstest]
+#[case::empty(None, None, "Continuous future transitions must not be empty")]
+#[case::unsorted(
+    Some(9),
+    Some("ESM24.GLBX"),
+    "Continuous future transition times must be strictly increasing"
+)]
+#[case::discontinuous(
+    Some(20),
+    Some("ESZ24.GLBX"),
+    "Continuous future chain discontinuity for ES.GLBX-1-TICK-LAST-INTERNAL: previous post ESM24.GLBX != current pre ESZ24.GLBX"
+)]
+fn test_continuous_future_request_rejects_invalid_transition_chains(
+    #[from(stub_msgbus)] _stub_msgbus: Rc<RefCell<MessageBus>>,
+    data_engine: Rc<RefCell<DataEngine>>,
+    #[case] second_time: Option<u64>,
+    #[case] second_pre: Option<&str>,
+    #[case] expected: &str,
+) {
+    let first = json!({
+        "transition_time_ns": 10,
+        "pre_instrument_id": "ESH24.GLBX",
+        "post_instrument_id": "ESM24.GLBX",
+        "pre_price": "100.00",
+        "post_price": "110.00"
+    });
+
+    let transitions = second_time.map_or_else(Vec::new, |time| {
+        vec![
+            first,
+            json!({
+                "transition_time_ns": time,
+                "pre_instrument_id": second_pre.unwrap(),
+                "post_instrument_id": "ESU24.GLBX",
+                "pre_price": "120.00",
+                "post_price": "150.00"
+            }),
+        ]
+    });
+
+    let params = params_from_json(json!({"continuous_future_transitions": transitions}));
+    let request = continuous_future_validation_request(params);
+
+    let error = data_engine
+        .borrow_mut()
+        .execute_request(request)
+        .unwrap_err();
+
+    assert!(error.to_string().starts_with(expected), "{error}");
+}
+
+fn continuous_future_validation_request(params: Params) -> RequestCommand {
+    RequestCommand::Bars(RequestBars::new(
+        BarType::from("ES.GLBX-1-TICK-LAST-INTERNAL"),
+        None,
+        None,
+        None,
+        None,
+        UUID4::new(),
+        UnixNanos::default(),
+        Some(params),
+    ))
+}
+
+#[rstest]
 fn test_subscribe_continuous_future_bars_dispatches_child_trade_subscription(
     stub_msgbus: Rc<RefCell<MessageBus>>,
     client_id: ClientId,
@@ -1511,9 +1837,102 @@ fn test_subscribe_continuous_future_bars_external_uses_bar_source(
 }
 
 #[rstest]
+#[case::default_alignment(0)]
+#[case::origin_offset(250_000_000)]
+fn test_continuous_future_time_bar_close_order_matches_actual_source(
+    stub_msgbus: Rc<RefCell<MessageBus>>,
+    client_id: ClientId,
+    #[case] offset_ns: u64,
+) {
+    let _ = stub_msgbus;
+    let cache = Rc::new(RefCell::new(Cache::default()));
+    let pre_id = add_es_contract(&cache, "ESH24.GLBX", "ESH24");
+    let post_id = add_es_contract(&cache, "ESM24.GLBX", "ESM24");
+    let clock = Rc::new(RefCell::new(VirtualClock::new()));
+    let start = UnixNanos::from(3_500_000_000);
+    let close = UnixNanos::from(4_000_000_000 + offset_ns);
+    clock.borrow_mut().set_time(start);
+
+    let config = DataEngineConfig {
+        time_bars_interval_type: BarIntervalType::RightOpen,
+        ..DataEngineConfig::default()
+    };
+
+    let engine = Rc::new(RefCell::new(DataEngine::new(
+        Rc::clone(&clock) as Rc<RefCell<dyn Clock>>,
+        Rc::clone(&cache),
+        Some(config),
+    )));
+
+    DataEngine::register_msgbus_handlers(&engine);
+    let recorder = Rc::default();
+    register_mock_client(
+        Rc::clone(&clock),
+        cache,
+        client_id,
+        Venue::from("GLBX"),
+        None,
+        &recorder,
+        &mut engine.borrow_mut(),
+    );
+    let bar_fed = BarType::from("ES.GLBX-1-SECOND-LAST-INTERNAL@1-SECOND-EXTERNAL");
+    let tick_fed = BarType::from("ES.GLBX-2-SECOND-LAST-INTERNAL@1-SECOND-INTERNAL");
+    let mut params = IndexMap::clone(&continuous_future_transitions_params(
+        5_000_000_000,
+        pre_id,
+        post_id,
+    ));
+
+    if offset_ns != 0 {
+        params.insert("origin_offset".to_owned(), json!(offset_ns));
+    }
+    let params = Params::new(params);
+
+    for bar_type in [bar_fed, tick_fed] {
+        engine
+            .borrow_mut()
+            .execute(DataCommand::Subscribe(SubscribeCommand::Bars(
+                SubscribeBars::new(
+                    bar_type,
+                    Some(client_id),
+                    Some(Venue::from("GLBX")),
+                    UUID4::new(),
+                    start,
+                    None,
+                    Some(params.clone()),
+                ),
+            )));
+    }
+
+    let events = clock.borrow_mut().advance_time(close, true);
+    let [bar_timer, tick_timer]: [_; 2] = clock.borrow().match_handlers(events).try_into().unwrap();
+
+    let closes_before_data = |handler| {
+        engine
+            .borrow()
+            .is_time_bar_close_before_data(handler, |_| false)
+    };
+
+    assert!(!closes_before_data(&bar_timer));
+    assert!(closes_before_data(&tick_timer));
+
+    tick_timer.run();
+    assert_eq!(
+        engine
+            .borrow()
+            .bar_aggregation_snapshots(bar_fed.instrument_id())
+            .find(|snapshot| snapshot.bar_type == bar_fed.standard())
+            .unwrap()
+            .next_close,
+        Some(close),
+    );
+}
+
+#[rstest]
 fn test_continuous_future_subscription_transition_swaps_source(
     stub_msgbus: Rc<RefCell<MessageBus>>,
     client_id: ClientId,
+    #[values(false, true)] backtest_override: bool,
 ) {
     let _ = stub_msgbus;
     let cache: Rc<RefCell<Cache>> = Rc::new(RefCell::new(Cache::default()));
@@ -1553,6 +1972,36 @@ fn test_continuous_future_subscription_transition_swaps_source(
         .expect("expected pre-transition bar in cache");
     assert_eq!(pre_bar.open, Price::from("105.00"));
 
+    let backtest_recorder = Rc::new(RefCell::new(Vec::new()));
+
+    if backtest_override {
+        let backtest = ClientId::from("BACKTEST");
+        let mut engine = data_engine.borrow_mut();
+        register_mock_client(
+            Rc::clone(&test_clock),
+            Rc::clone(&cache),
+            backtest,
+            pre_id.venue,
+            None,
+            &backtest_recorder,
+            &mut engine,
+        );
+
+        let independent = SubscribeTrades::new(
+            pre_id,
+            Some(backtest),
+            Some(pre_id.venue),
+            UUID4::new(),
+            UnixNanos::default(),
+            None,
+            None,
+        );
+
+        engine.execute(DataCommand::Subscribe(SubscribeCommand::Trades(
+            independent,
+        )));
+    }
+
     let events = test_clock
         .borrow_mut()
         .advance_time(UnixNanos::from(transition_ns), true);
@@ -1561,8 +2010,10 @@ fn test_continuous_future_subscription_transition_swaps_source(
         handler.callback.call(handler.event);
     }
 
-    // Recorder now has unsub(pre) and sub(post)
-    assert_eq!(recorder.borrow().len(), 3);
+    assert_eq!(
+        recorder.borrow().len(),
+        if backtest_override { 2 } else { 3 }
+    );
 
     let DataCommand::Unsubscribe(UnsubscribeCommand::Trades(unsub)) = recorder.borrow()[1].clone()
     else {
@@ -1574,15 +2025,21 @@ fn test_continuous_future_subscription_transition_swaps_source(
 
     assert_eq!(unsub.single_instrument_id().unwrap(), pre_id);
 
-    let DataCommand::Subscribe(SubscribeCommand::Trades(sub2)) = recorder.borrow()[2].clone()
-    else {
-        panic!(
-            "expected child SubscribeTrades, was {:?}",
-            recorder.borrow()[2]
-        );
+    let post_recorder = if backtest_override {
+        assert_eq!(backtest_recorder.borrow().len(), 2);
+        &backtest_recorder
+    } else {
+        &recorder
+    };
+
+    let post_commands = post_recorder.borrow();
+
+    let Some(DataCommand::Subscribe(SubscribeCommand::Trades(sub2))) = post_commands.last() else {
+        panic!("expected a child trade subscription for the post segment");
     };
 
     assert_eq!(sub2.single_instrument_id().unwrap(), post_id);
+    drop(post_commands);
 
     // Trade in the post segment now publishes a bar with no adjustment for the final
     // segment, BACKWARD_SPREAD cumulative offset is zero.
@@ -1591,6 +2048,28 @@ fn test_continuous_future_subscription_transition_swaps_source(
         .process_data(Data::Trade(make_trade(post_id, "110.00", 1, "post-1", 11)));
     let post_bar = cache.borrow().bar(&target_bar_type).copied().unwrap();
     assert_eq!(post_bar.open, Price::from("110.00"));
+
+    let release = UnsubscribeBars::new(
+        target_bar_type,
+        Some(client_id),
+        Some(Venue::from("GLBX")),
+        UUID4::new(),
+        UnixNanos::from(12),
+        None,
+        None,
+    );
+
+    let mut engine = data_engine.borrow_mut();
+    engine.execute(DataCommand::Unsubscribe(UnsubscribeCommand::Bars(release)));
+    assert!(matches!(
+        post_recorder.borrow().last(),
+        Some(DataCommand::Unsubscribe(UnsubscribeCommand::Trades(cmd)))
+            if cmd.instrument_ids == [post_id]
+    ));
+    assert_eq!(
+        engine.subscribed_trades(),
+        &[pre_id][..usize::from(backtest_override)]
+    );
 }
 
 #[rstest]
@@ -1952,6 +2431,256 @@ fn test_continuous_future_subscription_uses_quote_source_for_non_last_price_type
     };
 
     assert_eq!(child.instrument_ids, vec![pre_id]);
+}
+
+#[rstest]
+#[case::flag(
+    "1-TICK-BID-INTERNAL",
+    false,
+    json!({"aggregate_spread_quotes": "false"}),
+    "`aggregate_spread_quotes` parameter must be a boolean"
+)]
+#[case::flag_composite_reference(
+    "5-TICK-MID-INTERNAL@1-TICK-INTERNAL",
+    false,
+    json!({"aggregate_spread_quotes": 1}),
+    "`aggregate_spread_quotes` parameter must be a boolean"
+)]
+#[case::spread_setting(
+    "1-TICK-BID-INTERNAL",
+    true,
+    json!({"aggregate_spread_quotes": true, "update_interval_seconds": 1.0}),
+    "`update_interval_seconds` parameter must be an unsigned 64-bit integer number of seconds"
+)]
+fn test_subscribe_continuous_future_bars_rejects_invalid_quote_params(
+    stub_msgbus: Rc<RefCell<MessageBus>>,
+    client_id: ClientId,
+    #[case] bar_spec: &str,
+    #[case] spread_segment: bool,
+    #[case] quote_params: serde_json::Value,
+    #[case] expected_error: &str,
+) {
+    let _ = stub_msgbus;
+    let cache: Rc<RefCell<Cache>> = Rc::new(RefCell::new(Cache::default()));
+    let pre_id = if spread_segment {
+        let spread = generic_futures_spread();
+        let spread_id = spread.id();
+        cache
+            .borrow_mut()
+            .add_instrument(InstrumentAny::FuturesSpread(spread))
+            .unwrap();
+        add_es_contract(&cache, "ES.GLBX", "ES");
+        spread_id
+    } else {
+        add_es_contract(&cache, "ESH24.GLBX", "ESH24")
+    };
+    let post_id = add_es_contract(&cache, "ESM24.GLBX", "ESM24");
+    let (data_engine, test_clock, recorder) =
+        register_continuous_future_subscription_engine(Rc::clone(&cache), 0);
+    let target_bar_type = BarType::from(format!("ES.GLBX-{bar_spec}").as_str());
+    let had_target = cache
+        .borrow()
+        .instrument(&target_bar_type.instrument_id())
+        .is_some();
+    let mut fields =
+        serde_json::to_value(continuous_future_transitions_params(10, pre_id, post_id)).unwrap();
+
+    for (key, value) in quote_params.as_object().unwrap() {
+        fields[key] = value.clone();
+    }
+    let params = params_from_json(fields);
+
+    let result = data_engine
+        .borrow_mut()
+        .execute_subscribe(SubscribeCommand::Bars(SubscribeBars::new(
+            target_bar_type,
+            Some(client_id),
+            Some(Venue::from("GLBX")),
+            UUID4::new(),
+            UnixNanos::default(),
+            None,
+            Some(params),
+        )));
+
+    assert_eq!(result.unwrap_err().to_string(), expected_error);
+    assert!(recorder.borrow().is_empty());
+    assert!(test_clock.borrow().timer_names().is_empty());
+    assert!(data_engine.borrow().subscribed_bars().is_empty());
+    assert_eq!(
+        cache
+            .borrow()
+            .instrument(&target_bar_type.instrument_id())
+            .is_some(),
+        had_target
+    );
+}
+
+#[rstest]
+#[case::active_segment(20, "(1)ESM4___((1))ESU4.GLBX", "ESU4.GLBX")]
+#[case::later_segment(0, "(1)ESM4___((1))ESU4.GLBX", "ESU4.GLBX")]
+#[case::later_segment_not_cached(0, "(1)ESU4___((1))ESZ4.GLBX", "ESZ4.GLBX")]
+fn test_subscribe_continuous_future_bars_checks_settings_of_spread_segments(
+    stub_msgbus: Rc<RefCell<MessageBus>>,
+    client_id: ClientId,
+    #[case] initial_ns: u64,
+    #[case] spread_segment: &str,
+    #[case] far_leg: &str,
+) {
+    let _ = stub_msgbus;
+    let cache: Rc<RefCell<Cache>> = Rc::new(RefCell::new(Cache::default()));
+    let pre_id = add_es_contract(&cache, "ESH24.GLBX", "ESH24");
+    let shared_spread = generic_futures_spread();
+    let shared_id = shared_spread.id();
+    cache
+        .borrow_mut()
+        .add_instrument(InstrumentAny::FuturesSpread(shared_spread))
+        .unwrap();
+    let segment_id = InstrumentId::from(spread_segment);
+    let (data_engine, test_clock, recorder) =
+        register_continuous_future_subscription_engine(Rc::clone(&cache), initial_ns);
+    let target_bar_type = BarType::from("ES.GLBX-1-TICK-BID-INTERNAL");
+    let venue = Venue::from("GLBX");
+    let quote_params = params_from_json(json!({
+        "aggregate_spread_quotes": true,
+        "update_interval_seconds": null,
+    }));
+    data_engine
+        .borrow_mut()
+        .execute_subscribe(SubscribeCommand::Quotes(SubscribeQuotes::new(
+            shared_id,
+            Some(client_id),
+            Some(venue),
+            UUID4::new(),
+            UnixNanos::default(),
+            None,
+            Some(quote_params.clone()),
+        )))
+        .unwrap();
+    let mut fields =
+        serde_json::to_value(continuous_future_transitions_params(10, pre_id, segment_id)).unwrap();
+    fields["aggregate_spread_quotes"] = json!(true);
+    fields["update_interval_seconds"] = json!(null);
+    let valid_params = params_from_json(fields.clone());
+    fields["update_interval_seconds"] = json!(1.0);
+    let invalid_params = params_from_json(fields);
+    let subscribe_bars = |params: Params| {
+        SubscribeCommand::Bars(SubscribeBars::new(
+            target_bar_type,
+            Some(client_id),
+            Some(venue),
+            UUID4::new(),
+            UnixNanos::default(),
+            None,
+            Some(params),
+        ))
+    };
+    let leg_handlers = |leg_id: InstrumentId| {
+        msgbus::exact_subscriber_count_quotes(switchboard::get_quotes_topic(leg_id))
+    };
+    let commands_before = recorder.borrow().len();
+
+    let result = data_engine
+        .borrow_mut()
+        .execute_subscribe(subscribe_bars(invalid_params));
+    let commands_after_rejection = recorder.borrow().len();
+    let bars_after_rejection = data_engine.borrow().subscribed_bars();
+    let timers_after_rejection = test_clock.borrow().timer_count();
+    // The subscriber releases the bars it failed to subscribe
+    data_engine
+        .borrow_mut()
+        .execute_unsubscribe(&UnsubscribeCommand::Bars(UnsubscribeBars::new(
+            target_bar_type,
+            Some(client_id),
+            Some(venue),
+            UUID4::new(),
+            UnixNanos::default(),
+            None,
+            None,
+        )))
+        .unwrap();
+
+    let (near_leg, shared_far_leg) = generic_futures_spread_legs();
+    assert_eq!(
+        result.unwrap_err().to_string(),
+        "`update_interval_seconds` parameter must be an unsigned 64-bit integer number of seconds"
+    );
+    assert_eq!(commands_after_rejection, commands_before);
+    assert_eq!(bars_after_rejection, Vec::<BarType>::new());
+    assert_eq!(timers_after_rejection, 0);
+    assert_eq!(
+        [leg_handlers(near_leg), leg_handlers(shared_far_leg)],
+        [1, 1]
+    );
+
+    if segment_id != shared_id {
+        let mut spread = generic_futures_spread();
+        spread.id = segment_id;
+        cache
+            .borrow_mut()
+            .add_instrument(InstrumentAny::FuturesSpread(spread))
+            .unwrap();
+    }
+
+    data_engine
+        .borrow_mut()
+        .execute_subscribe(subscribe_bars(valid_params))
+        .unwrap();
+    let events = test_clock
+        .borrow_mut()
+        .advance_time(UnixNanos::from(20), true);
+    let handlers = test_clock.borrow().match_handlers(events);
+    for handler in handlers {
+        handler.callback.call(handler.event);
+    }
+    data_engine
+        .borrow_mut()
+        .execute_unsubscribe(&UnsubscribeCommand::Quotes(UnsubscribeQuotes::new(
+            shared_id,
+            Some(client_id),
+            Some(venue),
+            UUID4::new(),
+            UnixNanos::default(),
+            None,
+            Some(quote_params),
+        )))
+        .unwrap();
+
+    assert_eq!(leg_handlers(InstrumentId::from(far_leg)), 1);
+}
+
+#[rstest]
+fn test_subscribe_continuous_future_trade_bars_ignores_spread_quote_flag(
+    stub_msgbus: Rc<RefCell<MessageBus>>,
+    client_id: ClientId,
+) {
+    let _ = stub_msgbus;
+    let cache: Rc<RefCell<Cache>> = Rc::new(RefCell::new(Cache::default()));
+    let pre_id = add_es_contract(&cache, "ESH24.GLBX", "ESH24");
+    let post_id = add_es_contract(&cache, "ESM24.GLBX", "ESM24");
+    let (data_engine, _test_clock, recorder) =
+        register_continuous_future_subscription_engine(cache, 0);
+    let mut fields =
+        serde_json::to_value(continuous_future_transitions_params(10, pre_id, post_id)).unwrap();
+    fields["aggregate_spread_quotes"] = json!("false");
+    let params = params_from_json(fields);
+
+    data_engine
+        .borrow_mut()
+        .execute_subscribe(SubscribeCommand::Bars(SubscribeBars::new(
+            BarType::from("ES.GLBX-1-TICK-LAST-INTERNAL"),
+            Some(client_id),
+            Some(Venue::from("GLBX")),
+            UUID4::new(),
+            UnixNanos::default(),
+            None,
+            Some(params),
+        )))
+        .unwrap();
+
+    assert!(matches!(
+        recorder.borrow().as_slice(),
+        [DataCommand::Subscribe(SubscribeCommand::Trades(_))]
+    ));
 }
 
 #[rstest]

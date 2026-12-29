@@ -20,8 +20,7 @@ use nautilus_model::events::{OrderSnapshot, PositionSnapshot};
 
 use super::{
     ArrowSchemaProvider, DecodeTypedFromRecordBatch, EncodeToRecordBatch, EncodingError,
-    KEY_INSTRUMENT_ID,
-    json::{JsonFieldSpec, decode_batch, encode_batch, metadata_for_type, schema_for_type},
+    json::{JsonFieldSpec, decode_batch, encode_batch, instrument_metadata, schema_for_type},
 };
 
 const ORDER_SNAPSHOT_FIELDS: &[JsonFieldSpec] = &[
@@ -67,9 +66,10 @@ const ORDER_SNAPSHOT_FIELDS: &[JsonFieldSpec] = &[
     JsonFieldSpec::utf8("init_id", false),
     JsonFieldSpec::timestamp("ts_init", false),
     JsonFieldSpec::timestamp("ts_last", false),
-    // Appended (not inserted) so older batches without this column fail with a clean
+    // Appended (not inserted) so older batches without `activation_price` fail with a clean
     // `MissingColumn` error rather than silently reading a shifted column.
     JsonFieldSpec::utf8("activation_price", true),
+    JsonFieldSpec::utf8("causation_id", true),
 ];
 
 const POSITION_SNAPSHOT_FIELDS: &[JsonFieldSpec] = &[
@@ -102,14 +102,11 @@ const POSITION_SNAPSHOT_FIELDS: &[JsonFieldSpec] = &[
     JsonFieldSpec::utf8_json("replay_state", true),
 ];
 
-fn instrument_metadata(type_name: &'static str, instrument_id: &str) -> HashMap<String, String> {
-    let mut metadata = metadata_for_type(type_name);
-    metadata.insert(KEY_INSTRUMENT_ID.to_string(), instrument_id.to_string());
-    metadata
-}
-
 macro_rules! impl_snapshot_arrow {
     ($type:ty, $type_name:expr, $fields:expr) => {
+        impl_snapshot_arrow!($type, $type_name, $fields, |_: &RecordBatch| $fields);
+    };
+    ($type:ty, $type_name:expr, $fields:expr, $decode_fields:expr) => {
         impl ArrowSchemaProvider for $type {
             fn get_schema(metadata: Option<HashMap<String, String>>) -> Schema {
                 schema_for_type($type_name, metadata, $fields)
@@ -133,7 +130,7 @@ macro_rules! impl_snapshot_arrow {
             }
 
             fn metadata(&self) -> HashMap<String, String> {
-                instrument_metadata($type_name, &self.instrument_id.to_string())
+                instrument_metadata($type_name, self.instrument_id)
             }
         }
 
@@ -142,25 +139,40 @@ macro_rules! impl_snapshot_arrow {
                 metadata: &HashMap<String, String>,
                 record_batch: RecordBatch,
             ) -> Result<Vec<Self>, EncodingError> {
-                decode_batch(metadata, &record_batch, $fields, Some($type_name))
+                let fields = ($decode_fields)(&record_batch);
+                decode_batch(metadata, &record_batch, fields, Some($type_name))
             }
         }
     };
 }
 
-impl_snapshot_arrow!(OrderSnapshot, "OrderSnapshot", ORDER_SNAPSHOT_FIELDS);
+impl_snapshot_arrow!(
+    OrderSnapshot,
+    "OrderSnapshot",
+    ORDER_SNAPSHOT_FIELDS,
+    order_snapshot_decode_fields
+);
 impl_snapshot_arrow!(
     PositionSnapshot,
     "PositionSnapshot",
     POSITION_SNAPSHOT_FIELDS
 );
 
+// Older files omit the causation ID
+fn order_snapshot_decode_fields(record_batch: &RecordBatch) -> &'static [JsonFieldSpec] {
+    if record_batch.schema().index_of("causation_id").is_ok() {
+        ORDER_SNAPSHOT_FIELDS
+    } else {
+        &ORDER_SNAPSHOT_FIELDS[..ORDER_SNAPSHOT_FIELDS.len() - 1]
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use std::str::FromStr;
 
     use arrow::datatypes::DataType;
-    use nautilus_core::{DurationNanos, UnixNanos};
+    use nautilus_core::{DurationNanos, UUID4, UnixNanos};
     use nautilus_model::{
         enums::{OrderSide, OrderType, PositionSide, TrailingOffsetType},
         identifiers::{AccountId, ClientOrderId, InstrumentId, PositionId, StrategyId, TraderId},
@@ -189,6 +201,36 @@ mod tests {
         let metadata = snapshot.metadata();
         let batch =
             OrderSnapshot::encode_batch(&metadata, std::slice::from_ref(&snapshot)).unwrap();
+        let decoded =
+            OrderSnapshot::decode_typed_batch(&batch.schema().metadata().into(), batch).unwrap();
+
+        assert_eq!(decoded, vec![snapshot]);
+    }
+
+    #[rstest]
+    fn test_order_snapshot_round_trip_preserves_causation_id() {
+        let mut snapshot = make_order_snapshot(None, None);
+        snapshot.causation_id = Some(UUID4::new());
+        let metadata = snapshot.metadata();
+        let batch =
+            OrderSnapshot::encode_batch(&metadata, std::slice::from_ref(&snapshot)).unwrap();
+        let decoded =
+            OrderSnapshot::decode_typed_batch(&batch.schema().metadata().into(), batch).unwrap();
+
+        assert_eq!(decoded, vec![snapshot]);
+    }
+
+    #[rstest]
+    fn test_order_snapshot_legacy_decode_without_causation_column() {
+        let snapshot = make_order_snapshot(None, None);
+        let metadata = snapshot.metadata();
+        let batch = encode_batch(
+            "OrderSnapshot",
+            &metadata,
+            [&snapshot],
+            &ORDER_SNAPSHOT_FIELDS[..ORDER_SNAPSHOT_FIELDS.len() - 1],
+        )
+        .unwrap();
         let decoded =
             OrderSnapshot::decode_typed_batch(&batch.schema().metadata().into(), batch).unwrap();
 

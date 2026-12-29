@@ -130,6 +130,7 @@ pub mod data;
 pub mod enums;
 pub mod events;
 pub mod fees;
+pub mod fills;
 pub mod identifiers;
 pub mod instruments;
 pub mod macros;
@@ -143,6 +144,9 @@ pub mod venues;
 pub(crate) mod expressions;
 
 mod deserialization;
+
+#[cfg(feature = "arrow")]
+pub mod arrow;
 
 #[cfg(feature = "defi")]
 pub mod defi;

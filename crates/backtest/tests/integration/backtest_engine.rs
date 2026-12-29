@@ -42,13 +42,14 @@ use nautilus_common::{
     },
     component::Component,
     enums::ComponentState,
+    greeks::GreeksCalculator,
     msgbus::{self, ShareableMessageHandler, TypedHandler},
     nautilus_actor,
     signal::Signal,
     timer::{TimeEvent, TimeEventCallback},
 };
 use nautilus_core::{DurationNanos, UUID4, UnixNanos, datetime::get_timezone};
-use nautilus_data::engine::DataEngine;
+use nautilus_data::engine::{DataEngine, config::DataEngineConfig};
 use nautilus_execution::{
     engine::{ExecutionEngine, stubs::StubExecutionClient},
     models::{
@@ -71,14 +72,14 @@ use nautilus_model::{
         stubs::{StubCustomData, stub_custom_data},
     },
     enums::{
-        AccountType, AggregationSource, AggressorSide, AssetClass, BarAggregation, BookAction,
-        BookType, ContingencyType, ExerciseStyle, InstrumentCloseType, LiquiditySide, OmsType,
-        OptionKind, OptionPremiumStyle, OrderSide, OrderStatus, OrderType, PositionAdjustmentType,
-        PriceType, SettlementType, TimeInForce, TrailingOffsetType, TriggerType,
+        AccountType, AggregationSource, AggressorSide, AssetClass, BarAggregation, BarIntervalType,
+        BookAction, BookType, ContingencyType, ExerciseStyle, InstrumentCloseType, LiquiditySide,
+        OmsType, OptionKind, OptionPremiumStyle, OrderSide, OrderStatus, OrderType,
+        PositionAdjustmentType, PriceType, SettlementType, TimeInForce, TriggerType,
     },
     events::{
         AccountState, OrderAccepted, OrderEventAny, OrderEventType, OrderFilled, OrderInitialized,
-        OrderModifyRejected, OrderSubmitted, OrderUpdated, PositionOpened,
+        OrderModifyRejected, OrderSubmitted, OrderUpdated, PositionClosed, PositionOpened,
     },
     identifiers::{
         AccountId, ActorId, ClientId, ClientOrderId, ExecAlgorithmId, InstrumentId, PositionId,
@@ -794,18 +795,13 @@ impl EmaCross {
     fn enter(&mut self, side: OrderSide) -> anyhow::Result<()> {
         let instrument_id = self.instrument_id;
         let trade_size = self.trade_size;
-        let order = self.order().market(
-            instrument_id,
-            side,
-            trade_size,
-            None,
-            None,
-            None,
-            None,
-            None,
-            None,
-            None,
-        );
+        let order = self
+            .order()
+            .market()
+            .instrument_id(instrument_id)
+            .order_side(side)
+            .quantity(trade_size)
+            .call();
         self.submit_order(order, None, None, None)
     }
 }
@@ -856,6 +852,7 @@ struct TwapOrderStrategy {
     quantity: Quantity,
     horizon_secs: u64,
     submitted: bool,
+    submit_on_stop: bool,
 }
 
 impl TwapOrderStrategy {
@@ -877,6 +874,7 @@ impl TwapOrderStrategy {
             quantity,
             horizon_secs,
             submitted: false,
+            submit_on_stop: false,
         }
     }
 }
@@ -896,30 +894,41 @@ impl DataActor for TwapOrderStrategy {
     }
 
     fn on_quote(&mut self, _quote: &QuoteTick) -> anyhow::Result<()> {
-        if !self.submitted {
-            self.submitted = true;
-            let mut params = IndexMap::new();
-            params.insert(
-                Ustr::from("horizon_secs"),
-                Ustr::from(self.horizon_secs.to_string().as_str()),
-            );
-            params.insert(Ustr::from("interval_secs"), Ustr::from("1.0"));
+        if self.submit_on_stop || self.submitted {
+            return Ok(());
+        }
 
-            let order = self.order().market(
-                self.instrument_id,
-                OrderSide::Buy,
-                self.quantity,
-                None,
-                None,
-                None,
-                Some(self.exec_algorithm_id),
-                Some(params),
-                None,
-                None,
-            );
-            self.submit_order(order, None, None, None)?;
+        self.submit_primary()
+    }
+
+    fn on_stop(&mut self) -> anyhow::Result<()> {
+        if self.submit_on_stop {
+            self.submit_primary()?;
         }
         Ok(())
+    }
+}
+
+impl TwapOrderStrategy {
+    fn submit_primary(&mut self) -> anyhow::Result<()> {
+        self.submitted = true;
+        let mut params = IndexMap::new();
+        params.insert(
+            Ustr::from("horizon_secs"),
+            Ustr::from(self.horizon_secs.to_string().as_str()),
+        );
+        params.insert(Ustr::from("interval_secs"), Ustr::from("1.0"));
+
+        let order = self
+            .order()
+            .market()
+            .instrument_id(self.instrument_id)
+            .order_side(OrderSide::Buy)
+            .quantity(self.quantity)
+            .exec_algorithm_id(self.exec_algorithm_id)
+            .exec_algorithm_params(params)
+            .call();
+        self.submit_order(order, None, None, None)
     }
 }
 
@@ -948,18 +957,13 @@ impl SnapshotNettingFlip {
     fn submit_market(&mut self, side: OrderSide) -> anyhow::Result<()> {
         let instrument_id = self.instrument_id;
         let trade_size = self.trade_size;
-        let order = self.order().market(
-            instrument_id,
-            side,
-            trade_size,
-            None,
-            None,
-            None,
-            None,
-            None,
-            None,
-            None,
-        );
+        let order = self
+            .order()
+            .market()
+            .instrument_id(instrument_id)
+            .order_side(side)
+            .quantity(trade_size)
+            .call();
         self.submit_order(order, None, None, None)
     }
 }
@@ -1060,18 +1064,13 @@ impl DataActor for OpenOptionOnQuote {
         let instrument_id = self.instrument_id;
         let trade_size = self.trade_size;
         let order_side = self.order_side;
-        let order = self.order().market(
-            instrument_id,
-            order_side,
-            trade_size,
-            None,
-            None,
-            None,
-            None,
-            None,
-            None,
-            None,
-        );
+        let order = self
+            .order()
+            .market()
+            .instrument_id(instrument_id)
+            .order_side(order_side)
+            .quantity(trade_size)
+            .call();
         self.submit_order(order, None, None, None)
     }
 }
@@ -1567,6 +1566,14 @@ fn create_engine_with_config(
     config: BacktestEngineConfig,
     fee_model: FeeModelHandle,
 ) -> BacktestEngine {
+    create_engine_with_modules(config, fee_model, Vec::new())
+}
+
+fn create_engine_with_modules(
+    config: BacktestEngineConfig,
+    fee_model: FeeModelHandle,
+    modules: Vec<SimulationModuleHandle>,
+) -> BacktestEngine {
     let mut engine = BacktestEngine::new(config).unwrap();
     let venue_config = SimulatedVenueConfig::builder()
         .venue(Venue::from("BINANCE"))
@@ -1575,6 +1582,7 @@ fn create_engine_with_config(
         .book_type(BookType::L1_MBP)
         .starting_balances(vec![Money::from("1_000_000 USDT")])
         .fee_model(fee_model)
+        .modules(modules)
         .build()
         .unwrap();
     engine.add_venue(venue_config).unwrap();
@@ -2555,7 +2563,10 @@ fn test_run_processes_scheduled_funding_settlement(crypto_perpetual_ethusdt: Cry
 }
 
 #[rstest]
-fn test_funding_settlement_generates_one_account_state(crypto_perpetual_ethusdt: CryptoPerpetual) {
+fn test_funding_settlement_generates_one_account_state(
+    crypto_perpetual_ethusdt: CryptoPerpetual,
+    #[values(false, true)] shutdown_at_boundary: bool,
+) {
     // Same setup as `test_run_processes_scheduled_funding_settlement`, so the balance after the
     // funding payment matches the one asserted there
     let mut engine = create_engine_with_fee_model(
@@ -2572,7 +2583,7 @@ fn test_funding_settlement_generates_one_account_state(crypto_perpetual_ethusdt:
         .unwrap();
 
     let settlement_ns = UnixNanos::from(4_000_000_000);
-    let data = vec![
+    let mut data = vec![
         quote(instrument_id, "1000.00", "1001.00", 1_000_000_000),
         quote(instrument_id, "1000.00", "1001.00", 2_000_000_000),
         Data::MarkPrice(MarkPriceUpdate::new(
@@ -2589,8 +2600,21 @@ fn test_funding_settlement_generates_one_account_state(crypto_perpetual_ethusdt:
             UnixNanos::from(3_000_000_000),
             UnixNanos::from(3_000_000_000),
         )),
-        quote(instrument_id, "1000.00", "1001.00", 5_000_000_000),
     ];
+
+    if shutdown_at_boundary {
+        let mut stop = ShutdownOnTick::new(instrument_id, 3);
+        stop.core.change_order_id_tag("002").unwrap();
+        engine.add_strategy(stop).unwrap();
+        data.push(quote(
+            instrument_id,
+            "1000.00",
+            "1001.00",
+            settlement_ns.as_u64(),
+        ));
+    }
+
+    data.push(quote(instrument_id, "1000.00", "1001.00", 5_000_000_000));
     engine.add_data(data, None, true, true).unwrap();
     let published = Rc::new(RefCell::new(Vec::<AccountState>::new()));
     let handler = TypedHandler::from({
@@ -2600,6 +2624,10 @@ fn test_funding_settlement_generates_one_account_state(crypto_perpetual_ethusdt:
     msgbus::subscribe_account_state("events.account.*".into(), handler, None);
     engine.run(None, None, None, false).unwrap();
 
+    if shutdown_at_boundary {
+        assert_eq!(engine.backtest_end(), Some(settlement_ns));
+    }
+
     let cache = engine.kernel().cache.borrow();
     let positions = cache.positions_open(None, Some(&instrument_id), None, None, None);
     let [position] = positions.as_slice() else {
@@ -2608,6 +2636,9 @@ fn test_funding_settlement_generates_one_account_state(crypto_perpetual_ethusdt:
     let [adjustment] = position.adjustments.as_slice() else {
         panic!("expected one position adjustment");
     };
+
+    assert_eq!(adjustment.ts_event, settlement_ns);
+    assert_eq!(adjustment.pnl_change, Some(Money::from("-1 USDT")));
     assert_eq!(adjustment.adjustment_type, PositionAdjustmentType::Funding);
 
     let account = cache.account(&position.account_id).unwrap();
@@ -3408,6 +3439,141 @@ fn test_instrument_close_precedes_expiration_timer_at_same_timestamp(
     );
 }
 
+#[derive(Debug)]
+struct TradePriceStrategy {
+    core: StrategyCore,
+    instrument_ids: [InstrumentId; 2],
+    received: Rc<RefCell<Vec<TradeTick>>>,
+}
+
+nautilus_strategy!(TradePriceStrategy);
+
+impl DataActor for TradePriceStrategy {
+    fn on_start(&mut self) -> anyhow::Result<()> {
+        for instrument_id in self.instrument_ids {
+            self.subscribe_trades(instrument_id, None, None);
+        }
+
+        Ok(())
+    }
+
+    fn on_trade(&mut self, tick: &TradeTick) -> anyhow::Result<()> {
+        let last = self.cache().price(&tick.instrument_id, PriceType::Last);
+        anyhow::ensure!(
+            last == Some(tick.price),
+            "Cached LAST for {} was {last:?}, expected {}",
+            tick.instrument_id,
+            tick.price,
+        );
+        self.received.borrow_mut().push(*tick);
+        Ok(())
+    }
+}
+
+#[rstest]
+fn test_synthetic_bar_trades_replay_to_strategy_and_greeks() {
+    let venue = Venue::from("BINANCE");
+    let now = UnixNanos::from(1_700_000_000_000_000_000_u64);
+    let expiry = now + DurationNanos::from_secs(30 * 24 * 60 * 60);
+    let underlying = option_underlying_equity(venue);
+    let option = option_contract(venue, expiry);
+    let underlying_id = underlying.id();
+    let option_id = option.id();
+    let mut engine = create_engine();
+    engine.add_instrument(&underlying).unwrap();
+    engine.add_instrument(&option).unwrap();
+
+    let received = Rc::new(RefCell::new(Vec::new()));
+    engine
+        .add_strategy(TradePriceStrategy {
+            core: StrategyCore::new(StrategyConfig::default()),
+            instrument_ids: [underlying_id, option_id],
+            received: received.clone(),
+        })
+        .unwrap();
+
+    let mut expected = Vec::new();
+    let spec = BarSpecification::new(1, BarAggregation::Minute, PriceType::Last);
+
+    for (instrument, prices, volume, ts_init) in [
+        (
+            &underlying,
+            ["149.50", "150.50", "149.00", "150.00"],
+            "7",
+            now - DurationNanos::new(1),
+        ),
+        (&option, ["8.00", "8.75", "7.65", "8.25"], "2", now),
+    ] {
+        let instrument_id = instrument.id();
+        let bar_type = BarType::new(instrument_id, spec, AggregationSource::External);
+        let [open, high, low, close] = prices.map(Price::from);
+        let ts_event = ts_init - DurationNanos::from_secs(60);
+
+        let bar = Bar::new(
+            bar_type,
+            open,
+            high,
+            low,
+            close,
+            Quantity::from(volume),
+            ts_event,
+            ts_init,
+        );
+
+        let ticks = bar.to_trade_ticks(instrument.size_increment()).unwrap();
+        let data = ticks.iter().copied().map(Data::Trade).collect();
+        engine.add_data(data, None, true, true).unwrap();
+        expected.extend(ticks);
+    }
+
+    engine.run(None, None, None, false).unwrap();
+
+    assert_eq!(*received.borrow(), expected);
+    assert_eq!(engine.get_result().iterations, 6);
+    let cache = &engine.kernel().cache;
+
+    {
+        let cache = cache.borrow();
+        assert_eq!(
+            cache.price(&underlying_id, PriceType::Last),
+            Some(Price::from("150.00"))
+        );
+        assert_eq!(
+            cache.price(&option_id, PriceType::Last),
+            Some(Price::from("8.25"))
+        );
+        assert_eq!(cache.price(&underlying_id, PriceType::Mid), None);
+        assert_eq!(cache.price(&option_id, PriceType::Mid), None);
+    }
+
+    let calculator = GreeksCalculator::new(cache.clone(), engine.kernel().clock.clone());
+    let greeks = calculator
+        .instrument_greeks(
+            option_id,
+            None,
+            None,
+            None,
+            None,
+            None,
+            None,
+            None,
+            None,
+            None,
+            Some(now),
+            None,
+            None,
+            None,
+            None,
+            None,
+            None,
+            None,
+        )
+        .unwrap();
+    assert_eq!(greeks.underlying_price, 150.0);
+    assert!((greeks.price - 8.25).abs() < 1e-8);
+    engine.dispose();
+}
+
 #[rstest]
 fn test_option_expiry_uses_same_timestamp_index_price(
     #[values(false, true)] index_first: bool,
@@ -4122,24 +4288,17 @@ fn test_reset_after_panic_discards_gtd_expiry_before_order_id_reuse(
     let submit = |tif: TimeInForce, expiry: Option<UnixNanos>| {
         entry
             .step(|strategy| {
-                let order = strategy.order().limit(
-                    instrument_id,
-                    OrderSide::Buy,
-                    Quantity::from("1.000"),
-                    Price::from("900.00"),
-                    Some(tif),
-                    expiry,
-                    None,
-                    None,
-                    None,
-                    None,
-                    None,
-                    None,
-                    None,
-                    None,
-                    None,
-                    Some(id),
-                );
+                let order = strategy
+                    .order()
+                    .limit()
+                    .instrument_id(instrument_id)
+                    .order_side(OrderSide::Buy)
+                    .quantity(Quantity::from("1.000"))
+                    .price(Price::from("900.00"))
+                    .time_in_force(tif)
+                    .maybe_expire_time(expiry)
+                    .client_order_id(id)
+                    .call();
                 strategy.submit_order(order, None, None, None)
             })
             .unwrap()
@@ -4459,6 +4618,123 @@ fn test_ema_cross_strategy_generates_orders(crypto_perpetual_ethusdt: CryptoPerp
     );
 }
 
+fn engine_with_unfinished_twap(
+    crypto_perpetual_ethusdt: CryptoPerpetual,
+    on_stop: bool,
+) -> (BacktestEngine, InstrumentId, ExecAlgorithmId) {
+    let mut engine = create_engine();
+    let instrument = InstrumentAny::CryptoPerpetual(crypto_perpetual_ethusdt);
+    let instrument_id = instrument.id();
+    let algorithm_id = ExecAlgorithmId::from("TWAP-001");
+    engine.add_instrument(&instrument).unwrap();
+    engine
+        .add_exec_algorithm(TwapAlgorithm::new(TwapAlgorithmConfig {
+            exec_algorithm_id: Some(algorithm_id),
+            ..Default::default()
+        }))
+        .unwrap();
+
+    let mut strategy =
+        TwapOrderStrategy::new(instrument_id, algorithm_id, Quantity::from("0.100"), 4);
+    strategy.submit_on_stop = on_stop;
+    engine.add_strategy(strategy).unwrap();
+    engine
+        .add_data(
+            vec![quote(instrument_id, "1000.00", "1000.00", 1_000_000_000)],
+            None,
+            true,
+            true,
+        )
+        .unwrap();
+
+    (engine, instrument_id, algorithm_id)
+}
+
+#[rstest]
+fn test_reset_after_panic_with_unfinished_twap(crypto_perpetual_ethusdt: CryptoPerpetual) {
+    let (mut engine, _, _) = engine_with_unfinished_twap(crypto_perpetual_ethusdt, false);
+    engine
+        .run(None, Some(1_000_000_002.into()), None, true)
+        .unwrap();
+    let timer = TimeEventCallback::RustLocal(Rc::new(|_| panic!("timer panic")));
+    engine
+        .kernel()
+        .clock
+        .borrow_mut()
+        .set_time_alert_ns("panic", 1_000_000_001.into(), Some(timer), None)
+        .unwrap();
+    let panic =
+        std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| engine.end())).unwrap_err();
+    assert_eq!(panic.downcast_ref::<&str>(), Some(&"timer panic"));
+    engine.reset().unwrap();
+    engine.run(None, None, None, true).unwrap();
+    assert_eq!(engine.get_result().iterations, 1);
+}
+
+#[rstest]
+#[case::normal(true, false)]
+#[case::already_stopped(false, false)]
+#[case::startup_abort(true, true)]
+fn test_shutdown_reports_unfinished_twap(
+    crypto_perpetual_ethusdt: CryptoPerpetual,
+    #[case] on_stop: bool,
+    #[case] abort: bool,
+) {
+    let (mut engine, instrument_id, algorithm_id) =
+        engine_with_unfinished_twap(crypto_perpetual_ethusdt, on_stop);
+    engine.run(None, None, None, true).unwrap();
+    let error = if abort {
+        engine
+            .kernel_mut()
+            .stop_trader_after_start_failure()
+            .unwrap_err()
+    } else {
+        if !on_stop {
+            nautilus_common::component::stop_component(&algorithm_id.inner()).unwrap();
+        }
+
+        engine.end().unwrap_err()
+    };
+
+    let prefix = if abort {
+        "Failed to stop one or more trader components after startup failure"
+    } else {
+        "Failed to stop trader components"
+    };
+
+    let cache = engine.kernel().cache.borrow();
+    let orders = cache.orders(None, Some(&instrument_id), None, None, None);
+    assert_eq!(orders.len(), 2);
+    let primary = orders
+        .iter()
+        .find(|o| o.exec_spawn_id() == Some(o.client_order_id()))
+        .unwrap();
+    assert_eq!(primary.quantity(), Quantity::from("0.075"));
+    assert_eq!(primary.status(), OrderStatus::Initialized);
+    assert_eq!(
+        error.to_string(),
+        format!(
+            "{prefix}: execution algorithm TWAP-001: Unfinished TWAP schedules: {} remaining quantity=0.075",
+            primary.client_order_id()
+        )
+    );
+    let child = orders
+        .iter()
+        .find(|o| o.client_order_id() != primary.client_order_id())
+        .unwrap();
+    assert_eq!(child.exec_spawn_id(), Some(primary.client_order_id()));
+    assert_eq!(child.quantity(), Quantity::from("0.025"));
+
+    if !abort {
+        assert_eq!(child.status(), OrderStatus::Filled);
+    }
+
+    assert_eq!(
+        nautilus_common::component::component_state(&algorithm_id.inner()).unwrap(),
+        ComponentState::Stopped
+    );
+}
+
 #[rstest]
 fn test_twap_exec_algorithm_routes_and_slices_order(crypto_perpetual_ethusdt: CryptoPerpetual) {
     let mut engine = create_engine();
@@ -4725,7 +5001,14 @@ impl ShutdownBeforeFutureTimer {
     }
 }
 
-nautilus_strategy!(ShutdownBeforeFutureTimer);
+nautilus_strategy!(ShutdownBeforeFutureTimer, {
+    fn on_market_exit(&mut self) {
+        let timer_ts = self.timer_ts;
+        self.clock()
+            .set_time_alert_ns("exit_alert", timer_ts.into(), None, None)
+            .unwrap();
+    }
+});
 
 impl Debug for ShutdownBeforeFutureTimer {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
@@ -4751,14 +5034,18 @@ impl DataActor for ShutdownBeforeFutureTimer {
         Ok(())
     }
 
-    fn on_time_event(&mut self, _event: &TimeEvent) -> anyhow::Result<()> {
-        self.timer_count.set(self.timer_count.get() + 1);
+    fn on_time_event(&mut self, event: &TimeEvent) -> anyhow::Result<()> {
+        if matches!(event.name.as_str(), "future_timer" | "exit_alert") {
+            self.timer_count.set(self.timer_count.get() + 1);
+        }
+
         Ok(())
     }
 }
 
 #[rstest]
 fn test_non_streaming_shutdown_does_not_fire_future_timers(
+    #[values(false, true)] managed: bool,
     crypto_perpetual_ethusdt: CryptoPerpetual,
 ) {
     let mut engine = create_engine();
@@ -4766,15 +5053,30 @@ fn test_non_streaming_shutdown_does_not_fire_future_timers(
     let instrument_id = instrument.id();
     engine.add_instrument(&instrument).unwrap();
 
-    let timer_count = std::rc::Rc::new(Cell::new(0));
+    engine.add_actor(EmptyActor::new()).unwrap();
+    let kernel_count = Rc::new(Cell::new(0));
+    let fired = kernel_count.clone();
+    let alert = TimeEventCallback::RustLocal(Rc::new(move |_| fired.set(fired.get() + 1)));
     engine
-        .add_strategy(ShutdownBeforeFutureTimer::new(
-            instrument_id,
-            2,
-            2_500_000_000,
-            timer_count.clone(),
-        ))
+        .kernel()
+        .clock
+        .borrow_mut()
+        .set_time_alert_ns("data_alert", 2_500_000_000.into(), Some(alert), None)
         .unwrap();
+    let actor_count = Rc::new(Cell::new(0));
+    let fired = actor_count.clone();
+    let alert = TimeEventCallback::RustLocal(Rc::new(move |_| fired.set(fired.get() + 1)));
+    engine.kernel().trader.borrow().get_component_clocks()[0]
+        .borrow_mut()
+        .set_time_alert_ns("actor_alert", 2_500_000_000.into(), Some(alert), None)
+        .unwrap();
+
+    let timer_count = std::rc::Rc::new(Cell::new(0));
+    let mut strategy =
+        ShutdownBeforeFutureTimer::new(instrument_id, 2, 2_500_000_000, timer_count.clone());
+    strategy.core.config.manage_stop = managed;
+    strategy.core.config.market_exit_interval_ms = 1_000;
+    engine.add_strategy(strategy).unwrap();
 
     let batch = vec![
         quote(instrument_id, "1000.00", "1000.10", 1_000_000_000),
@@ -4791,8 +5093,8 @@ fn test_non_streaming_shutdown_does_not_fire_future_timers(
         "Run must stop on the shutdown tick",
     );
     assert_eq!(
-        timer_count.get(),
-        0,
+        (timer_count.get(), actor_count.get(), kernel_count.get()),
+        (0, 0, 0),
         "Future timer must not fire after shutdown in a non-streaming run",
     );
 }
@@ -4849,7 +5151,7 @@ impl DataActor for ShutdownFromTimer {
         self.clock()
             .set_time_alert_ns("shutdown_timer", shutdown_ts.into(), None, None)?;
         self.clock()
-            .set_time_alert_ns("later_timer", later_ts.into(), None, None)?;
+            .set_time_alert_ns("zz_later_timer", later_ts.into(), None, None)?;
         Ok(())
     }
 
@@ -4862,7 +5164,7 @@ impl DataActor for ShutdownFromTimer {
         if event.name == "shutdown_timer" {
             self.shutdown_fired.set(self.shutdown_fired.get() + 1);
             self.shutdown_system(Some("shutdown from timer".to_string()));
-        } else if event.name == "later_timer" {
+        } else if event.name == "zz_later_timer" {
             self.later_fired.set(self.later_fired.get() + 1);
         }
         Ok(())
@@ -4928,18 +5230,13 @@ impl DataActor for ShutdownAndScheduleNewAlert {
 
     fn on_time_event(&mut self, event: &TimeEvent) -> anyhow::Result<()> {
         if event.name == "submit_timer" {
-            let order = self.order().market(
-                self.instrument_id,
-                OrderSide::Buy,
-                Quantity::from("1.000"),
-                None,
-                None,
-                None,
-                None,
-                None,
-                None,
-                None,
-            );
+            let order = self
+                .order()
+                .market()
+                .instrument_id(self.instrument_id)
+                .order_side(OrderSide::Buy)
+                .quantity(Quantity::from("1.000"))
+                .call();
             self.submit_order(order, None, None, None)?;
         } else if event.name == "shutdown_timer" {
             self.shutdown_fired.set(self.shutdown_fired.get() + 1);
@@ -5003,6 +5300,7 @@ fn test_shutdown_handler_scheduling_new_alert_does_not_fire_it(
 
 #[rstest]
 fn test_shutdown_from_timer_during_flush_does_not_fire_later_timers(
+    #[values(false, true)] managed: bool,
     crypto_perpetual_ethusdt: CryptoPerpetual,
 ) {
     // A timer-triggered shutdown must drop later alerts queued for the same flush
@@ -5014,22 +5312,33 @@ fn test_shutdown_from_timer_during_flush_does_not_fire_later_timers(
     let shutdown_fired = std::rc::Rc::new(Cell::new(0));
     let later_fired = std::rc::Rc::new(Cell::new(0));
     let quote_count = std::rc::Rc::new(Cell::new(0));
-    engine
-        .add_strategy(ShutdownFromTimer::new(
-            instrument_id,
-            2_500_000_000,
-            2_800_000_000,
-            shutdown_fired.clone(),
-            later_fired.clone(),
-            quote_count.clone(),
-        ))
-        .unwrap();
 
-    let batch = vec![
+    let mut strategy = ShutdownFromTimer::new(
+        instrument_id,
+        2_500_000_000,
+        if managed {
+            2_500_000_000
+        } else {
+            2_800_000_000
+        },
+        shutdown_fired.clone(),
+        later_fired.clone(),
+        quote_count.clone(),
+    );
+
+    strategy.core.config.manage_stop = managed;
+    strategy.core.config.market_exit_interval_ms = 1_000;
+    engine.add_strategy(strategy).unwrap();
+
+    let mut batch = vec![
         quote(instrument_id, "1000.00", "1000.10", 1_000_000_000),
         quote(instrument_id, "1001.00", "1001.10", 2_000_000_000),
-        quote(instrument_id, "1002.00", "1002.10", 3_000_000_000),
     ];
+
+    if !managed {
+        batch.push(quote(instrument_id, "1002.00", "1002.10", 3_000_000_000));
+    }
+
     engine.add_data(batch, None, true, true).unwrap();
 
     engine.run(None, None, None, false).unwrap();
@@ -5051,8 +5360,11 @@ fn test_shutdown_from_timer_during_flush_does_not_fire_later_timers(
     );
     assert_eq!(
         engine.kernel().clock.borrow().timestamp_ns().as_u64(),
-        2_500_000_000,
-        "Engine clock must anchor at the shutdown timer ts, not the skipped data ts",
+        if managed {
+            3_000_000_000
+        } else {
+            2_500_000_000
+        },
     );
 }
 
@@ -5115,6 +5427,210 @@ fn test_streaming_shutdown_on_last_tick_finalizes_engine(
         !engine.kernel().trader.borrow().is_running(),
         "Trader must be stopped when shutdown fires on the last streaming tick",
     );
+}
+
+const SKIPPED_PRECISION_MISMATCH: &str = "execution.skipped_precision_mismatch";
+const REPEATED_END_MARKER: &str = "Calling end after streaming shutdown";
+
+fn engine_with_perpetual(instrument: CryptoPerpetual) -> BacktestEngine {
+    let mut engine = create_engine();
+    engine
+        .add_instrument(&InstrumentAny::CryptoPerpetual(instrument))
+        .unwrap();
+    engine
+}
+
+fn skipped_precision_mismatch(engine: &BacktestEngine) -> Option<String> {
+    engine
+        .get_result()
+        .summary
+        .get(SKIPPED_PRECISION_MISMATCH)
+        .cloned()
+}
+
+fn assert_canonical_omits_skipped_precision_mismatch(engine: &BacktestEngine) {
+    let canonical = engine.get_canonical_result().unwrap();
+    assert!(
+        canonical.as_value()["summary"]
+            .get(SKIPPED_PRECISION_MISMATCH)
+            .is_none()
+    );
+}
+
+#[rstest]
+fn test_skipped_precision_mismatch_counts_each_event(crypto_perpetual_ethusdt: CryptoPerpetual) {
+    let id = crypto_perpetual_ethusdt.id;
+    let mut engine = engine_with_perpetual(crypto_perpetual_ethusdt.clone());
+
+    let mut updated = crypto_perpetual_ethusdt;
+    updated.price_precision = 1;
+    updated.price_increment = Price::from("0.1");
+    updated.ts_event = 6.into();
+    updated.ts_init = 6.into();
+    let bar = |bar_type: &str, volume: &str, ts: u64| {
+        let price = Price::from("1000.00");
+        Data::Bar(Bar::new(
+            BarType::from(bar_type),
+            price,
+            price,
+            price,
+            price,
+            Quantity::from(volume),
+            ts.into(),
+            ts.into(),
+        ))
+    };
+    let data = vec![
+        bar("ETHUSDT-PERP.BINANCE-1-MINUTE-LAST-EXTERNAL", "10.0", 1),
+        quote_with_size(id, "1000.0", "1001.0", "1.0", 2),
+        trade(id, "1000.00", "1.0", 3),
+        // The fourth consecutive rejection is skipped without a warning
+        quote(id, "1000.0", "1001.0", 4),
+        bar("ETHUSDT-PERP.BINANCE-1-MINUTE-MARK-EXTERNAL", "10.000", 5),
+        InstrumentAny::CryptoPerpetual(updated).into(),
+        quote(id, "1000.0", "1001.0", 7),
+    ];
+    engine.add_data(data, None, true, true).unwrap();
+    engine.run(None, None, None, false).unwrap();
+
+    assert_eq!(skipped_precision_mismatch(&engine).as_deref(), Some("4"));
+    assert_canonical_omits_skipped_precision_mismatch(&engine);
+}
+
+#[rstest]
+#[case::matching_size("1.000", None)]
+#[case::mismatched_size("1.0", Some("1"))]
+fn test_skipped_precision_mismatch_for_stale_trade(
+    crypto_perpetual_ethusdt: CryptoPerpetual,
+    #[case] size: &str,
+    #[case] expected: Option<&str>,
+) {
+    let id = crypto_perpetual_ethusdt.id;
+    let mut engine = engine_with_perpetual(crypto_perpetual_ethusdt);
+    // The trade arrives after a newer quote, so only a precision rejection counts
+    let late_trade = TradeTick::new(
+        id,
+        Price::from("1000.00"),
+        Quantity::from(size),
+        AggressorSide::NoAggressor,
+        TradeId::from("T-001"),
+        1.into(),
+        3.into(),
+    );
+    let data = vec![quote(id, "1000.00", "1001.00", 2), Data::Trade(late_trade)];
+    engine.add_data(data, None, true, true).unwrap();
+    engine.run(None, None, None, false).unwrap();
+
+    assert_eq!(skipped_precision_mismatch(&engine).as_deref(), expected);
+}
+
+#[rstest]
+fn test_skipped_precision_mismatch_post_run_warning() {
+    // The logger is process-wide, so the runs log in an isolated child process
+    let output = std::process::Command::new(std::env::current_exe().unwrap())
+        .args([
+            "backtest_engine::skipped_precision_mismatch_warning_child",
+            "--exact",
+            "--ignored",
+            "--nocapture",
+        ])
+        .output()
+        .unwrap();
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    assert!(
+        output.status.success(),
+        "{stdout}\n{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+
+    let (before_end, after_end) = stdout.split_once(REPEATED_END_MARKER).unwrap();
+    let warnings: Vec<&str> = before_end
+        .lines()
+        .filter(|line| line.contains(SKIPPED_PRECISION_MISMATCH))
+        .collect();
+    assert_eq!(warnings.len(), 2, "{warnings:?}");
+    assert!(warnings.iter().all(|line| line.contains("[WARN]")));
+    assert!(warnings[0].contains("Skipped 4 market data events"));
+    assert!(warnings[1].contains("Skipped 1 market data events"));
+    assert!(!after_end.contains(SKIPPED_PRECISION_MISMATCH));
+}
+
+#[rstest]
+#[ignore = "runs only in an isolated child process"]
+fn skipped_precision_mismatch_warning_child(crypto_perpetual_ethusdt: CryptoPerpetual) {
+    let id = crypto_perpetual_ethusdt.id;
+    let mut engine = engine_with_perpetual(crypto_perpetual_ethusdt);
+    // The valid quote ends the consecutive streak, the warning still reports the total
+    let mut data: Vec<Data> = (1..=4)
+        .map(|ts| quote(id, "1000.0", "1001.0", ts))
+        .collect();
+    data.push(quote(id, "1000.00", "1001.00", 5));
+    engine.add_data(data, None, true, true).unwrap();
+    engine.run(None, None, None, false).unwrap();
+    assert_eq!(skipped_precision_mismatch(&engine).as_deref(), Some("4"));
+
+    // Ending again after a streaming shutdown repeats neither the count nor the warning
+    engine.reset().unwrap();
+    engine.clear_data();
+    engine.add_strategy(ShutdownOnTick::new(id, 2)).unwrap();
+    let data = vec![
+        quote(id, "1000.0", "1001.0", 1),
+        quote(id, "1000.00", "1001.00", 2),
+    ];
+    engine.add_data(data, None, true, true).unwrap();
+    engine.run(None, None, None, true).unwrap();
+    assert!(engine.run_finished().is_some());
+    engine.clear_data();
+    log::info!("{REPEATED_END_MARKER}");
+    engine.end().unwrap();
+    assert_eq!(skipped_precision_mismatch(&engine).as_deref(), Some("1"));
+    assert_canonical_omits_skipped_precision_mismatch(&engine);
+}
+
+#[rstest]
+fn test_skipped_precision_mismatch_across_venues_and_batches(
+    crypto_perpetual_ethusdt: CryptoPerpetual,
+) {
+    let mut engine = create_engine();
+    let venue = Venue::from("OKX");
+    engine
+        .add_venue(
+            SimulatedVenueConfig::builder()
+                .venue(venue)
+                .oms_type(OmsType::Netting)
+                .account_type(AccountType::Margin)
+                .book_type(BookType::L1_MBP)
+                .starting_balances(vec![Money::from("1_000_000 USDT")])
+                .fee_model(FeeModelAny::MakerTaker(MakerTakerFeeModel::zero()).into())
+                .build()
+                .unwrap(),
+        )
+        .unwrap();
+    let other_venue = perpetual_with_venue(&crypto_perpetual_ethusdt, venue);
+    let mut other_symbol = crypto_perpetual_ethusdt.clone();
+    other_symbol.id = InstrumentId::from("BTCUSDT-PERP.BINANCE");
+    let ids = [crypto_perpetual_ethusdt.id, other_symbol.id, other_venue.id];
+    for instrument in [crypto_perpetual_ethusdt, other_symbol, other_venue] {
+        engine
+            .add_instrument(&InstrumentAny::CryptoPerpetual(instrument))
+            .unwrap();
+    }
+
+    let first = vec![
+        quote(ids[0], "1000.0", "1001.0", 1),
+        quote(ids[1], "1000.0", "1001.0", 2),
+    ];
+    engine.add_data(first, None, true, true).unwrap();
+    engine.run(None, None, None, true).unwrap();
+    engine.clear_data();
+    let second = vec![
+        quote(ids[2], "1000.0", "1001.0", 3),
+        quote(ids[0], "1000.00", "1001.00", 4),
+    ];
+    engine.add_data(second, None, true, true).unwrap();
+    engine.run(None, None, None, false).unwrap();
+
+    assert_eq!(skipped_precision_mismatch(&engine).as_deref(), Some("3"));
 }
 
 #[rstest]
@@ -5553,24 +6069,14 @@ nautilus_strategy!(CascadingStopStrategy, {
             self.stop_submitted.set(true);
             let instrument_id = self.instrument_id;
             let trade_size = self.trade_size;
-            let order = self.order().stop_market(
-                instrument_id,
-                OrderSide::Sell,
-                trade_size,
-                Price::from("900.00"),
-                None,
-                None,
-                None,
-                None,
-                None,
-                None,
-                None,
-                None,
-                None,
-                None,
-                None,
-                None,
-            );
+            let order = self
+                .order()
+                .stop_market()
+                .instrument_id(instrument_id)
+                .order_side(OrderSide::Sell)
+                .quantity(trade_size)
+                .trigger_price(Price::from("900.00"))
+                .call();
             self.submit_order(order, None, None, None)
                 .expect("failed to submit cascading stop loss");
         }
@@ -5609,18 +6115,13 @@ impl DataActor for CascadingStopStrategy {
             self.entry_submitted.set(true);
             let instrument_id = self.instrument_id;
             let trade_size = self.trade_size;
-            let order = self.order().market(
-                instrument_id,
-                OrderSide::Buy,
-                trade_size,
-                None,
-                None,
-                None,
-                None,
-                None,
-                None,
-                None,
-            );
+            let order = self
+                .order()
+                .market()
+                .instrument_id(instrument_id)
+                .order_side(OrderSide::Buy)
+                .quantity(trade_size)
+                .call();
             self.submit_order(order, None, None, None)?;
         }
         Ok(())
@@ -5739,24 +6240,14 @@ impl DataActor for OrderLifecycleStrategy {
 
         if self.entry_id.get().is_none() {
             let instrument_id = self.instrument_id;
-            let order = self.order().limit(
-                instrument_id,
-                OrderSide::Buy,
-                Quantity::from("1.000"),
-                quote.ask_price,
-                None,
-                None,
-                None,
-                None,
-                None,
-                None,
-                None,
-                None,
-                None,
-                None,
-                None,
-                None,
-            );
+            let order = self
+                .order()
+                .limit()
+                .instrument_id(instrument_id)
+                .order_side(OrderSide::Buy)
+                .quantity(Quantity::from("1.000"))
+                .price(quote.ask_price)
+                .call();
             self.entry_id.set(Some(order.client_order_id()));
             self.submit_order(order, None, None, None)?;
             self.record("submit_order returned");
@@ -6096,39 +6587,26 @@ impl DataActor for StopModifyRejection {
 
         match self.bar_count {
             1 | 4 if self.bar_count == 1 || self.add_entry => {
-                let order = self.order().market(
-                    self.bar_type.instrument_id(),
-                    OrderSide::Buy,
-                    Quantity::from(10),
-                    None,
-                    None,
-                    None,
-                    None,
-                    None,
-                    None,
-                    None,
-                );
+                let order = self
+                    .order()
+                    .market()
+                    .instrument_id(self.bar_type.instrument_id())
+                    .order_side(OrderSide::Buy)
+                    .quantity(Quantity::from(10))
+                    .call();
                 self.submit_order(order, None, None, None)?;
             }
             3 => {
-                let order = self.order().stop_market(
-                    self.bar_type.instrument_id(),
-                    OrderSide::Sell,
-                    Quantity::from(10),
-                    Price::from("99.00"),
-                    None,
-                    None,
-                    None,
-                    Some(true),
-                    None,
-                    None,
-                    None,
-                    None,
-                    None,
-                    None,
-                    None,
-                    Some(self.stop_id),
-                );
+                let order = self
+                    .order()
+                    .stop_market()
+                    .instrument_id(self.bar_type.instrument_id())
+                    .order_side(OrderSide::Sell)
+                    .quantity(Quantity::from(10))
+                    .trigger_price(Price::from("99.00"))
+                    .reduce_only(true)
+                    .client_order_id(self.stop_id)
+                    .call();
                 self.submit_order(order, None, None, None)?;
             }
             5 => {
@@ -6213,24 +6691,16 @@ impl DataActor for EmulatedStopEntryOnQuote {
         let instrument_id = self.instrument_id;
         let trade_size = self.trade_size;
         let trigger_price = self.trigger_price;
-        let order = self.order().stop_market(
-            instrument_id,
-            OrderSide::Buy,
-            trade_size,
-            trigger_price,
-            Some(TriggerType::BidAsk),
-            Some(TimeInForce::Gtc),
-            None,
-            None,
-            None,
-            None,
-            Some(TriggerType::BidAsk),
-            None,
-            None,
-            None,
-            None,
-            None,
-        );
+        let order = self
+            .order()
+            .stop_market()
+            .instrument_id(instrument_id)
+            .order_side(OrderSide::Buy)
+            .quantity(trade_size)
+            .trigger_price(trigger_price)
+            .trigger_type(TriggerType::BidAsk)
+            .emulation_trigger(TriggerType::BidAsk)
+            .call();
         self.submit_order(order, self.position_id, None, None)
     }
 }
@@ -6344,27 +6814,17 @@ impl DataActor for EmulatedTrailingStopOnQuote {
 
         let instrument_id = self.instrument_id;
         let trade_size = self.trade_size;
-        let order = self.order().trailing_stop_market(
-            instrument_id,
-            OrderSide::Buy,
-            trade_size,
-            Decimal::from(5),
-            Some(TrailingOffsetType::Price),
-            None,
-            Some(Price::from("1010.00")),
-            Some(TriggerType::BidAsk),
-            Some(TimeInForce::Gtc),
-            None,
-            None,
-            None,
-            None,
-            Some(TriggerType::BidAsk),
-            None,
-            None,
-            None,
-            None,
-            None,
-        );
+        let order = self
+            .order()
+            .trailing_stop_market()
+            .instrument_id(instrument_id)
+            .order_side(OrderSide::Buy)
+            .quantity(trade_size)
+            .trailing_offset(Decimal::from(5))
+            .trigger_price(Price::from("1010.00"))
+            .trigger_type(TriggerType::BidAsk)
+            .emulation_trigger(TriggerType::BidAsk)
+            .call();
         self.submit_order(order, None, None, None)
     }
 
@@ -6842,18 +7302,13 @@ impl DataActor for DualTimerStrategy {
         };
         let instrument_id = self.instrument_id;
         let trade_size = self.trade_size;
-        let order = self.order().market(
-            instrument_id,
-            side,
-            trade_size,
-            None,
-            None,
-            None,
-            None,
-            None,
-            None,
-            None,
-        );
+        let order = self
+            .order()
+            .market()
+            .instrument_id(instrument_id)
+            .order_side(side)
+            .quantity(trade_size)
+            .call();
         self.submit_order(order, None, None, None)?;
         Ok(())
     }
@@ -6992,10 +7447,56 @@ fn test_same_timestamp_timer_fires_after_data_batch(crypto_perpetual_ethusdt: Cr
     );
 }
 
+#[derive(Debug, PartialEq, Eq)]
+enum BarReplayEvent {
+    ExchangeQuote(UnixNanos, Price),
+    Quote(UnixNanos, Price),
+    Bar(Box<Bar>, Option<UnixNanos>),
+    Timer(UnixNanos),
+}
+
+struct ReplayQuoteRecorder(Rc<RefCell<Vec<BarReplayEvent>>>);
+
+impl SimulationModule for ReplayQuoteRecorder {
+    fn pre_process(&self, data: &Data) -> anyhow::Result<()> {
+        if let Data::Quote(quote) = data {
+            self.0.borrow_mut().push(BarReplayEvent::ExchangeQuote(
+                quote.ts_init,
+                quote.bid_price,
+            ));
+        }
+
+        Ok(())
+    }
+
+    fn process(
+        &self,
+        _ts_now: UnixNanos,
+        _ctx: &ExchangeContext,
+    ) -> anyhow::Result<SimulationModuleResult> {
+        Ok(SimulationModuleResult::Completed(Vec::new()))
+    }
+
+    fn acknowledge(&self, _outcomes: &[AccountAdjustmentOutcome]) -> anyhow::Result<()> {
+        Ok(())
+    }
+
+    fn log_diagnostics(&self) -> anyhow::Result<()> {
+        Ok(())
+    }
+
+    fn reset(&self) -> anyhow::Result<()> {
+        Ok(())
+    }
+}
+
 struct BarSubscriberStrategy {
     core: StrategyCore,
     instrument_id: InstrumentId,
     bar_type: BarType,
+    boundary_alert: Option<UnixNanos>,
+    startup_quantity: Option<Quantity>,
+    received: Rc<RefCell<Vec<BarReplayEvent>>>,
 }
 
 impl BarSubscriberStrategy {
@@ -7009,6 +7510,9 @@ impl BarSubscriberStrategy {
             core: StrategyCore::new(config),
             instrument_id,
             bar_type,
+            boundary_alert: None,
+            startup_quantity: None,
+            received: Rc::default(),
         }
     }
 }
@@ -7025,8 +7529,463 @@ impl DataActor for BarSubscriberStrategy {
     fn on_start(&mut self) -> anyhow::Result<()> {
         self.subscribe_quotes(self.instrument_id, None, None);
         self.subscribe_bars(self.bar_type, None, None);
+
+        if self.bar_type.is_composite() && self.bar_type.composite().is_internally_aggregated() {
+            self.subscribe_bars(self.bar_type.composite(), None, None);
+        }
+
+        if let Some(boundary) = self.boundary_alert {
+            let name = format!("TIME_BAR_{}", self.bar_type);
+            self.clock()
+                .set_time_alert_ns(&name, boundary, None, None)?;
+        }
+
+        if let Some(quantity) = self.startup_quantity {
+            let instrument_id = self.instrument_id;
+            let order = self
+                .order()
+                .market()
+                .instrument_id(instrument_id)
+                .order_side(OrderSide::Buy)
+                .quantity(quantity)
+                .call();
+            self.submit_order(order, None, None, None)?;
+        }
+
         Ok(())
     }
+
+    fn on_quote(&mut self, quote: &QuoteTick) -> anyhow::Result<()> {
+        self.received
+            .borrow_mut()
+            .push(BarReplayEvent::Quote(quote.ts_init, quote.bid_price));
+        Ok(())
+    }
+
+    fn on_bar(&mut self, bar: &Bar) -> anyhow::Result<()> {
+        let latest = self
+            .cache()
+            .quote(&self.instrument_id)
+            .map(|quote| quote.ts_init);
+        self.received
+            .borrow_mut()
+            .push(BarReplayEvent::Bar(Box::new(*bar), latest));
+        Ok(())
+    }
+
+    fn on_time_event(&mut self, event: &TimeEvent) -> anyhow::Result<()> {
+        self.received
+            .borrow_mut()
+            .push(BarReplayEvent::Timer(event.ts_event));
+        Ok(())
+    }
+}
+
+#[rstest]
+fn test_replay_time_bar_boundary(
+    crypto_perpetual_ethusdt: CryptoPerpetual,
+    #[values(BarIntervalType::LeftOpen, BarIntervalType::RightOpen)] interval: BarIntervalType,
+    #[values(false, true)] timestamp_on_close: bool,
+) {
+    let config = BacktestEngineConfig {
+        data_engine: Some(DataEngineConfig {
+            time_bars_interval_type: interval,
+            time_bars_timestamp_on_close: timestamp_on_close,
+            time_bars_build_with_no_updates: false,
+            ..DataEngineConfig::default()
+        }),
+        ..BacktestEngineConfig::default()
+    };
+
+    let fee_model = FeeModelAny::MakerTaker(MakerTakerFeeModel::zero());
+    let received = Rc::default();
+    let recorder = ReplayQuoteRecorder(Rc::clone(&received));
+    let modules = vec![SimulationModuleHandle::new(recorder)];
+    let mut engine = create_engine_with_modules(config, fee_model.into(), modules);
+    let instrument = InstrumentAny::CryptoPerpetual(crypto_perpetual_ethusdt);
+    let instrument_id = instrument.id();
+    engine.add_instrument(&instrument).unwrap();
+    let spec = BarSpecification::new(1, BarAggregation::Minute, PriceType::Bid);
+    let bar_type = BarType::new(instrument_id, spec, AggregationSource::Internal);
+    let second = 1_000_000_000;
+    let open = 3_600 * second;
+    let close = open + 60 * second;
+    let next_close = close + 60 * second;
+    let mut strategy = BarSubscriberStrategy::new(instrument_id, bar_type);
+    strategy.boundary_alert = Some(close.into());
+    strategy.received = Rc::clone(&received);
+    engine.add_strategy(strategy).unwrap();
+
+    let quotes = vec![
+        quote(instrument_id, "1003.00", "1007.00", open + 30 * second),
+        quote(instrument_id, "1001.00", "1007.00", open + 59 * second),
+        quote(instrument_id, "1002.00", "1007.00", close),
+        quote(instrument_id, "1004.00", "1007.00", close),
+        quote(instrument_id, "1005.00", "1007.00", close + 1),
+        quote(instrument_id, "1006.00", "1007.00", next_close + 1),
+    ];
+
+    let mut expected: Vec<_> = quotes
+        .iter()
+        .flat_map(|data| {
+            let Data::Quote(quote) = data else {
+                unreachable!()
+            };
+
+            [
+                BarReplayEvent::ExchangeQuote(quote.ts_init, quote.bid_price),
+                BarReplayEvent::Quote(quote.ts_init, quote.bid_price),
+            ]
+        })
+        .collect();
+
+    engine.add_data(quotes, None, true, true).unwrap();
+    engine.run(None, None, None, false).unwrap();
+
+    let bar = |prices: [&str; 4], volume: &str, close_ns: u64, latest: u64| {
+        let ts_event = if timestamp_on_close {
+            close_ns
+        } else {
+            close_ns - 60 * second
+        };
+
+        let [open, high, low, last] = prices.map(Price::from);
+
+        let bar = Bar::new(
+            bar_type,
+            open,
+            high,
+            low,
+            last,
+            Quantity::from(volume),
+            ts_event.into(),
+            close_ns.into(),
+        );
+
+        BarReplayEvent::Bar(Box::new(bar), Some(latest.into()))
+    };
+
+    let (first, next, bar_index) = match interval {
+        BarIntervalType::LeftOpen => (
+            bar(
+                ["1003.00", "1004.00", "1001.00", "1004.00"],
+                "4.000",
+                close,
+                close,
+            ),
+            bar(["1005.00"; 4], "1.000", next_close, close + 1),
+            8,
+        ),
+        BarIntervalType::RightOpen => (
+            bar(
+                ["1003.00", "1003.00", "1001.00", "1001.00"],
+                "2.000",
+                close,
+                open + 59 * second,
+            ),
+            bar(
+                ["1002.00", "1005.00", "1002.00", "1005.00"],
+                "3.000",
+                next_close,
+                close + 1,
+            ),
+            4,
+        ),
+    };
+
+    expected.insert(10, next);
+    expected.insert(8, BarReplayEvent::Timer(close.into()));
+    expected.insert(bar_index, first);
+    assert_eq!(*received.borrow(), expected);
+}
+
+#[rstest]
+fn test_replay_first_boundary_preserves_startup_order(crypto_perpetual_ethusdt: CryptoPerpetual) {
+    let instrument = InstrumentAny::CryptoPerpetual(crypto_perpetual_ethusdt);
+    let instrument_id = instrument.id();
+
+    let config = BacktestEngineConfig {
+        data_engine: Some(DataEngineConfig {
+            time_bars_interval_type: BarIntervalType::RightOpen,
+            ..DataEngineConfig::default()
+        }),
+        ..BacktestEngineConfig::default()
+    };
+
+    let mut engine = BacktestEngine::new(config).unwrap();
+    engine
+        .add_venue(
+            SimulatedVenueConfig::builder()
+                .venue(instrument_id.venue)
+                .oms_type(OmsType::Netting)
+                .account_type(AccountType::Margin)
+                .book_type(BookType::L1_MBP)
+                .starting_balances(vec![Money::from("1_000_000 USDT")])
+                .use_message_queue(false)
+                .fee_model(FeeModelAny::MakerTaker(MakerTakerFeeModel::zero()).into())
+                .build()
+                .unwrap(),
+        )
+        .unwrap();
+    engine.add_instrument(&instrument).unwrap();
+
+    let bar_type = BarType::new(
+        instrument_id,
+        BarSpecification::new(1, BarAggregation::Minute, PriceType::Bid),
+        AggregationSource::Internal,
+    );
+
+    let quantity = Quantity::from("1.000");
+    let mut strategy = BarSubscriberStrategy::new(instrument_id, bar_type);
+    strategy.startup_quantity = Some(quantity);
+    engine.add_strategy(strategy).unwrap();
+    engine
+        .add_data(
+            vec![quote(
+                instrument_id,
+                "1001.00",
+                "1007.00",
+                3_600_000_000_000,
+            )],
+            None,
+            true,
+            true,
+        )
+        .unwrap();
+    engine.run(None, None, None, false).unwrap();
+
+    let cache = engine.kernel().cache.borrow();
+    let orders = cache.orders(None, Some(&instrument_id), None, None, None);
+
+    let [order] = orders.as_slice() else {
+        panic!("expected one startup order, found {}", orders.len());
+    };
+
+    assert_eq!(order.status(), OrderStatus::Filled);
+    assert_eq!(order.filled_qty(), quantity);
+    assert_eq!(order.avg_px(), Some(dec!(1007)));
+}
+
+#[rstest]
+#[case::internal("INTERNAL", true, false)]
+#[case::external("EXTERNAL", false, false)]
+#[case::stored_internal("INTERNAL", false, true)]
+fn test_replay_composite_time_bar_includes_boundary_source_bar(
+    crypto_perpetual_ethusdt: CryptoPerpetual,
+    #[case] source: &str,
+    #[case] before_data: bool,
+    #[case] stored_only: bool,
+) {
+    let config = BacktestEngineConfig {
+        data_engine: Some(DataEngineConfig {
+            time_bars_interval_type: BarIntervalType::RightOpen,
+            time_bars_build_with_no_updates: false,
+            ..DataEngineConfig::default()
+        }),
+        ..BacktestEngineConfig::default()
+    };
+
+    let fee_model = FeeModelAny::MakerTaker(MakerTakerFeeModel::zero());
+    let mut engine = create_engine_with_config(config, fee_model.into());
+    let instrument = InstrumentAny::CryptoPerpetual(crypto_perpetual_ethusdt);
+    let instrument_id = instrument.id();
+    engine.add_instrument(&instrument).unwrap();
+    let bar_type =
+        BarType::from(format!("{instrument_id}-10-SECOND-BID-INTERNAL@5-SECOND-{source}").as_str());
+    let strategy = BarSubscriberStrategy::new(instrument_id, bar_type);
+    let received = Rc::clone(&strategy.received);
+    engine.add_strategy(strategy).unwrap();
+
+    let second = 1_000_000_000;
+    let open = 3_600 * second;
+    let first_quote_ns = open + second;
+    let last_quote_ns = open + 6 * second;
+    let close = open + 10 * second;
+
+    let mut data = if stored_only {
+        Vec::new()
+    } else {
+        vec![
+            quote(instrument_id, "1003.00", "1007.00", first_quote_ns),
+            quote(instrument_id, "1001.00", "1007.00", last_quote_ns),
+            quote(instrument_id, "1004.00", "1007.00", close),
+        ]
+    };
+
+    let first_px = Price::from("1003.00");
+    let last_px = Price::from("1001.00");
+    let source = bar_type.composite();
+
+    let source_bar = |price, ts: u64| {
+        Bar::new(
+            source,
+            price,
+            price,
+            price,
+            price,
+            Quantity::from("1.000"),
+            ts.into(),
+            ts.into(),
+        )
+    };
+
+    let first_source = source_bar(first_px, open + 5 * second);
+    let last_source = source_bar(last_px, close);
+    if !before_data {
+        data.extend([Data::Bar(first_source), Data::Bar(last_source)]);
+    }
+
+    if stored_only {
+        engine
+            .add_data(
+                vec![quote(instrument_id, "1004.00", "1007.00", close)],
+                None,
+                true,
+                true,
+            )
+            .unwrap();
+    }
+
+    engine.add_data(data, None, !stored_only, true).unwrap();
+    engine.run(None, None, None, false).unwrap();
+
+    let bar = Bar::new(
+        bar_type.standard(),
+        first_px,
+        first_px,
+        last_px,
+        last_px,
+        Quantity::from("2.000"),
+        close.into(),
+        close.into(),
+    );
+
+    let boundary_quote = BarReplayEvent::Quote(close.into(), Price::from("1004.00"));
+    let mut expected = vec![
+        BarReplayEvent::Quote(first_quote_ns.into(), first_px),
+        BarReplayEvent::Quote(last_quote_ns.into(), last_px),
+    ];
+
+    if before_data {
+        expected.insert(
+            1,
+            BarReplayEvent::Bar(Box::new(first_source), Some(first_quote_ns.into())),
+        );
+        expected.extend([
+            BarReplayEvent::Bar(Box::new(last_source), Some(last_quote_ns.into())),
+            BarReplayEvent::Bar(Box::new(bar), Some(last_quote_ns.into())),
+            boundary_quote,
+        ]);
+    } else if stored_only {
+        expected = vec![
+            BarReplayEvent::Bar(Box::new(first_source), None),
+            boundary_quote,
+            BarReplayEvent::Bar(Box::new(last_source), Some(close.into())),
+            BarReplayEvent::Bar(Box::new(bar), Some(close.into())),
+        ];
+    } else {
+        expected.extend([
+            boundary_quote,
+            BarReplayEvent::Bar(Box::new(bar), Some(close.into())),
+        ]);
+    }
+
+    assert_eq!(*received.borrow(), expected);
+}
+
+#[rstest]
+fn test_replay_stored_bar_does_not_delay_later_tick_bar(
+    crypto_perpetual_ethusdt: CryptoPerpetual,
+    #[values(false, true)] streaming: bool,
+) {
+    let config = BacktestEngineConfig {
+        data_engine: Some(DataEngineConfig {
+            time_bars_interval_type: BarIntervalType::RightOpen,
+            time_bars_build_with_no_updates: false,
+            ..DataEngineConfig::default()
+        }),
+        ..BacktestEngineConfig::default()
+    };
+
+    let mut engine = create_engine_with_config(
+        config,
+        FeeModelAny::MakerTaker(MakerTakerFeeModel::zero()).into(),
+    );
+    let instrument = InstrumentAny::CryptoPerpetual(crypto_perpetual_ethusdt);
+    let instrument_id = instrument.id();
+    engine.add_instrument(&instrument).unwrap();
+
+    let bar_type = BarType::new(
+        instrument_id,
+        BarSpecification::new(1, BarAggregation::Second, PriceType::Bid),
+        AggregationSource::Internal,
+    );
+
+    let strategy = BarSubscriberStrategy::new(instrument_id, bar_type);
+    let received = Rc::clone(&strategy.received);
+    engine.add_strategy(strategy).unwrap();
+
+    let stored_time = UnixNanos::from(2_500_000_000);
+    let first_tick = UnixNanos::from(3_500_000_000);
+    let close = UnixNanos::from(4_000_000_000);
+    let stored_price = Price::from("1000.00");
+    let first_price = Price::from("1001.00");
+    let boundary_price = Price::from("1002.00");
+    let size = Quantity::from("1.000");
+
+    let stored = Bar::new(
+        bar_type,
+        stored_price,
+        stored_price,
+        stored_price,
+        stored_price,
+        size,
+        stored_time,
+        stored_time,
+    );
+
+    engine
+        .add_data(vec![Data::Bar(stored)], None, false, true)
+        .unwrap();
+
+    if streaming {
+        engine.run(None, None, None, true).unwrap();
+        engine.clear_data();
+    }
+
+    engine
+        .add_data(
+            vec![
+                quote(instrument_id, "1001.00", "1007.00", first_tick.as_u64()),
+                quote(instrument_id, "1002.00", "1007.00", close.as_u64()),
+            ],
+            None,
+            true,
+            true,
+        )
+        .unwrap();
+    engine.run(None, None, None, false).unwrap();
+
+    let tick_bar = Bar::new(
+        bar_type,
+        first_price,
+        first_price,
+        first_price,
+        first_price,
+        size,
+        close,
+        close,
+    );
+
+    assert_eq!(
+        *received.borrow(),
+        [
+            BarReplayEvent::Bar(Box::new(stored), None),
+            BarReplayEvent::Quote(first_tick, first_price),
+            BarReplayEvent::Bar(Box::new(tick_bar), Some(first_tick)),
+            BarReplayEvent::Quote(close, boundary_price),
+        ],
+    );
 }
 
 #[rstest]
@@ -8516,11 +9475,196 @@ fn test_add_venue_with_queue_position(crypto_perpetual_ethusdt: CryptoPerpetual)
     assert_eq!(engine.get_result().iterations, 1);
 }
 
+// Submits a limit, or a stop-limit triggered at the touch on the last price, and amends its limit
+// to the touch in the same callback
+struct AmendToTouchOnQuote {
+    core: StrategyCore,
+    instrument_id: InstrumentId,
+    side: OrderSide,
+    // The resting limit and the touch on the order's side
+    prices: (Price, Price),
+    with_trigger: bool,
+    submitted: bool,
+    fills: Rc<RefCell<Vec<OrderFilled>>>,
+}
+
+impl AmendToTouchOnQuote {
+    fn new(
+        instrument_id: InstrumentId,
+        side: OrderSide,
+        prices: (Price, Price),
+        with_trigger: bool,
+        fills: Rc<RefCell<Vec<OrderFilled>>>,
+    ) -> Self {
+        Self {
+            core: StrategyCore::new(StrategyConfig {
+                strategy_id: Some(StrategyId::from("AMEND-TOUCH-001")),
+                order_id_tag: Some("001".to_string()),
+                ..Default::default()
+            }),
+            instrument_id,
+            side,
+            prices,
+            with_trigger,
+            submitted: false,
+            fills,
+        }
+    }
+}
+
+nautilus_strategy!(AmendToTouchOnQuote, {
+    fn on_order_filled(&mut self, event: &OrderFilled) {
+        self.fills.borrow_mut().push(event.clone());
+    }
+});
+
+impl Debug for AmendToTouchOnQuote {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct(stringify!(AmendToTouchOnQuote)).finish()
+    }
+}
+
+impl DataActor for AmendToTouchOnQuote {
+    fn on_start(&mut self) -> anyhow::Result<()> {
+        self.subscribe_quotes(self.instrument_id, None, None);
+        Ok(())
+    }
+
+    fn on_quote(&mut self, _quote: &QuoteTick) -> anyhow::Result<()> {
+        if self.submitted {
+            return Ok(());
+        }
+        self.submitted = true;
+
+        let (resting, touch) = self.prices;
+        let quantity = Quantity::from("1.000");
+        let client_order_id = ClientOrderId::from("O-AMEND-TOUCH");
+
+        let order = if self.with_trigger {
+            self.order()
+                .stop_limit()
+                .instrument_id(self.instrument_id)
+                .order_side(self.side)
+                .quantity(quantity)
+                .price(resting)
+                .trigger_price(touch)
+                .trigger_type(TriggerType::LastPrice)
+                .client_order_id(client_order_id)
+                .call()
+        } else {
+            self.order()
+                .limit()
+                .instrument_id(self.instrument_id)
+                .order_side(self.side)
+                .quantity(quantity)
+                .price(resting)
+                .client_order_id(client_order_id)
+                .call()
+        };
+        self.submit_order(order, None, None, None)?;
+        self.modify_order(client_order_id, None, Some(touch), None, None, None)
+    }
+}
+
+// An order amended in the callback that submits it queues at its new limit only while it rests in
+// the book as a limit. Through the message queue the amend reaches the engine after
+// `OrderAccepted` reaches the cache, and without it before. A limit amended to the touch waits
+// behind the 10 displayed there and fills once they have traded. An untriggered stop-limit amended
+// to a limit at the touch does not rest in the book, so the trade that triggers it fills it. Each
+// case is (side, (resting limit, touch on the order's side), aggressor)
+#[rstest]
+#[case::buy(OrderSide::Buy, ("99.00", "100.00"), AggressorSide::Sell)]
+#[case::sell(OrderSide::Sell, ("102.00", "101.00"), AggressorSide::Buy)]
+fn test_queue_position_after_amend_in_submit_callback(
+    crypto_perpetual_ethusdt: CryptoPerpetual,
+    #[case] side: OrderSide,
+    #[case] prices: (&str, &str),
+    #[case] aggressor_side: AggressorSide,
+    #[values(false, true)] with_trigger: bool,
+    #[values(false, true)] use_message_queue: bool,
+) {
+    let instrument = InstrumentAny::CryptoPerpetual(crypto_perpetual_ethusdt);
+    let instrument_id = instrument.id();
+    let mut engine = BacktestEngine::new(BacktestEngineConfig::default()).unwrap();
+    engine
+        .add_venue(
+            SimulatedVenueConfig::builder()
+                .venue(instrument_id.venue)
+                .oms_type(OmsType::Netting)
+                .account_type(AccountType::Margin)
+                .book_type(BookType::L1_MBP)
+                .starting_balances(vec![Money::from("1_000_000 USDT")])
+                .bar_execution(false)
+                .trade_execution(true)
+                .queue_position(true)
+                .use_message_queue(use_message_queue)
+                .fee_model(FeeModelAny::MakerTaker(MakerTakerFeeModel::zero()).into())
+                .build()
+                .unwrap(),
+        )
+        .unwrap();
+    engine.add_instrument(&instrument).unwrap();
+
+    let (resting, touch) = prices;
+    let touch = Price::from(touch);
+    let fills = Rc::new(RefCell::new(Vec::new()));
+    engine
+        .add_strategy(AmendToTouchOnQuote::new(
+            instrument_id,
+            side,
+            (Price::from(resting), touch),
+            with_trigger,
+            Rc::clone(&fills),
+        ))
+        .unwrap();
+
+    let ts = |second: u64| UnixNanos::from(second * 1_000_000_000);
+    let size = Quantity::from("10.000");
+    let trade = |second: u64, quantity: &str| {
+        Data::Trade(TradeTick::new(
+            instrument_id,
+            touch,
+            Quantity::from(quantity),
+            aggressor_side,
+            TradeId::new(format!("T-{second}")),
+            ts(second),
+            ts(second),
+        ))
+    };
+    let data = vec![
+        Data::Quote(QuoteTick::new(
+            instrument_id,
+            Price::from("100.00"),
+            Price::from("101.00"),
+            size,
+            size,
+            ts(1),
+            ts(1),
+        )),
+        trade(2, "5.000"),
+        trade(3, "10.000"),
+    ];
+    engine.add_data(data, None, true, true).unwrap();
+    engine.run(None, None, None, false).unwrap();
+
+    let fill_second = if with_trigger { 2 } else { 3 };
+    let actual: Vec<_> = fills
+        .borrow()
+        .iter()
+        .map(|fill| (fill.last_px, fill.last_qty, fill.ts_event))
+        .collect();
+    assert_eq!(
+        actual,
+        vec![(touch, Quantity::from("1.000"), ts(fill_second))]
+    );
+}
+
 struct CloseOnStop {
     core: StrategyCore,
     instrument_id: InstrumentId,
     trade_size: Quantity,
     opened: bool,
+    finalize_on_close: bool,
 }
 
 impl CloseOnStop {
@@ -8535,11 +9679,18 @@ impl CloseOnStop {
             instrument_id,
             trade_size,
             opened: false,
+            finalize_on_close: false,
         }
     }
 }
 
-nautilus_strategy!(CloseOnStop);
+nautilus_strategy!(CloseOnStop, {
+    fn on_position_closed(&mut self, _event: PositionClosed) {
+        if self.finalize_on_close && self.is_exiting() {
+            self.finalize_market_exit();
+        }
+    }
+});
 
 impl Debug for CloseOnStop {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
@@ -8564,24 +9715,22 @@ impl DataActor for CloseOnStop {
         self.opened = true;
         let instrument_id = self.instrument_id;
         let trade_size = self.trade_size;
-        let order = self.order().market(
-            instrument_id,
-            OrderSide::Buy,
-            trade_size,
-            None,
-            None,
-            None,
-            None,
-            None,
-            None,
-            None,
-        );
+        let order = self
+            .order()
+            .market()
+            .instrument_id(instrument_id)
+            .order_side(OrderSide::Buy)
+            .quantity(trade_size)
+            .call();
         self.submit_order(order, None, None, None)
     }
 }
 
 #[rstest]
-fn test_close_all_positions_in_on_stop_is_processed(crypto_perpetual_ethusdt: CryptoPerpetual) {
+fn test_close_all_positions_in_on_stop_is_processed(
+    crypto_perpetual_ethusdt: CryptoPerpetual,
+    #[values(false, true)] finalize_on_close: bool,
+) {
     // Regression test for: closing orders emitted in on_stop() must be dispatched,
     // matched, and filled before the engine returns. Without the fix, the SubmitOrder
     // sits in the trading command queue and the position remains open at run end.
@@ -8590,9 +9739,10 @@ fn test_close_all_positions_in_on_stop_is_processed(crypto_perpetual_ethusdt: Cr
     let instrument_id = instrument.id();
     engine.add_instrument(&instrument).unwrap();
 
-    engine
-        .add_strategy(CloseOnStop::new(instrument_id, Quantity::from("1.000")))
-        .unwrap();
+    let mut strategy = CloseOnStop::new(instrument_id, Quantity::from("1.000"));
+    strategy.core.config.manage_stop = finalize_on_close;
+    strategy.finalize_on_close = finalize_on_close;
+    engine.add_strategy(strategy).unwrap();
 
     let quotes = vec![
         quote(instrument_id, "1000.00", "1001.00", 1_000_000_000),
@@ -8624,6 +9774,7 @@ fn test_close_all_positions_in_on_stop_is_processed(crypto_perpetual_ethusdt: Cr
         "position must report is_closed() after run end",
     );
 
+    assert_eq!(engine.backtest_end(), Some(3_000_000_000.into()));
     let bt_result = engine.get_result();
     assert_eq!(
         bt_result.total_orders, 2,
@@ -8851,24 +10002,15 @@ impl CancelAllSeeder {
             OrderSide::Buy => Price::from("900.00"),
             OrderSide::Sell => Price::from("1100.00"),
         };
-        let order = self.order().limit(
-            instrument_id,
-            side,
-            Quantity::from("1.000"),
-            price,
-            None,
-            None,
-            None,
-            None,
-            None,
-            None,
-            None,
-            None,
-            None,
-            None,
-            None,
-            None,
-        );
+
+        let order = self
+            .order()
+            .limit()
+            .instrument_id(instrument_id)
+            .order_side(side)
+            .quantity(Quantity::from("1.000"))
+            .price(price)
+            .call();
         self.recorded.borrow_mut().push(order.client_order_id());
         self.submit_order(order, None, None, None)?;
         self.submitted[index] = true;
@@ -8957,24 +10099,15 @@ impl CancelAllCaller {
             OrderSide::Buy => Price::from("900.00"),
             OrderSide::Sell => Price::from("1100.00"),
         };
-        let order = self.order().limit(
-            self.instrument_id,
-            side,
-            Quantity::from("1.000"),
-            price,
-            None,
-            None,
-            None,
-            None,
-            None,
-            None,
-            None,
-            None,
-            None,
-            None,
-            None,
-            None,
-        );
+
+        let order = self
+            .order()
+            .limit()
+            .instrument_id(self.instrument_id)
+            .order_side(side)
+            .quantity(Quantity::from("1.000"))
+            .price(price)
+            .call();
         self.recorded.borrow_mut().push(order.client_order_id());
         self.submit_order(order, None, None, None)
     }
@@ -9198,24 +10331,14 @@ impl DataActor for CancelOnStop {
         let instrument_id = self.instrument_id;
         let trade_size = self.trade_size;
         let limit_price = self.limit_price;
-        let order = self.order().limit(
-            instrument_id,
-            OrderSide::Buy,
-            trade_size,
-            limit_price,
-            None,
-            None,
-            None,
-            None,
-            None,
-            None,
-            None,
-            None,
-            None,
-            None,
-            None,
-            None,
-        );
+        let order = self
+            .order()
+            .limit()
+            .instrument_id(instrument_id)
+            .order_side(OrderSide::Buy)
+            .quantity(trade_size)
+            .price(limit_price)
+            .call();
         self.submit_order(order, None, None, None)
     }
 }
@@ -9399,15 +10522,10 @@ fn test_streaming_end_settles_due_open_before_on_stop(crypto_perpetual_ethusdt: 
     assert_eq!(engine.get_result().total_orders, 2);
 }
 
-#[rstest]
-fn test_close_all_positions_in_on_stop_is_processed_with_latency(
+fn create_engine_with_latency(
     crypto_perpetual_ethusdt: CryptoPerpetual,
-) {
-    // Regression for issue #4062 follow-up: with a LatencyModel, the close orders
-    // emitted in on_stop land in the venue's inflight queue with timestamps past
-    // the final tick. The shutdown path must advance the clock to those arrival
-    // timestamps so the commands settle before the engines stop.
-    let config = BacktestEngineConfig::default();
+    config: BacktestEngineConfig,
+) -> (BacktestEngine, InstrumentId) {
     let mut engine = BacktestEngine::new(config).unwrap();
     let venue_config = SimulatedVenueConfig::builder()
         .venue(Venue::from("BINANCE"))
@@ -9429,6 +10547,83 @@ fn test_close_all_positions_in_on_stop_is_processed_with_latency(
     let instrument = InstrumentAny::CryptoPerpetual(crypto_perpetual_ethusdt);
     let instrument_id = instrument.id();
     engine.add_instrument(&instrument).unwrap();
+
+    (engine, instrument_id)
+}
+
+#[rstest]
+#[case::completed(1_500, 10_000, 4_000_000_000, 4_500_000_000)]
+#[case::deadline(11_000, 10_000, 4_000_000_000, 13_000_000_000)]
+#[case::in_flight(2_000, 250, 4_250_000_000, 4_250_000_000)]
+fn test_managed_stop_with_delayed_close(
+    crypto_perpetual_ethusdt: CryptoPerpetual,
+    #[values(false, true)] early_shutdown: bool,
+    #[case] interval_ms: u64,
+    #[case] grace_ms: u64,
+    #[case] expected_close: u64,
+    #[case] expected_end: u64,
+) {
+    let config = BacktestEngineConfig {
+        delay_post_stop: std::time::Duration::from_millis(grace_ms),
+        ..Default::default()
+    };
+
+    let (mut engine, instrument_id) = create_engine_with_latency(crypto_perpetual_ethusdt, config);
+    let mut strategy = CloseOnStop::new(instrument_id, Quantity::from("1.000"));
+    strategy.core.config.manage_stop = true;
+    strategy.core.config.market_exit_interval_ms = interval_ms;
+    engine.add_strategy(strategy).unwrap();
+
+    if early_shutdown {
+        let mut stop = ShutdownOnTick::new(instrument_id, 3);
+        stop.core.change_order_id_tag("002").unwrap();
+        engine.add_strategy(stop).unwrap();
+    }
+
+    let quotes = vec![
+        quote(instrument_id, "1000.00", "1001.00", 1_000_000_000),
+        quote(instrument_id, "1000.00", "1001.00", 2_000_000_000),
+        Data::FundingRate(FundingRateUpdate::new(
+            instrument_id,
+            "0.001".parse().unwrap(),
+            Some(480),
+            Some(3_500_000_000.into()),
+            2_500_000_000.into(),
+            2_500_000_000.into(),
+        )),
+        quote(instrument_id, "1000.00", "1001.00", 3_000_000_000),
+    ];
+    engine.add_data(quotes, None, true, true).unwrap();
+    let result = engine.run(None, None, None, false);
+
+    if interval_ms > grace_ms {
+        assert_eq!(
+            result.unwrap_err().to_string(),
+            "Failed to stop trader components: strategy CLOSE-ON-STOP-001 did not stop before the shutdown deadline"
+        );
+    } else {
+        result.unwrap();
+        engine.end().unwrap();
+    }
+
+    let cache = engine.kernel().cache.borrow();
+    let closed = cache.positions_closed(None, Some(&instrument_id), None, None, None);
+    assert_eq!(closed.len(), 1);
+    assert_eq!(closed[0].ts_closed, Some(expected_close.into()));
+    assert!(closed[0].adjustments.is_empty());
+    assert_eq!(engine.backtest_end(), Some(expected_end.into()));
+}
+
+#[rstest]
+fn test_close_all_positions_in_on_stop_is_processed_with_latency(
+    crypto_perpetual_ethusdt: CryptoPerpetual,
+) {
+    // Regression for issue #4062 follow-up: with a LatencyModel, the close orders
+    // emitted in on_stop land in the venue's inflight queue with timestamps past
+    // the final tick. The shutdown path must advance the clock to those arrival
+    // timestamps so the commands settle before the engines stop.
+    let (mut engine, instrument_id) =
+        create_engine_with_latency(crypto_perpetual_ethusdt, BacktestEngineConfig::default());
 
     engine
         .add_strategy(CloseOnStop::new(instrument_id, Quantity::from("1.000")))
@@ -9511,18 +10706,13 @@ impl DataActor for OpenOnEveryQuote {
     fn on_quote(&mut self, _quote: &QuoteTick) -> anyhow::Result<()> {
         let instrument_id = self.instrument_id;
         let trade_size = self.trade_size;
-        let order = self.order().market(
-            instrument_id,
-            OrderSide::Buy,
-            trade_size,
-            None,
-            None,
-            None,
-            None,
-            None,
-            None,
-            None,
-        );
+        let order = self
+            .order()
+            .market()
+            .instrument_id(instrument_id)
+            .order_side(OrderSide::Buy)
+            .quantity(trade_size)
+            .call();
         self.submit_order(order, None, None, None)
     }
 }
@@ -9581,18 +10771,13 @@ impl DataActor for OpenOnFirstBar {
         }
         self.submitted = true;
 
-        let order = self.order().market(
-            self.instrument_id,
-            OrderSide::Buy,
-            Quantity::from("1.000"),
-            None,
-            None,
-            None,
-            None,
-            None,
-            None,
-            None,
-        );
+        let order = self
+            .order()
+            .market()
+            .instrument_id(self.instrument_id)
+            .order_side(OrderSide::Buy)
+            .quantity(Quantity::from("1.000"))
+            .call();
         self.submit_order(order, None, None, None)
     }
 
@@ -10216,18 +11401,13 @@ impl DataActor for MultiInstrumentCloseOnStop {
         }
         self.opened[idx] = true;
         let trade_size = self.trade_size;
-        let order = self.order().market(
-            quote.instrument_id,
-            OrderSide::Buy,
-            trade_size,
-            None,
-            None,
-            None,
-            None,
-            None,
-            None,
-            None,
-        );
+        let order = self
+            .order()
+            .market()
+            .instrument_id(quote.instrument_id)
+            .order_side(OrderSide::Buy)
+            .quantity(trade_size)
+            .call();
         self.submit_order(order, None, None, None)
     }
 }
@@ -10666,24 +11846,15 @@ impl TradeFillChain {
         price: Price,
         id: ClientOrderId,
     ) -> anyhow::Result<()> {
-        let order = self.order().limit(
-            self.instrument_id,
-            side,
-            quantity,
-            price,
-            None,
-            None,
-            None,
-            None,
-            None,
-            None,
-            None,
-            None,
-            None,
-            None,
-            None,
-            Some(id),
-        );
+        let order = self
+            .order()
+            .limit()
+            .instrument_id(self.instrument_id)
+            .order_side(side)
+            .quantity(quantity)
+            .price(price)
+            .client_order_id(id)
+            .call();
         self.submit_order(order, None, None, None)
     }
 }
@@ -10763,24 +11934,15 @@ impl DataActor for NativeMarkStop {
             "990.00"
         });
 
-        let order = self.order().stop_market(
-            self.instrument_id,
-            self.side,
-            Quantity::from("1.000"),
-            trigger,
-            Some(self.trigger_type),
-            None,
-            None,
-            None,
-            None,
-            None,
-            None,
-            None,
-            None,
-            None,
-            None,
-            None,
-        );
+        let order = self
+            .order()
+            .stop_market()
+            .instrument_id(self.instrument_id)
+            .order_side(self.side)
+            .quantity(Quantity::from("1.000"))
+            .trigger_price(trigger)
+            .trigger_type(self.trigger_type)
+            .call();
         self.submit_order(order, None, None, None)
     }
 }

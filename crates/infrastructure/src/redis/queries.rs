@@ -243,7 +243,7 @@ impl DatabaseQueries {
         key: &str,
         codes: &[String],
         payloads: &[Bytes],
-        references: &[String],
+        references: &[Currency],
         migration: Option<&InstrumentMigration>,
     ) -> anyhow::Result<()> {
         let instrument = key.starts_with("instruments:");
@@ -263,17 +263,15 @@ impl DatabaseQueries {
         let contracts = Self::contract_bindings(trader_key, encoding, &payloads[..codes.len()])?;
         let contract_offset = keys.len();
         keys.extend(contracts.iter().map(|(key, _)| key.clone()));
-        let write_count = keys.len();
-        let references = references
-            .iter()
-            .filter(|code| !codes.contains(code))
-            .collect::<Vec<_>>();
         let reference_offset = keys.len();
-        keys.extend(
-            references
-                .iter()
-                .map(|code| format!("{trader_key}:currencies:{code}")),
-        );
+        let mut reference_records = Vec::with_capacity(references.len());
+
+        for currency in references {
+            if !codes.iter().any(|code| currency.code == code.as_str()) {
+                reference_records.push(Self::reference_record(encoding, currency)?);
+                keys.push(format!("{trader_key}:currencies:{currency}"));
+            }
+        }
 
         for _ in 0..4 {
             let previous = Self::read_bulk(con, &keys)
@@ -313,12 +311,14 @@ impl DatabaseQueries {
                     .map(|(_, code)| Bytes::copy_from_slice(code.as_bytes())),
             );
 
-            replacement.resize(keys.len(), Bytes::new());
+            replacement.extend_from_slice(&reference_records);
+
             // Compare every snapshot before the single MSET, so a conflict writes nothing
             let mut command = redis::cmd("EVAL");
             command
                 .arg(
-                    "for i = 1, #KEYS do
+                    "local values = {}
+                for i = 1, #KEYS do
                     -- Keep command error codes intact on Redis 6.x
                     local value = redis.pcall('GET', KEYS[i])
                     if type(value) == 'table' and value.err then return value end
@@ -328,11 +328,11 @@ impl DatabaseQueries {
                     elseif value ~= ARGV[offset + 2] then
                         return 0
                     end
-                end
-                local values = {}
-                for i = 1, tonumber(ARGV[1]) do
-                    values[#values + 1] = KEYS[i]
-                    values[#values + 1] = ARGV[(i - 1) * 3 + 4]
+                    -- Store a missing reference unless it is only checked; MSET clears expirations
+                    if i <= tonumber(ARGV[1]) or (not value and ARGV[offset + 3] ~= '') then
+                        values[#values + 1] = KEYS[i]
+                        values[#values + 1] = ARGV[offset + 3]
+                    end
                 end
                 redis.call('MSET', unpack(values))
                 return 1
@@ -340,7 +340,7 @@ impl DatabaseQueries {
                 )
                 .arg(keys.len())
                 .arg(&keys)
-                .arg(write_count);
+                .arg(reference_offset);
 
             for (old, new) in previous.iter().zip(&replacement) {
                 command
@@ -356,6 +356,25 @@ impl DatabaseQueries {
         }
 
         anyhow::bail!("Token dependencies changed concurrently; retry the write")
+    }
+
+    /// Returns the record a DeFi instrument write stores for a missing currency outside its marker,
+    /// or empty bytes when the code can name a token, which the write then only checks.
+    ///
+    /// A token's record is stored only by a write that checks its contract: the token's own write, or
+    /// an instrument write whose marker names it. A token registered while this write is queued is
+    /// therefore never stored without that check or against the marker.
+    #[cfg(feature = "defi")]
+    fn reference_record(
+        encoding: SerializationEncoding,
+        currency: &Currency,
+    ) -> anyhow::Result<Bytes> {
+        if currency.code.contains('@') {
+            return Ok(Bytes::new());
+        }
+
+        let record = CurrencyRecord::from(currency);
+        Ok(Bytes::from(Self::serialize_payload(encoding, &record)?))
     }
 
     #[cfg(feature = "defi")]
@@ -907,9 +926,9 @@ impl DatabaseQueries {
     ///
     /// A bare-code entry holds only the code, which resolves if that code is registered; an
     /// unregistered one is skipped by bulk loading, since the entry holds nothing recoverable. Anything
-    /// that is not a bare code is a record, and a record that does not decode or describes an
-    /// invalid currency is an error, since the intent is recoverable and dropping it would omit a
-    /// currency the dependent payloads need.
+    /// that is not a bare code is a record. A record that fails to decode, describes an invalid
+    /// currency, or has a different code from the key is an error. Dropping the record could omit
+    /// a currency that dependent payloads need.
     fn decode_currency(
         encoding: SerializationEncoding,
         value_bytes: &Bytes,
@@ -928,7 +947,21 @@ impl DatabaseQueries {
 
         let record_err = match record {
             Ok(record) => {
+                // Conversion can register DeFi metadata
+                if record.code != code.as_str() {
+                    return CurrencyDecode::InvalidRecord(anyhow::anyhow!(
+                        "Currency record under key {code} holds code {}",
+                        record.code,
+                    ));
+                }
+
                 return match Currency::try_from(record) {
+                    Ok(currency) if currency.code != code => {
+                        CurrencyDecode::InvalidRecord(anyhow::anyhow!(
+                            "Currency record under key {code} resolves to code {}",
+                            currency.code,
+                        ))
+                    }
                     Ok(currency) => CurrencyDecode::Currency(currency),
                     Err(e) => CurrencyDecode::InvalidRecord(e),
                 };
@@ -1024,15 +1057,6 @@ impl DatabaseQueries {
 
             match Self::decode_currency(encoding, value_bytes, currency_code) {
                 CurrencyDecode::Currency(currency) => {
-                    // The key names the code the dependents resolve, so a record filed under
-                    // another code would register one currency and index another.
-                    if currency.code != currency_code {
-                        anyhow::bail!(
-                            "Currency record under key {currency_code} holds code {}",
-                            currency.code
-                        );
-                    }
-
                     currencies.insert(currency_code, currency);
                 }
                 CurrencyDecode::InvalidRecord(e) => {
@@ -1236,10 +1260,7 @@ impl DatabaseQueries {
                     .await
                     .with_context(|| format!("failed to restore Redis cache key '{key}'"))?
                     .with_context(|| format!("missing record for Redis cache key '{key}'"))?;
-                anyhow::ensure!(
-                    record_id(&record) == id,
-                    "Redis cache key '{key}' does not match the record ID",
-                );
+                check_record_id(key, &id, &record_id(&record))?;
                 Ok::<_, anyhow::Error>((id, record))
             }
         }))
@@ -1380,7 +1401,7 @@ impl DatabaseQueries {
     ///
     /// # Errors
     ///
-    /// Returns an error if the underlying read or deserialization fails.
+    /// Returns an error if reading or decoding the record fails, or if its stored code differs from `code`.
     pub async fn load_currency(
         con: &ConnectionManager,
         trader_key: &str,
@@ -1406,7 +1427,7 @@ impl DatabaseQueries {
     ///
     /// # Errors
     ///
-    /// Returns an error if the underlying read or deserialization fails.
+    /// Returns an error if reading or decoding the record fails, or if its ID differs from `instrument_id`.
     pub async fn load_instrument(
         con: &ConnectionManager,
         trader_key: &str,
@@ -1449,25 +1470,34 @@ impl DatabaseQueries {
                 let instrument: InstrumentAny =
                     serde_json::from_value(record.instrument).map_err(integrity_error)?;
                 validate_marker(&instrument, &record.defi_currency_codes)?;
-                if instrument.id() != *instrument_id {
-                    return Err(integrity_error("DeFi instrument key and payload ID differ"));
-                }
+                check_record_id(&key, instrument_id, &instrument.id()).map_err(integrity_error)?;
 
                 return Ok(Some(instrument));
             }
         }
 
-        let instrument: InstrumentAny = Self::deserialize_payload(encoding, &result[0])?;
+        let instrument = Self::decode_instrument(encoding, &result[0], &key, *instrument_id)?;
+        Ok(Some(instrument))
+    }
+
+    fn decode_instrument(
+        encoding: SerializationEncoding,
+        payload: &[u8],
+        key: &str,
+        instrument_id: InstrumentId,
+    ) -> anyhow::Result<InstrumentAny> {
+        let instrument =
+            Self::decode_record(encoding, payload, key, &instrument_id, Instrument::id)?;
         #[cfg(feature = "defi")]
         validate_marker(&instrument, &[])?;
-        Ok(Some(instrument))
+        Ok(instrument)
     }
 
     /// Loads a single synthetic instrument for `trader_key` and `instrument_id` using the specified `encoding`.
     ///
     /// # Errors
     ///
-    /// Returns an error if the underlying read or deserialization fails.
+    /// Returns an error if reading or decoding the record fails, or if its ID differs from `instrument_id`.
     pub async fn load_synthetic(
         con: &ConnectionManager,
         trader_key: &str,
@@ -1480,15 +1510,34 @@ impl DatabaseQueries {
             return Ok(None);
         }
 
-        let synthetic: SyntheticInstrument = Self::deserialize_payload(encoding, &result[0])?;
+        let synthetic = Self::decode_record(
+            encoding,
+            &result[0],
+            &key,
+            instrument_id,
+            |synthetic: &SyntheticInstrument| synthetic.id,
+        )?;
         Ok(Some(synthetic))
+    }
+
+    fn decode_record<T: DeserializeOwned, K: Display + Eq>(
+        encoding: SerializationEncoding,
+        payload: &[u8],
+        key: &str,
+        id: &K,
+        record_id: impl FnOnce(&T) -> K,
+    ) -> anyhow::Result<T> {
+        let record = Self::deserialize_payload(encoding, payload)?;
+        check_record_id(key, id, &record_id(&record))?;
+        Ok(record)
     }
 
     /// Loads a single account for `trader_key` and `account_id` using the specified `encoding`.
     ///
     /// # Errors
     ///
-    /// Returns an error if the underlying read or deserialization fails.
+    /// Returns an error if reading or decoding the records fails, or if a stored account ID
+    /// differs from `account_id`.
     pub async fn load_account(
         con: &ConnectionManager,
         trader_key: &str,
@@ -1507,7 +1556,7 @@ impl DatabaseQueries {
         id: AccountId,
     ) -> anyhow::Result<UUID4> {
         let event: AccountEventIdentity = Self::deserialize_payload(encoding, payload)?;
-        check_account_id(key, id, event.account_id)?;
+        check_record_id(key, &id, &event.account_id)?;
         Ok(event.event_id)
     }
 
@@ -1582,7 +1631,7 @@ impl DatabaseQueries {
         let mut events = Vec::with_capacity(payloads.len());
         for payload in payloads {
             let event: AccountState = Self::deserialize_payload(encoding, payload)?;
-            check_account_id(key, id, event.account_id)?;
+            check_record_id(key, &id, &event.account_id)?;
             if seen.insert(event.event_id) {
                 events.push(event);
             }
@@ -1590,8 +1639,8 @@ impl DatabaseQueries {
 
         if let Some(payload) = rows[0].strip_prefix(CHECKPOINT_TAG) {
             let checkpoint: AccountCheckpoint = Self::deserialize_payload(encoding, payload)?;
-            check_account_id(key, id, checkpoint.starting.account_id)?;
-            check_account_id(key, id, checkpoint.current.account_id)?;
+            check_record_id(key, &id, &checkpoint.starting.account_id)?;
+            check_record_id(key, &id, &checkpoint.current.account_id)?;
             checkpoint.replay(events).map(Some)
         } else {
             AccountAny::from_events(&events).map(Some)
@@ -1602,7 +1651,7 @@ impl DatabaseQueries {
     ///
     /// # Errors
     ///
-    /// Returns an error if the underlying read or deserialization fails.
+    /// Returns an error if reading or replaying the order fails, or if its ID differs from `client_order_id`.
     pub async fn load_order(
         con: &ConnectionManager,
         trader_key: &str,
@@ -1625,6 +1674,7 @@ impl DatabaseQueries {
         }
 
         let mut order = Self::deserialize_order(encoding, &result)?;
+        check_record_id(&key, client_order_id, &order.client_order_id())?;
         if let Some(payload) = activation {
             let init_id = order.init_id();
             let (price, is_activated) = match &mut order {
@@ -1675,8 +1725,8 @@ impl DatabaseQueries {
     ///
     /// # Errors
     ///
-    /// Returns an error if reading or replaying the position fails, including when a required
-    /// snapshot or instrument is missing.
+    /// Returns an error if reading or replaying the position fails, if a required snapshot or
+    /// instrument is missing, or if the replayed position ID differs from `position_id`.
     pub async fn load_position(
         con: &ConnectionManager,
         trader_key: &str,
@@ -1757,10 +1807,8 @@ impl DatabaseQueries {
         encoding: SerializationEncoding,
         fills: &[Bytes],
     ) -> anyhow::Result<Option<Position>> {
-        let fills: Vec<OrderFilled> = fills
-            .iter()
-            .map(|payload| Self::deserialize_payload(encoding, payload))
-            .collect::<anyhow::Result<_>>()?;
+        let fills = Self::decode_position_fills(encoding, *position_id, fills)?;
+
         let Some((first_fill, remaining_fills)) = fills.split_first() else {
             return Ok(None);
         };
@@ -1788,6 +1836,26 @@ impl DatabaseQueries {
         }
 
         Ok(Some(position))
+    }
+
+    fn decode_position_fills(
+        encoding: SerializationEncoding,
+        position_id: PositionId,
+        payloads: &[Bytes],
+    ) -> anyhow::Result<Vec<OrderFilled>> {
+        let fills: Vec<OrderFilled> = payloads
+            .iter()
+            .map(|payload| Self::deserialize_payload(encoding, payload))
+            .collect::<anyhow::Result<_>>()?;
+
+        if let Some(record_id) = fills.first().and_then(|fill| fill.position_id) {
+            anyhow::ensure!(
+                record_id == position_id,
+                "Redis position {position_id} contains position {record_id}",
+            );
+        }
+
+        Ok(fills)
     }
 
     fn decode_position_replay(
@@ -1908,10 +1976,10 @@ pub(super) fn account_key(trader_key: &str, id: AccountId) -> String {
     format!("{trader_key}:{ACCOUNTS}:{id}")
 }
 
-fn check_account_id(key: &str, id: AccountId, account_id: AccountId) -> anyhow::Result<()> {
+fn check_record_id<T: Display + Eq>(key: &str, id: &T, record_id: &T) -> anyhow::Result<()> {
     anyhow::ensure!(
-        id == account_id,
-        "Redis cache key '{key}' does not match the record ID '{account_id}'",
+        id == record_id,
+        "Redis cache key '{key}' does not match the record ID '{record_id}'",
     );
     Ok(())
 }
@@ -2145,6 +2213,11 @@ mod tests {
     use bytes::Bytes;
     use nautilus_common::{cache::CacheConfig, enums::SerializationEncoding};
     use nautilus_core::{UUID4, UnixNanos};
+    #[cfg(feature = "defi")]
+    use nautilus_model::defi::{
+        Blockchain,
+        currency::{self, TokenCurrency},
+    };
     use nautilus_model::{
         data::{Data, stubs::stub_custom_data},
         enums::{AccountType, CurrencyType, OrderType},
@@ -2154,7 +2227,10 @@ mod tests {
             order::spec::{OrderFillVoidedSpec, OrderFilledSpec},
         },
         identifiers::{AccountId, ClientOrderId, InstrumentId, PositionId, TradeId},
-        instruments::{Instrument, InstrumentAny, stubs::currency_pair_btcusdt},
+        instruments::{
+            Instrument, InstrumentAny, SyntheticInstrument,
+            stubs::{currency_pair_btcusdt, futures_spread_es},
+        },
         orders::{Order, OrderError},
         position::Position,
         types::{AccountBalance, Currency, MarginBalance, Money, Price, Quantity},
@@ -2167,6 +2243,77 @@ mod tests {
         CHECKPOINT_TAG, CurrencyDecode, CurrencyRecord, DatabaseQueries, parse_account_key,
         parse_instrument_key, parse_order_key, parse_position_key,
     };
+
+    #[rstest]
+    #[case(SerializationEncoding::Json)]
+    #[case(SerializationEncoding::MsgPack)]
+    fn test_decode_spread_validates_record_id(#[case] encoding: SerializationEncoding) {
+        let spread = InstrumentAny::FuturesSpread(futures_spread_es());
+        let payload = DatabaseQueries::serialize_payload(encoding, &spread).unwrap();
+        let record_id = spread.id();
+        let other_id = currency_pair_btcusdt().id();
+        let matching_key = format!("instruments:{record_id}");
+        let other_key = format!("instruments:{other_id}");
+        let decoded =
+            DatabaseQueries::decode_instrument(encoding, &payload, &matching_key, record_id)
+                .unwrap();
+        let rejected = DatabaseQueries::decode_instrument(encoding, &payload, &other_key, other_id)
+            .unwrap_err();
+
+        assert_eq!(
+            serde_json::to_value(&decoded).unwrap(),
+            serde_json::to_value(&spread).unwrap(),
+        );
+        assert_eq!(
+            rejected.to_string(),
+            format!("Redis cache key '{other_key}' does not match the record ID '{record_id}'"),
+        );
+    }
+
+    #[rstest]
+    fn test_decode_synthetic_validates_record_id() {
+        let synthetic = SyntheticInstrument::default();
+        let encoding = SerializationEncoding::Json;
+        let payload = DatabaseQueries::serialize_payload(encoding, &synthetic).unwrap();
+        let other_id = InstrumentId::from("OTHER.SYNTH");
+        let other_key = format!("synthetics:{other_id}");
+        let error = DatabaseQueries::decode_record(
+            encoding,
+            &payload,
+            &other_key,
+            &other_id,
+            |record: &SyntheticInstrument| record.id,
+        )
+        .unwrap_err();
+
+        assert_eq!(
+            error.to_string(),
+            format!(
+                "Redis cache key '{other_key}' does not match the record ID '{}'",
+                synthetic.id,
+            ),
+        );
+    }
+
+    #[rstest]
+    fn test_decode_position_fills_validates_record_id() {
+        let position_id = PositionId::new("P-1");
+        let other_id = PositionId::new("P-2");
+        let fill = OrderFilledSpec::builder().position_id(position_id).build();
+        let encoding = SerializationEncoding::Json;
+        let payload = DatabaseQueries::serialize_payload(encoding, &fill).unwrap();
+        let payloads = [Bytes::from(payload)];
+        let decoded =
+            DatabaseQueries::decode_position_fills(encoding, position_id, &payloads).unwrap();
+        let error =
+            DatabaseQueries::decode_position_fills(encoding, other_id, &payloads).unwrap_err();
+
+        assert_eq!(decoded, vec![fill]);
+        assert_eq!(
+            error.to_string(),
+            format!("Redis position {other_id} contains position {position_id}"),
+        );
+    }
 
     #[rstest]
     #[case(false, "2")]
@@ -2527,6 +2674,75 @@ mod tests {
         assert_eq!(restored.iso4217, 0);
         assert_eq!(restored.name.as_str(), "Redis Fixture");
         assert_eq!(restored.currency_type, CurrencyType::Crypto);
+    }
+
+    /// A DeFi instrument write only checks a currency outside its marker whose code can name a
+    /// token, even once that currency is registered as a token.
+    #[cfg(feature = "defi")]
+    #[rstest]
+    fn test_reference_record_only_checks_a_code_that_can_name_a_token() {
+        let metadata = TokenCurrency {
+            chain_id: 823_942,
+            address: "0x0202020202020202020202020202020202020202".to_string(),
+            symbol: "CACHE_REFERENCE".to_string(),
+            chain_name: Blockchain::Ethereum,
+        };
+        let code = metadata.code();
+        let currency = Currency::new(code.as_str(), 8, 0, "Reference", CurrencyType::Crypto);
+        let encoding = SerializationEncoding::Json;
+        let unregistered = DatabaseQueries::reference_record(encoding, &currency).unwrap();
+        let token = currency::register(currency, metadata).unwrap();
+
+        let registered = DatabaseQueries::reference_record(encoding, &token).unwrap();
+
+        assert!(currency::lookup(token.code).is_some());
+        assert!(unregistered.is_empty());
+        assert!(registered.is_empty());
+    }
+
+    #[cfg(feature = "defi")]
+    #[rstest]
+    fn test_currency_record_rejects_a_different_resolved_code() {
+        let mut metadata = TokenCurrency {
+            chain_id: 823_941,
+            address: "0x0101010101010101010101010101010101010101".to_string(),
+            symbol: "CACHE_ORIGINAL".to_string(),
+            chain_name: Blockchain::Ethereum,
+        };
+
+        let original_code = metadata.code();
+
+        let original = Currency::new(
+            original_code.as_str(),
+            8,
+            0,
+            "Original",
+            CurrencyType::Crypto,
+        );
+
+        let registered = currency::register(original, metadata.clone()).unwrap();
+        metadata.symbol = "CACHE_RENAMED".to_string();
+        let renamed_code = metadata.code();
+        let renamed = Currency::new(renamed_code.as_str(), 8, 0, "Renamed", CurrencyType::Crypto);
+        let mut record = CurrencyRecord::from(&renamed);
+        record.defi = Some(metadata);
+        let encoding = SerializationEncoding::Json;
+        let payload = DatabaseQueries::serialize_payload(encoding, &record).unwrap();
+
+        let CurrencyDecode::InvalidRecord(error) =
+            DatabaseQueries::decode_currency(encoding, &Bytes::from(payload), renamed.code)
+        else {
+            panic!("expected a currency code mismatch");
+        };
+
+        assert_eq!(
+            error.to_string(),
+            format!(
+                "Currency record under key {renamed_code} resolves to code {}",
+                registered.code,
+            ),
+        );
+        assert_eq!(currency::lookup(renamed.code), None);
     }
 
     /// A record written before the full record existed must keep loading.

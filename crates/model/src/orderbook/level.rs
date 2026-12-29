@@ -32,7 +32,7 @@ use crate::{
     data::order::{BookOrder, OrderId},
     enums::OrderSide,
     orderbook::{BookIntegrityError, BookPrice},
-    types::{fixed::checked_mul_div_fixed, price::PriceRaw, quantity::QuantityRaw},
+    types::{Quantity, fixed::checked_mul_div_fixed, price::PriceRaw, quantity::QuantityRaw},
 };
 
 /// Represents a discrete price level in an order book.
@@ -69,6 +69,7 @@ impl BookLevel {
             price: order.to_book_price(),
             orders: IndexMap::new(),
         };
+
         level.add(order);
         level
     }
@@ -139,6 +140,44 @@ impl BookLevel {
             .ok_or_else(|| CorrectnessError::PredicateViolation {
                 message: "Overflow occurred when summing `BookLevel` raw size".to_string(),
             })
+    }
+
+    pub(crate) fn size_precision(&self) -> u8 {
+        self.iter()
+            .map(|order| order.size.precision)
+            .max()
+            .unwrap_or(0)
+    }
+
+    pub(crate) fn size_at_precision(&self, precision: u8) -> CorrectnessResult<Quantity> {
+        #[cfg(feature = "defi")]
+        let raw = {
+            use crate::{defi::orderbook::scaled_level_size_raw_checked, types::fixed::raw_scale};
+
+            let scale = self.size_precision().max(precision).max(FIXED_PRECISION);
+
+            let total = scaled_level_size_raw_checked(self, scale).ok_or_else(|| {
+                CorrectnessError::PredicateViolation {
+                    message: "Overflow occurred when summing scaled order book size".to_string(),
+                }
+            })?;
+
+            let factor = raw_scale(scale) / raw_scale(precision);
+            if !total.is_multiple_of(factor) {
+                return Err(CorrectnessError::PredicateViolation {
+                    message: format!(
+                        "Book level size cannot be represented at precision {precision}"
+                    ),
+                });
+            }
+
+            total / factor
+        };
+
+        #[cfg(not(feature = "defi"))]
+        let raw = self.size_raw_checked()?;
+
+        Quantity::from_raw_checked(raw, precision)
     }
 
     /// Returns the total size of all orders at this price level as a decimal.
@@ -347,10 +386,12 @@ mod tests {
     #[should_panic(expected = "assertion `left == right` failed")]
     fn test_add_bulk_orders_incorrect_price() {
         let mut level = BookLevel::new(BookPrice::new(Price::from("1.00"), OrderSide::Buy));
+
         let orders = [
             BookOrder::new(OrderSide::Buy, Price::from("1.00"), Quantity::from(10), 1),
             BookOrder::new(OrderSide::Buy, Price::from("2.00"), Quantity::from(20), 2), // Incorrect price
         ];
+
         level.add_bulk(&orders);
     }
 
@@ -382,6 +423,7 @@ mod tests {
             BookLevel::new(BookPrice::new(Price::from("1.02"), OrderSide::Sell)),
             BookLevel::new(BookPrice::new(Price::from("1.01"), OrderSide::Sell)),
         ];
+
         levels.sort();
         assert_eq!(levels[0].price.value, Price::from("1.00"));
         assert_eq!(levels[1].price.value, Price::from("1.01"));
@@ -556,13 +598,16 @@ mod tests {
     fn test_delete_order() {
         let mut level = BookLevel::new(BookPrice::new(Price::from("1.00"), OrderSide::Buy));
         let order1_id = 0;
+
         let order1 = BookOrder::new(
             OrderSide::Buy,
             Price::from("1.00"),
             Quantity::from(10),
             order1_id,
         );
+
         let order2_id = 1;
+
         let order2 = BookOrder::new(
             OrderSide::Buy,
             Price::from("1.00"),
@@ -583,13 +628,16 @@ mod tests {
     fn test_remove_order_by_id() {
         let mut level = BookLevel::new(BookPrice::new(Price::from("1.00"), OrderSide::Buy));
         let order1_id = 0;
+
         let order1 = BookOrder::new(
             OrderSide::Buy,
             Price::from("1.00"),
             Quantity::from(10),
             order1_id,
         );
+
         let order2_id = 1;
+
         let order2 = BookOrder::new(
             OrderSide::Buy,
             Price::from("1.00"),
@@ -610,13 +658,16 @@ mod tests {
     fn test_add_bulk_orders() {
         let mut level = BookLevel::new(BookPrice::new(Price::from("2.00"), OrderSide::Buy));
         let order1_id = 0;
+
         let order1 = BookOrder::new(
             OrderSide::Buy,
             Price::from("2.00"),
             Quantity::from(10),
             order1_id,
         );
+
         let order2_id = 1;
+
         let order2 = BookOrder::new(
             OrderSide::Buy,
             Price::from("2.00"),
@@ -641,6 +692,7 @@ mod tests {
             Quantity::from(10),
             u64::MAX,
         );
+
         level.add(order);
 
         assert_eq!(level.len(), 1);
@@ -765,6 +817,7 @@ mod tests {
         let (price_str, qty_str) = ("100000000.00", "1000000000.00");
 
         let mut level = BookLevel::new(BookPrice::new(Price::from(price_str), OrderSide::Buy));
+
         let order = BookOrder::new(
             OrderSide::Buy,
             Price::from(price_str),
@@ -785,6 +838,7 @@ mod tests {
             "200000000000.0",
             200_000_000_000_000_000_000_000_000_000_000_000_000,
         );
+
         #[cfg(not(feature = "high-precision"))]
         let (price_str, qty_str, expected_single) =
             ("2.0", "5000000000.0", 10_000_000_000_000_000_000);

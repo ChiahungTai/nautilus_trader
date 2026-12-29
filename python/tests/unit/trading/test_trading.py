@@ -513,6 +513,7 @@ def test_strategy_construction_with_config() -> None:
         100,
         TimeInForce.GTC,
         False,
+        False,
         True,
         True,
         True,
@@ -1522,6 +1523,8 @@ OPTION_CHAIN_SUBSCRIPTION_PARAMETERS = (
     "strike_range",
     "snapshot_interval_ms",
     "client_id",
+    "leg_source",
+    "atm_reference",
     "params",
 )
 
@@ -2199,6 +2202,7 @@ def test_strategy_config_defaults() -> None:
     assert config.market_exit_max_attempts == 100
     assert config.market_exit_time_in_force == TimeInForce.GTC
     assert config.market_exit_reduce_only is True
+    assert config.cancel_algo_orders_on_start is False
     assert config.use_uuid_client_order_ids is False
     assert config.use_hyphens_in_client_order_ids is True
     assert config.log_events is True
@@ -2224,6 +2228,7 @@ def test_strategy_config_with_explicit_values() -> None:
         5,
         TimeInForce.IOC,
         False,
+        True,
         False,
         False,
         False,
@@ -2242,6 +2247,7 @@ def test_strategy_config_with_explicit_values() -> None:
     assert config.market_exit_max_attempts == 5
     assert config.market_exit_time_in_force == TimeInForce.IOC
     assert config.market_exit_reduce_only is False
+    assert config.cancel_algo_orders_on_start is True
     assert config.use_uuid_client_order_ids is False
     assert config.use_hyphens_in_client_order_ids is False
     assert config.log_events is False
@@ -2932,14 +2938,17 @@ def _make_position_events(instrument: object) -> object:
     }
 
 
-def test_position_change_and_close_events_expose_peak_qty() -> None:
+@pytest.mark.parametrize("event_name", ["position_changed", "position_closed"])
+def test_position_events_expose_peak_quantity(event_name: str) -> None:
     """
-    Test position change and close events expose peak qty.
+    Test position change and close events expose peak quantity.
     """
     events = _make_position_events(TestInstrumentProvider.audusd_sim())
 
-    assert events["position_changed"].peak_qty == Quantity.from_int(150_000)
-    assert events["position_closed"].peak_qty == Quantity.from_int(150_000)
+    event = events[event_name]
+
+    assert event.peak_quantity == Quantity.from_int(150_000)
+    assert not hasattr(event, "peak_qty")
 
 
 def test_position_opened_exposes_realized_pnl() -> None:

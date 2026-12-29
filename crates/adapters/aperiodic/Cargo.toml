@@ -11,7 +11,6 @@ keywords.workspace = true
 documentation.workspace = true
 repository.workspace = true
 homepage.workspace = true
-publish = false
 
 [lints]
 workspace = true
@@ -45,6 +44,10 @@ simulation = [
 [package.metadata]
 cargo-fuzz = true
 
+[package.metadata.docs.rs]
+features = ["examples", "high-precision"]
+rustdoc-args = ["--cfg", "docsrs"]
+
 [dependencies]
 nautilus-common = { workspace = true, features = ["live"] }
 nautilus-core = { workspace = true }
@@ -74,7 +77,7 @@ pyo3 = { workspace = true, optional = true }
 pyo3-async-runtimes = { workspace = true, optional = true }
 pyo3-stub-gen = { workspace = true, optional = true }
 
-[target.'cfg(madsim)'.dependencies]
+[target."cfg(madsim)".dependencies]
 madsim = { workspace = true, optional = true }
 
 [dev-dependencies]

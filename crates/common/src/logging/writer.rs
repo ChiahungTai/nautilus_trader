@@ -37,8 +37,10 @@ use crate::{
 pub trait LogWriter {
     /// Writes a log line.
     fn write(&mut self, line: &str);
+
     /// Flushes buffered logs.
     fn flush(&mut self);
+
     /// Checks if a line needs to be written to the writer or not.
     fn enabled(&self, line: &LogLine) -> bool;
 }
@@ -187,6 +189,7 @@ impl Default for FileRotateConfig {
 impl From<(u64, u32)> for FileRotateConfig {
     fn from(value: (u64, u32)) -> Self {
         let (max_file_size, max_backup_count) = value;
+
         Self {
             max_file_size,
             max_backup_count,
@@ -225,6 +228,7 @@ impl FileWriterConfig {
         file_rotate: Option<(u64, u32)>,
     ) -> Self {
         let file_rotate = file_rotate.map(FileRotateConfig::from);
+
         Self {
             directory,
             file_name,
@@ -392,7 +396,6 @@ impl FileWriter {
 
         let suffix = if is_json_format { "jsonl" } else { "log" };
         let mut file_path = PathBuf::new();
-
         if let Some(directory) = file_config.directory.as_ref() {
             file_path.push(directory);
             create_dir_all(&file_path)?;
@@ -532,30 +535,20 @@ impl FileWriter {
     }
 }
 
-/// Clean up old backup files if we exceed the max backup count.
-///
-/// TODO: Minor consider using a more specific version to pop a single file
-/// since normal execution will not create more than 1 excess file
 fn cleanup_backups(rotate_config: &mut FileRotateConfig) {
-    // Remove oldest backup files until we are at or below max_backup_count
-    let excess = rotate_config
-        .backup_files
-        .len()
-        .saturating_sub(rotate_config.max_backup_count as usize);
-    for _ in 0..excess {
-        let Some(path) = rotate_config.backup_files.pop_front() else {
-            break;
-        };
+    if rotate_config.backup_files.len() <= rotate_config.max_backup_count as usize {
+        return;
+    }
 
-        if path.exists()
-            && let Err(e) = std::fs::remove_file(&path)
-        {
-            let _ = writeln!(
-                io::stderr(),
-                "{NAUTILUS_PREFIX} Failed to remove old log file {}: {e}",
-                path.display()
-            );
-        }
+    if let Some(path) = rotate_config.backup_files.pop_front()
+        && path.exists()
+        && let Err(e) = std::fs::remove_file(&path)
+    {
+        let _ = writeln!(
+            io::stderr(),
+            "{NAUTILUS_PREFIX} Failed to remove old log file {}: {e}",
+            path.display()
+        );
     }
 }
 
@@ -639,7 +632,6 @@ fn strip_ansi_and_nonprinting_to_string(s: &str) -> String {
     let bytes = s.as_bytes();
     let mut out = String::with_capacity(s.len());
     let mut i = 0;
-
     while i < bytes.len() {
         if bytes[i] == b'\x1b' {
             if let Some(end) = ansi_escape_end(bytes, i) {
@@ -647,6 +639,7 @@ fn strip_ansi_and_nonprinting_to_string(s: &str) -> String {
             } else {
                 i += 1;
             }
+
             continue;
         }
 
@@ -654,6 +647,7 @@ fn strip_ansi_and_nonprinting_to_string(s: &str) -> String {
             if bytes[i] == b'\n' || (bytes[i] >= b' ' && bytes[i] != b'\x7f') {
                 out.push(bytes[i] as char);
             }
+
             i += 1;
             continue;
         }
@@ -666,6 +660,7 @@ fn strip_ansi_and_nonprinting_to_string(s: &str) -> String {
         if ch == '\n' || (!ch.is_control() && ch != '\u{7F}') {
             out.push(ch);
         }
+
         i += ch.len_utf8();
     }
 
@@ -689,6 +684,7 @@ fn csi_escape_end(bytes: &[u8], mut i: usize) -> Option<usize> {
         if !matches!(byte, b'0'..=b'9' | b';' | b'?' | b'=') {
             return None;
         }
+
         i += 1;
     }
 
@@ -700,6 +696,7 @@ fn osc_escape_end(bytes: &[u8], mut i: usize) -> Option<usize> {
         if byte == b'\x07' {
             return Some(i + 1);
         }
+
         i += 1;
     }
 
@@ -1037,14 +1034,19 @@ mod tests {
     }
 
     #[rstest]
-    fn test_rotate_file_removes_previous_file_when_backup_count_zero() {
+    #[case::no_backups(0, false)]
+    #[case::one_backup(1, true)]
+    fn test_rotate_file_retains_configured_backups(
+        #[case] max_backup_count: u32,
+        #[case] retains_previous: bool,
+    ) {
         let temp_dir = tempdir().unwrap();
 
         let config = FileWriterConfig {
             directory: Some(temp_dir.path().to_str().unwrap().to_string()),
             file_name: Some("test".to_string()),
             file_format: None,
-            file_rotate: Some(FileRotateConfig::from((2000, 0))),
+            file_rotate: Some(FileRotateConfig::from((2000, max_backup_count))),
         };
 
         let mut writer = FileWriter::new(
@@ -1057,17 +1059,18 @@ mod tests {
         )
         .unwrap();
 
+        let initial_path = writer.path.clone();
         writer.rotate_file_at(fixed_rotation_time(123));
+
         let first_path = writer.path.clone();
         assert!(first_path.exists());
 
         writer.rotate_file_at(fixed_rotation_time(124));
 
+        assert_ne!(first_path, initial_path);
         assert_ne!(writer.path, first_path);
-        assert!(
-            !first_path.exists(),
-            "previous rotated file should be removed with zero backup count"
-        );
+        assert!(!initial_path.exists());
+        assert_eq!(first_path.exists(), retains_previous);
         assert!(writer.path.exists());
     }
 
@@ -1344,6 +1347,7 @@ mod tests {
             message: "error".to_string(),
             fields: SmallVec::new(),
         };
+
         assert!(!writer.enabled(&error_line));
 
         // Info level should be enabled
@@ -1355,6 +1359,7 @@ mod tests {
             message: "info".to_string(),
             fields: SmallVec::new(),
         };
+
         assert!(writer.enabled(&info_line));
 
         // Debug should NOT be enabled when stdout level is Info
@@ -1366,6 +1371,7 @@ mod tests {
             message: "debug".to_string(),
             fields: SmallVec::new(),
         };
+
         assert!(!writer.enabled(&debug_line));
     }
 
@@ -1381,6 +1387,7 @@ mod tests {
             message: "error".to_string(),
             fields: SmallVec::new(),
         };
+
         assert!(writer.enabled(&error_line));
 
         let warn_line = LogLine {
@@ -1391,6 +1398,7 @@ mod tests {
             message: "warn".to_string(),
             fields: SmallVec::new(),
         };
+
         assert!(!writer.enabled(&warn_line));
     }
 }

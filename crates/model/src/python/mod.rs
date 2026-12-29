@@ -20,7 +20,7 @@
     reason = "errors documented on underlying Rust methods"
 )]
 
-use nautilus_core::python::to_pyvalue_err;
+use nautilus_core::{python::to_pyvalue_err, register_pyo3_constants};
 use pyo3::{PyErr, prelude::*};
 
 pub mod account;
@@ -47,7 +47,10 @@ use crate::{
         greeks::{GreeksData, PortfolioGreeks, YieldCurve},
     },
     identifiers::{InstrumentIdError, OptionSeriesIdError},
-    types::CurrencyLookupError,
+    types::{
+        CurrencyLookupError,
+        fixed::{FIXED_PRECISION, FIXED_SCALAR, HIGH_PRECISION_MODE, PRECISION_BYTES},
+    },
 };
 
 /// Converts an instrument ID validation failure to a Python `ValueError`.
@@ -102,10 +105,14 @@ pub fn model(_: Python<'_>, m: &Bound<'_, PyModule>) -> PyResult<()> {
     }
 
     // Types
-    m.add("HIGH_PRECISION", crate::types::fixed::HIGH_PRECISION_MODE)?;
-    m.add("FIXED_SCALAR", crate::types::fixed::FIXED_SCALAR)?;
-    m.add("FIXED_PRECISION", crate::types::fixed::FIXED_PRECISION)?;
-    m.add("PRECISION_BYTES", crate::types::fixed::PRECISION_BYTES)?;
+    register_pyo3_constants!(
+        "nautilus_trader.model",
+        m,
+        HIGH_PRECISION = HIGH_PRECISION_MODE,
+        FIXED_SCALAR,
+        FIXED_PRECISION,
+        PRECISION_BYTES,
+    );
     m.add_class::<crate::types::currency::Currency>()?;
     m.add_class::<crate::types::money::Money>()?;
     m.add_class::<crate::types::price::Price>()?;
@@ -135,6 +142,7 @@ pub fn model(_: Python<'_>, m: &Bound<'_, PyModule>) -> PyResult<()> {
             )?,
         )?;
     }
+
     m.add_class::<crate::data::DataType>()?;
     m.add_class::<crate::data::CustomData>()?;
     m.add_function(pyo3::wrap_pyfunction!(
@@ -155,8 +163,8 @@ pub fn model(_: Python<'_>, m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_class::<crate::data::bet::Bet>()?;
     m.add_class::<crate::data::bet::BetPosition>()?;
     m.add_class::<crate::data::order::BookOrder>()?;
-    m.add_class::<crate::data::prices::MarkPriceUpdate>()?;
-    m.add_class::<crate::data::prices::IndexPriceUpdate>()?;
+    m.add_class::<crate::data::mark::MarkPriceUpdate>()?;
+    m.add_class::<crate::data::index::IndexPriceUpdate>()?;
     m.add_class::<crate::data::delta::OrderBookDelta>()?;
     m.add_class::<crate::data::deltas::OrderBookDeltas>()?;
     m.add_class::<crate::data::depth::OrderBookDepth>()?;
@@ -171,6 +179,8 @@ pub fn model(_: Python<'_>, m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_class::<crate::data::greeks::PortfolioGreeks>()?;
     m.add_class::<crate::data::greeks::YieldCurve>()?;
     m.add_class::<crate::data::option_chain::OptionGreeks>()?;
+    m.add_class::<crate::data::option_chain::OptionChainLegSource>()?;
+    m.add_class::<crate::data::option_chain::OptionChainReference>()?;
     m.add_class::<crate::data::option_chain::OptionChainSlice>()?;
     m.add_class::<crate::data::option_chain::OptionStrikeData>()?;
     m.add_class::<crate::python::data::option_chain::PyStrikeRange>()?;
@@ -387,6 +397,7 @@ pub fn model(_: Python<'_>, m: &Bound<'_, PyModule>) -> PyResult<()> {
         crate::python::data::bet::py_inverse_probability_to_bet,
         m
     )?)?;
+
     // DeFi
     #[cfg(feature = "defi")]
     {
@@ -416,6 +427,7 @@ pub fn model(_: Python<'_>, m: &Bound<'_, PyModule>) -> PyResult<()> {
         m.add_class::<crate::defi::pool_analysis::snapshot::PoolState>()?;
         m.add_class::<crate::defi::tick_map::tick::PoolTick>()?;
     }
+
     Ok(())
 }
 

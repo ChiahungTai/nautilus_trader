@@ -62,7 +62,7 @@ use serde::{
 };
 use serde_json::{Number, value::RawValue};
 
-use super::{DecimalVisitor, decimal_components, json_token_text};
+use super::{DecimalVisitor, decimal_digits, json_token_text};
 
 /// Deserializes an exact decimal from strings, integers, or arbitrary-precision number maps.
 ///
@@ -109,7 +109,7 @@ pub fn deserialize_optional<'de, D: Deserializer<'de>>(
 /// - Representing the value requires rounding.
 pub fn deserialize_json<'de, D: Deserializer<'de>>(deserializer: D) -> Result<Decimal, D::Error> {
     let raw = Box::<RawValue>::deserialize(deserializer)?;
-    parse_json(&raw).map_err(D::Error::custom)
+    parse_json(&raw)
 }
 
 /// Deserializes an optional exact JSON decimal, accepting null as `None`.
@@ -123,7 +123,7 @@ pub fn deserialize_optional_json<'de, D: Deserializer<'de>>(
     deserializer: D,
 ) -> Result<Option<Decimal>, D::Error> {
     Option::<Box<RawValue>>::deserialize(deserializer)?
-        .map(|raw| parse_json(&raw).map_err(D::Error::custom))
+        .map(|raw| parse_json(&raw))
         .transpose()
 }
 
@@ -203,15 +203,9 @@ pub fn parse(value: &str) -> Result<Decimal, rust_decimal::Error> {
 
     let negative = base.starts_with('-');
     let base = base.strip_prefix(['-', '+']).unwrap_or(base);
-    if base.starts_with('_') || base.starts_with("._") {
-        return Err(rust_decimal::Error::from("invalid decimal significand"));
-    }
-
-    let base = base.replace('_', "");
-    let (whole, fraction) = decimal_components(&base)
+    let (mut digits, point) = decimal_digits(base)
         .ok_or_else(|| rust_decimal::Error::from("invalid decimal significand"))?;
-    let mut digits = format!("{whole}{fraction}");
-    let mut scale = i64::try_from(fraction.len())
+    let mut scale = i64::try_from(digits.len() - point)
         .ok()
         .and_then(|scale| scale.checked_sub(exponent))
         .ok_or_else(|| rust_decimal::Error::from("decimal scale out of range"))?;
@@ -246,9 +240,9 @@ pub fn parse(value: &str) -> Result<Decimal, rust_decimal::Error> {
     Decimal::try_from_i128_with_scale(if negative { -mantissa } else { mantissa }, scale)
 }
 
-fn parse_json(raw: &RawValue) -> Result<Decimal, String> {
-    let text = json_token_text(raw).map_err(|e| e.to_string())?;
-    parse(&text).map_err(|e| e.to_string())
+fn parse_json<E: Error>(raw: &RawValue) -> Result<Decimal, E> {
+    let text = json_token_text(raw).map_err(E::custom)?;
+    parse(&text).map_err(E::custom)
 }
 
 struct ExactDecimalVisitor;
@@ -519,6 +513,7 @@ mod tests {
             let direct = serde_json::from_str::<Exact>(token);
             let buffered = serde_json::from_value::<Exact>(Value::Number(number.clone()));
             let from_number = decimal::deserialize(number.clone());
+
             if arbitrary_precision() || number.is_i64() || number.is_u64() {
                 assert_eq!(direct.unwrap(), Exact(expected));
                 assert_eq!(

@@ -57,13 +57,21 @@ pub enum HyperliquidBookFeed {
 /// Configuration for the Hyperliquid data client.
 ///
 /// The `stale_stream_*` options control the stream health monitor. With recovery
-/// enabled, a stale stream is warned about first, then acted on once per recovery
-/// cooldown. A stale order book delta stream, including depth that shares its stream,
-/// starts shared book recovery, which resubscribes until a fresh snapshot arrives.
-/// Depth-only and BBO streams receive a targeted resubscribe (preserving the original
-/// `l2Book` options) and escalate to a full WebSocket reconnect after
-/// `stale_stream_max_targeted_resubscribes` failed attempts. Fresh data resets the ladder. See the Hyperliquid integration guide
-/// ("Stream health and recovery") for details.
+/// enabled, the monitor warns on the first stale check and acts once per recovery
+/// cooldown while the stream remains stale.
+///
+/// Stale compact `l2` books, including depth-only, and stale `l2Book` streams with
+/// delta subscriptions, including depth that shares those streams, use per-book
+/// recovery. The client resubscribes until a fresh snapshot arrives.
+///
+/// Stale depth-only `l2Book` streams and stale BBO streams receive targeted
+/// resubscriptions. `l2Book` resubscriptions preserve the original precision options.
+/// The client requests a full WebSocket reconnect after
+/// `stale_stream_max_targeted_resubscribes` attempts without fresh data. Fresh data
+/// resets the recovery ladder.
+///
+/// See [Stream health and recovery](https://nautilustrader.io/docs/nightly/integrations/hyperliquid/#stream-health-and-recovery)
+/// in the Hyperliquid integration guide.
 #[derive(Clone, Debug, Serialize, Deserialize, bon::Builder)]
 #[serde(default, deny_unknown_fields)]
 #[cfg_attr(
@@ -117,8 +125,8 @@ pub struct HyperliquidDataClientConfig {
     /// Must be positive for recovery to run.
     #[builder(default = 120)]
     pub stale_stream_recovery_cooldown_secs: u64,
-    /// Targeted resubscribe attempts for a stale depth-only or BBO stream before
-    /// escalating to a full WebSocket reconnect.
+    /// Number of targeted resubscribe attempts before requesting a full WebSocket reconnect
+    /// for a stale depth-only `l2Book` stream or a stale BBO stream.
     #[builder(default = 3)]
     pub stale_stream_max_targeted_resubscribes: u32,
     /// Maximum time to wait for an initial, post-reconnect, or recovery order book
@@ -291,6 +299,13 @@ pub struct HyperliquidExecutionClientConfig {
     /// Refreshes every third of the timeout while the execution WebSocket is active.
     /// `None` leaves the venue schedule unchanged. Shutdown stops refreshing without clearing it.
     pub scheduled_cancel_timeout_secs: Option<u64>,
+    /// Builder dexes covered alongside the default dex for perp execution and reconciliation.
+    ///
+    /// `None` keeps all builder dexes in scope (`reconciliation_dexes` derives dexes from
+    /// cached instruments or recent activity, falling back to all listed builder dexes at the
+    /// 2,000-record history cap). An empty list restricts perp coverage and unfiltered sweeps to
+    /// the default dex only.
+    pub perp_dexes: Option<Vec<String>>,
 }
 
 #[cfg(feature = "python")]
@@ -313,6 +328,7 @@ nautilus_core::impl_pyo3_config_getters!(HyperliquidExecutionClientConfig {
     ws_post_timeout_secs: u64,
     transport_backend: TransportBackend,
     scheduled_cancel_timeout_secs: Option<u64>,
+    perp_dexes: Option<Vec<String>>,
 });
 
 impl Default for HyperliquidExecutionClientConfig {
@@ -334,6 +350,10 @@ impl HyperliquidExecutionClientConfig {
             anyhow::bail!(
                 "scheduled_cancel_timeout_secs must be at least 15 and fit in milliseconds"
             );
+        }
+
+        if let Some(dexes) = &self.perp_dexes {
+            normalize_perp_dexes(dexes)?;
         }
 
         Ok(())
@@ -363,6 +383,23 @@ impl HyperliquidExecutionClientConfig {
             .clone()
             .unwrap_or_else(|| info_url(self.environment).to_string())
     }
+}
+
+pub(crate) fn normalize_perp_dexes(dexes: &[String]) -> anyhow::Result<Vec<String>> {
+    let mut normalized = Vec::with_capacity(dexes.len());
+    for dex in dexes {
+        let trimmed = dex.trim();
+        anyhow::ensure!(
+            !trimmed.is_empty(),
+            "Execution perp_dexes entries must not be empty"
+        );
+        anyhow::ensure!(
+            !trimmed.contains(':'),
+            "Execution perp_dexes entries must be builder dex names without ':'"
+        );
+        normalized.push(trimmed.to_string());
+    }
+    Ok(normalized)
 }
 
 #[cfg(test)]
@@ -575,5 +612,39 @@ book_snapshot_timeout_secs = 4
 
         assert!(debug.contains(REDACTED));
         assert!(!debug.contains("0123456789abcdef"));
+    }
+
+    #[rstest]
+    fn test_exec_config_perp_dexes_default_and_toml() {
+        let defaults = HyperliquidExecutionClientConfig::default();
+        assert_eq!(defaults.perp_dexes, None);
+
+        let default_only: HyperliquidExecutionClientConfig =
+            toml::from_str("perp_dexes = []").unwrap();
+        assert_eq!(default_only.perp_dexes, Some(Vec::new()));
+        default_only.validate().unwrap();
+
+        let builder_dexes: HyperliquidExecutionClientConfig =
+            toml::from_str("perp_dexes = ['xyz', 'flx']").unwrap();
+        assert_eq!(
+            builder_dexes.perp_dexes,
+            Some(vec!["xyz".to_string(), "flx".to_string()])
+        );
+        builder_dexes.validate().unwrap();
+
+        let restored: HyperliquidExecutionClientConfig =
+            serde_json::from_str(&serde_json::to_string(&builder_dexes).unwrap()).unwrap();
+        assert_eq!(restored.perp_dexes, builder_dexes.perp_dexes);
+    }
+
+    #[rstest]
+    #[case::empty(vec![String::new()])]
+    #[case::whitespace(vec!["  ".to_string()])]
+    #[case::colon(vec!["xyz:XYZ100".to_string()])]
+    fn test_exec_config_perp_dexes_rejects_invalid_entries(#[case] dexes: Vec<String>) {
+        let config = HyperliquidExecutionClientConfig::builder()
+            .perp_dexes(dexes)
+            .build();
+        assert!(config.validate().is_err());
     }
 }

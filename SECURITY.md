@@ -59,6 +59,9 @@ We only support the latest version of NautilusTrader. If you are using an older
 version, it is possible that vulnerabilities may have been fixed in a later
 release.
 
+As an exception, the legacy v1 line on `develop_v1` receives critical security backports for
+approximately three months after the v2 cutover. See the [migration guide](MIGRATION_V2.md).
+
 ## Bug Bounty Program
 
 At this time, we do not have a formal bug bounty program. We
@@ -99,19 +102,17 @@ The sections below detail the controls at each layer of that lifecycle.
   community time to detect and quarantine compromised releases. Development tools are pinned to
   explicit versions across `.nautilus-engineering/tools.toml`, `tools.toml`, `Cargo.toml`, and
   related manifests, and version bumps are reviewed during security audits.
-- **Reviewed GitHub Actions cooldown exception**: `step-security/harden-runner` v2.22.3 at commit
-  `46b06cea07f9e64621fdf066ba77ac6915163d43` is approved before the normal 14-day window.
-  The [release](https://github.com/step-security/harden-runner/releases/tag/v2.22.3) fixes GitHub's
-  DNS/proxy experiment blocking allowed connections.
-  Repeated failures prevent CI and release recovery, which justifies early adoption. The review covers
-  the DNS/proxy fix and verifies published Linux agent checksums. Only this commit's age check is exempt;
-  tag/SHA validation, release metadata checks, egress block mode, and endpoint allowlists remain enforced.
-  All other commits retain the 14-day cooldown.
+- Adopt **GitHub Actions releases** at least 14 complete days after publication. Pin each external
+  action to the release tag's full commit SHA and record its source URL and tag.
 - **Container image cooldowns**: Require images to be at least 7 days old unless an exception is
   explicitly reviewed. Measure age from `created` in the image configuration for the exact
   pinned digest, not the bundled software release date or tag update time. For multi-architecture indexes,
   use the newest `created` timestamp among the target-platform images. Rebuilding an image restarts
   its cooldown.
+  Official Rust toolchain images (`public.ecr.aws/docker/library/rust`) are exempt so that stable Rust
+  releases can be adopted as soon as their images are published. Each minor release spends six weeks
+  in beta before it becomes stable, and patch releases carry only targeted fixes. That testing does
+  not cover the image build, which is an accepted trade-off. Pin these images by digest like any other.
 - **Wheel-only Python installs**: The `no-build-package` list in `[tool.uv]` enumerates every
   third-party package locked in `python/uv.lock` and forbids `uv` from building any of them from source.
   In normal operation uv prefers wheels, so the setting is a no-op; it kicks in only if a listed
@@ -263,6 +264,9 @@ gh attestation verify nautilus_trader-*.tar.gz \
   --cert-identity-regex "$IDENTITY" \
   --cert-oidc-issuer "$ISSUER"
 ```
+
+To verify a `develop` development wheel, add `develop` to the branch group in `IDENTITY`:
+`(master|nightly|develop)`.
 
 If a release finishes publication using retained build artifacts, its release notes include an additional
 verification command with `--predicate-type` for the publication recovery attestation. Use that command

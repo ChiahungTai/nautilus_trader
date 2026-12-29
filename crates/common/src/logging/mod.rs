@@ -149,9 +149,28 @@ pub fn ensure_logging_initialized() -> bool {
     crate::logging::logger::is_running()
 }
 
-/// Sets the logging subsystem to bypass mode.
+/// Suppresses new log output without stopping the writer.
+///
+/// Use [`logging_sync_to_disk`] to flush queued records during bypass. Calls to
+/// `log::logger().flush()` skip the flush while bypass is active. Armed shutdown-on-error
+/// handling can still trigger.
+///
+/// To start muted, call this before logger initialization with `LoggerConfig::bypass_logging`
+/// set to `false` so the writer starts. Initializing with `bypass_logging` set to `true` skips
+/// writer creation, so [`logging_clear_bypass`] cannot resume output. A failed initialization
+/// leaves bypass set.
 pub fn logging_set_bypass() {
     LOGGING_BYPASSED.store(true, Ordering::Relaxed);
+}
+
+/// Clears bypass and resumes output through the configured log writer and filters.
+///
+/// Returns `true` if the logger has a running writer in this process, even if bypass is already
+/// clear. Returns `false` without changing bypass before initialization, for a logger without a
+/// local writer, or after [`logging_shutdown`].
+#[must_use]
+pub fn logging_clear_bypass() -> bool {
+    logger::clear_bypass()
 }
 
 /// Shuts down the logging subsystem.
@@ -262,6 +281,7 @@ pub fn parse_level_filter_str(s: &str) -> anyhow::Result<LevelFilter> {
     if log_level_str == "WARNING" {
         log_level_str = "WARN".to_string();
     }
+
     LevelFilter::from_str(&log_level_str)
         .map_err(|_| anyhow::anyhow!("Invalid log level string: '{s}'"))
 }
@@ -278,9 +298,11 @@ pub fn parse_component_levels(
 
     for (key, value) in original_map.unwrap_or_default() {
         let ustr_key = Ustr::from(&key);
+
         let s = value.as_str().ok_or_else(|| {
             anyhow::anyhow!("Component log level for '{key}' must be a string, was: {value}")
         })?;
+
         let lvl = parse_level_filter_str(s)?;
         new_map.insert(ustr_key, lvl);
     }

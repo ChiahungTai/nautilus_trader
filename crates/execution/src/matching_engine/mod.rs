@@ -20,6 +20,7 @@ pub mod ids_generator;
 pub mod inflight;
 pub mod orders;
 
+mod book;
 mod settlement;
 mod spread;
 
@@ -48,14 +49,14 @@ use nautilus_common::{
 use nautilus_core::{UUID4, UnixNanos, correctness::CorrectnessResult};
 use nautilus_model::{
     data::{
-        Bar, BarType, InstrumentClose, MarkPriceUpdate, OrderBookDelta, OrderBookDeltas,
-        OrderBookDepth, QuoteTick, TradeTick,
+        Bar, BarType, InstrumentClose, MarkPriceUpdate, OrderBookDelta, QuoteTick, TradeTick,
+        bar::BarTickSizes,
         order::{BookOrder, OrderId},
     },
     enums::{
-        AccountType, AggregationSource, AggressorSide, BookAction, BookType, ContingencyType,
-        InstrumentCloseType, LiquiditySide, MarketStatus, MarketStatusAction, OmsType, OrderSide,
-        OrderStatus, OrderType, PositionSide, PriceType, RecordFlag, TimeInForce, TriggerType,
+        AccountType, AggressorSide, BookAction, BookType, ContingencyType, InstrumentCloseType,
+        LiquiditySide, MarketStatus, MarketStatusAction, OmsType, OrderSide, OrderStatus,
+        OrderType, PositionSide, PriceType, RecordFlag, TimeInForce, TriggerType,
     },
     events::{
         OrderAccepted, OrderCancelRejected, OrderCanceled, OrderEventAny, OrderExpired,
@@ -67,7 +68,7 @@ use nautilus_model::{
         VenueOrderId,
     },
     instruments::{Instrument, InstrumentAny},
-    orderbook::{BookLevel, OrderBook},
+    orderbook::OrderBook,
     orders::{MarketOrder, Order, OrderAny, OrderCore},
     position::{Position, PositionReplayEvent},
     types::{
@@ -81,12 +82,14 @@ use rust_decimal::{Decimal, RoundingStrategy};
 use ustr::Ustr;
 
 use self::{
+    book::{ConsumptionJournal, L3Consumption, ReopenPrices, TouchObservation},
     config::{OrderMatchingEngineConfig, OrderPriorityResetPolicy},
     ids_generator::IdsGenerator,
     inflight::InflightOrders,
     orders::{MatchingOrders, OtoCommand},
 };
 use crate::{
+    engine::netting_position_id,
     matching::{MatchAction, OrderMatchingCore, RestingOrder},
     models::{
         fee::{FeeModel, FeeModelHandle},
@@ -142,6 +145,7 @@ pub struct OrderMatchingEngine {
     trade_consumption: QuantityRaw,
     bid_consumption: IndexMap<PriceRaw, (QuantityRaw, QuantityRaw)>,
     ask_consumption: IndexMap<PriceRaw, (QuantityRaw, QuantityRaw)>,
+    l3_consumption: L3Consumption,
     bid_touch: TouchObservation,
     ask_touch: TouchObservation,
     queue_pending: IndexMap<ClientOrderId, PriceRaw>,
@@ -151,9 +155,8 @@ pub struct OrderMatchingEngine {
     queue_ids_by_price: IndexMap<PriceRaw, IndexSet<ClientOrderId>>,
     queue_excess: IndexMap<ClientOrderId, QuantityRaw>,
     queue_id_scratch: Vec<ClientOrderId>,
-    queue_pending_scratch: Vec<(ClientOrderId, PriceRaw)>,
     queue_stale_scratch: Vec<ClientOrderId>,
-    queue_entry_scratch: Vec<(ClientOrderId, QuantityRaw, QuantityRaw)>,
+    queue_trade_entries: Vec<(ClientOrderId, QuantityRaw, QuantityRaw)>,
     prev_bid_price_raw: PriceRaw,
     prev_ask_price_raw: PriceRaw,
     tob_initialized: bool,
@@ -161,6 +164,7 @@ pub struct OrderMatchingEngine {
     last_quote_ask: Option<Price>,
     trailing_reopen_prices: ReopenPrices,
     precision_mismatch_streak: u32,
+    skipped_precision_mismatch: u64,
     instrument_close: Option<InstrumentClose>,
 
     // Retains the venue status while expiration blocks trading pending resolution
@@ -244,6 +248,7 @@ impl OrderMatchingEngine {
             trade_consumption: 0,
             bid_consumption: IndexMap::new(),
             ask_consumption: IndexMap::new(),
+            l3_consumption: L3Consumption::default(),
             bid_touch: TouchObservation::default(),
             ask_touch: TouchObservation::default(),
             queue_pending: IndexMap::new(),
@@ -253,9 +258,8 @@ impl OrderMatchingEngine {
             queue_ids_by_price: IndexMap::new(),
             queue_excess: IndexMap::new(),
             queue_id_scratch: Vec::new(),
-            queue_pending_scratch: Vec::new(),
             queue_stale_scratch: Vec::new(),
-            queue_entry_scratch: Vec::new(),
+            queue_trade_entries: Vec::new(),
             prev_bid_price_raw: 0,
             prev_ask_price_raw: 0,
             tob_initialized: false,
@@ -263,6 +267,7 @@ impl OrderMatchingEngine {
             last_quote_ask: None,
             trailing_reopen_prices: ReopenPrices::default(),
             precision_mismatch_streak: 0,
+            skipped_precision_mismatch: 0,
             instrument_close: None,
             pending_resolution: None,
             expiration_processed: false,
@@ -342,35 +347,14 @@ impl OrderMatchingEngine {
         self.orders
             .reset(self.instrument.id(), &self.cache.borrow());
         self.core.reset();
-        self.target_bid = None;
-        self.target_ask = None;
-        self.target_last = None;
+        self.reset_market_tracking();
         self.last_trade_size = None;
-        self.l1_trade_size = None;
-        self.trade_consumption = 0;
-        self.bid_consumption.clear();
-        self.ask_consumption.clear();
-        self.bid_touch = TouchObservation::default();
-        self.ask_touch = TouchObservation::default();
-        self.queue_pending.clear();
-        self.queue_ahead_orders.clear();
-        self.queue_ahead_total.clear();
         self.queue_snapshot_in_progress = false;
-        self.queue_ids_by_price.clear();
-        self.queue_excess.clear();
         self.queue_id_scratch.clear();
-        self.queue_pending_scratch.clear();
         self.queue_stale_scratch.clear();
-        self.queue_entry_scratch.clear();
-        self.prev_bid_price_raw = 0;
-        self.prev_ask_price_raw = 0;
-        self.tob_initialized = false;
-        self.last_quote_bid = None;
-        self.last_quote_ask = None;
+        self.queue_trade_entries.clear();
         self.trailing_reopen_prices = ReopenPrices::default();
-        self.last_bar_bid = None;
-        self.last_bar_ask = None;
-        self.precision_mismatch_streak = 0;
+        self.skipped_precision_mismatch = 0;
         self.instrument_close = None;
         self.market_status = MarketStatus::Open;
         self.pending_resolution = None;
@@ -381,277 +365,6 @@ impl OrderMatchingEngine {
         self.ids_generator.reset();
 
         log::info!("Reset {}", self.instrument.id());
-    }
-
-    fn apply_liquidity_consumption(
-        &mut self,
-        mut fills: Vec<(Price, Quantity)>,
-        order: &OrderAny,
-        leaves_qty: Quantity,
-        book_prices: Option<&[Price]>,
-        trade_size: Option<QuantityRaw>,
-        mut journal: Option<&mut ConsumptionJournal>,
-    ) -> Vec<(Price, Quantity)> {
-        if !self.config.liquidity_consumption {
-            return fills;
-        }
-
-        let mut adjusted_len = 0;
-
-        let mut remaining_qty = trade_size.map_or(leaves_qty.raw(), |trade_size| {
-            leaves_qty
-                .raw()
-                .min(trade_size.saturating_sub(self.trade_consumption))
-        });
-
-        for fill_idx in 0..fills.len() {
-            if remaining_qty == 0 {
-                break;
-            }
-
-            let (price, qty) = fills[fill_idx];
-
-            // Use book_price for consumption tracking (original price before MAKER adjustment),
-            // but use price (potentially adjusted) for the output fill.
-            let book_price = book_prices
-                .and_then(|bp| bp.get(fill_idx).copied())
-                .unwrap_or(price);
-
-            let adjusted_qty_raw = self.consume_book_level(
-                order.order_side(),
-                book_price,
-                qty,
-                remaining_qty,
-                journal.as_deref_mut(),
-            );
-
-            if adjusted_qty_raw == 0 {
-                continue;
-            }
-
-            remaining_qty -= adjusted_qty_raw;
-            if trade_size.is_some() {
-                self.trade_consumption += adjusted_qty_raw;
-            }
-
-            let adjusted_qty = Quantity::from_raw(adjusted_qty_raw, qty.precision);
-            fills[adjusted_len] = (price, adjusted_qty);
-            adjusted_len += 1;
-
-            if order.order_type() == OrderType::MarketToLimit && order.filled_qty().is_zero() {
-                break;
-            }
-        }
-
-        fills.truncate(adjusted_len);
-        fills
-    }
-
-    fn consume_book_level(
-        &mut self,
-        order_side: OrderSide,
-        book_price: Price,
-        qty: Quantity,
-        remaining_qty: QuantityRaw,
-        journal: Option<&mut ConsumptionJournal>,
-    ) -> QuantityRaw {
-        let book_price_raw = book_price.raw();
-        let level_size = self
-            .book
-            .get_quantity_at_level(book_price, order_side, qty.precision);
-
-        let consumption = match order_side {
-            OrderSide::Buy => &mut self.ask_consumption,
-            OrderSide::Sell => &mut self.bid_consumption,
-        };
-
-        if let Some(journal) = journal {
-            journal
-                .levels
-                .push((book_price_raw, consumption.get(&book_price_raw).copied()));
-        }
-
-        let (original_size, consumed) = consumption
-            .entry(book_price_raw)
-            .or_insert((level_size.raw(), 0));
-
-        // Reset consumption when book size changes (fresh data)
-        if *original_size != level_size.raw() {
-            *original_size = level_size.raw();
-            *consumed = 0;
-        }
-
-        let available = original_size.saturating_sub(*consumed);
-        let adjusted_qty_raw = min(min(qty.raw(), available), remaining_qty);
-        *consumed += adjusted_qty_raw;
-        adjusted_qty_raw
-    }
-
-    /// Starts a journal of the liquidity consumption a FOK fill attempt changes.
-    ///
-    /// Consumption is applied while fills are determined, before FOK completeness
-    /// is known, so a canceled FOK must revert the journal to leave the liquidity
-    /// available for subsequent orders. The journal records only the levels the
-    /// attempt crosses, so its cost does not grow with the consumption maps.
-    fn fok_consumption_journal(&self, order: &OrderAny) -> Option<ConsumptionJournal> {
-        if !self.config.liquidity_consumption || order.time_in_force() != TimeInForce::Fok {
-            return None;
-        }
-
-        Some(ConsumptionJournal {
-            order_side: order.order_side(),
-            trade_consumption: self.trade_consumption,
-            levels: Vec::new(),
-        })
-    }
-
-    fn revert_consumption_journal(&mut self, journal: ConsumptionJournal) {
-        self.trade_consumption = journal.trade_consumption;
-
-        let consumption = match journal.order_side {
-            OrderSide::Buy => &mut self.ask_consumption,
-            OrderSide::Sell => &mut self.bid_consumption,
-        };
-
-        // Undo in reverse so the earliest prior value of each level wins, and levels
-        // the attempt inserted are removed from the end, restoring the original order
-        for (price_raw, prior) in journal.levels.into_iter().rev() {
-            match prior {
-                Some(prior) => {
-                    consumption.insert(price_raw, prior);
-                }
-                None => {
-                    consumption.shift_remove(&price_raw);
-                }
-            }
-        }
-    }
-
-    fn is_fok_unfillable(
-        &self,
-        order: &OrderAny,
-        fills: &[(Price, Quantity)],
-        required_qty: Quantity,
-    ) -> bool {
-        if order.time_in_force() != TimeInForce::Fok {
-            return false;
-        }
-
-        let mut total_size = Quantity::zero(order.quantity().precision);
-        let initial_market_to_limit =
-            order.order_type() == OrderType::MarketToLimit && order.filled_qty().is_zero();
-        let mut first_price = None;
-
-        for &(fill_px, fill_qty) in fills {
-            if let Some(fill_px) = self.normalize_price_for_current_instrument(fill_px)
-                && let Some(fill_qty) = self.normalize_quantity_for_current_instrument(fill_qty)
-            {
-                if initial_market_to_limit {
-                    if fill_qty.is_zero() {
-                        continue;
-                    }
-
-                    if first_price.is_some_and(|price| price != fill_px) {
-                        break;
-                    }
-
-                    first_price = Some(fill_px);
-                }
-
-                total_size = total_size.add(fill_qty);
-            }
-        }
-
-        required_qty > total_size
-    }
-
-    fn seed_trade_consumption(
-        &mut self,
-        trade_price_raw: PriceRaw,
-        trade_size_raw: QuantityRaw,
-        trade_ts_event: UnixNanos,
-        aggressor_side: AggressorSide,
-    ) {
-        if trade_size_raw == 0 {
-            return;
-        }
-
-        // If the book was updated after the trade's event time, depth deltas usually
-        // already reflect this trade's consumed volume, skip to avoid double-counting,
-        // but an update at another L2 level also advances `ts_last`, so a trade at a
-        // best price not restated since the trade still consumes that level (a trade
-        // through several levels is skipped, the book no longer shows what it took).
-        if self.book.ts_last > trade_ts_event {
-            let touch = match aggressor_side {
-                AggressorSide::Buy => &self.ask_touch,
-                AggressorSide::Sell => &self.bid_touch,
-                AggressorSide::NoAggressor => return,
-            };
-
-            if self.book_type != BookType::L2_MBP
-                || !touch.predates(trade_price_raw, trade_ts_event)
-            {
-                return;
-            }
-        }
-
-        let book = &self.book;
-
-        let consumption = match aggressor_side {
-            AggressorSide::Buy => &mut self.ask_consumption,
-            AggressorSide::Sell => &mut self.bid_consumption,
-            AggressorSide::NoAggressor => return,
-        };
-
-        let mut remaining = trade_size_raw;
-
-        match aggressor_side {
-            AggressorSide::Buy => {
-                for level in book
-                    .asks(None)
-                    .take_while(|level| level.price.value.raw() <= trade_price_raw)
-                {
-                    Self::consume_trade_level(consumption, &mut remaining, level);
-                    if remaining == 0 {
-                        break;
-                    }
-                }
-            }
-            AggressorSide::Sell => {
-                for level in book
-                    .bids(None)
-                    .take_while(|level| level.price.value.raw() >= trade_price_raw)
-                {
-                    Self::consume_trade_level(consumption, &mut remaining, level);
-                    if remaining == 0 {
-                        break;
-                    }
-                }
-            }
-            AggressorSide::NoAggressor => unreachable!(),
-        }
-    }
-
-    fn consume_trade_level(
-        consumption: &mut IndexMap<PriceRaw, (QuantityRaw, QuantityRaw)>,
-        remaining: &mut QuantityRaw,
-        level: &BookLevel,
-    ) {
-        let level_size = level.size_raw();
-        let entry = consumption
-            .entry(level.price.value.raw())
-            .or_insert((level_size, 0));
-
-        // Reconcile stale level size to prevent reset in apply_liquidity_consumption
-        if entry.0 != level_size {
-            entry.0 = level_size;
-            entry.1 = 0;
-        }
-
-        let available = level_size.saturating_sub(entry.1);
-        let consume = min(*remaining, available);
-        entry.1 += consume;
-        *remaining -= consume;
     }
 
     /// Sets the fill model for the matching engine.
@@ -730,7 +443,9 @@ impl OrderMatchingEngine {
             .shift_remove(&client_order_id)
             .map(|(price_raw, _)| price_raw);
         self.queue_ahead_orders.shift_remove(&client_order_id);
-        self.queue_excess.shift_remove(&client_order_id);
+        if let Some(unused_raw) = self.queue_excess.shift_remove(&client_order_id) {
+            self.release_queue_excess(client_order_id, unused_raw);
+        }
 
         for price_raw in [pending_price, ahead_price].into_iter().flatten() {
             let remove_price = self
@@ -769,7 +484,7 @@ impl OrderMatchingEngine {
         self.queue_excess.clear();
 
         let keys = self.take_queue_ids_at_price(price_raw);
-        let mut entries = Self::take_cleared(&mut self.queue_entry_scratch);
+        let mut entries = Self::take_cleared(&mut self.queue_trade_entries);
         let mut stale = Self::take_cleared(&mut self.queue_stale_scratch);
 
         for client_order_id in keys.iter().copied() {
@@ -835,41 +550,17 @@ impl OrderMatchingEngine {
         // Sort by queue position (earliest first) for shared budget allocation
         entries.sort_by_key(|&(_, ahead, _)| ahead);
 
-        let mut remaining = trade_size_raw;
-        let mut prev_position: QuantityRaw = 0;
-
+        let mut allocation = QueueAllocation::new(trade_size_raw);
         for (client_order_id, ahead_raw, leaves_raw) in &entries {
-            if remaining == 0 {
-                let new_ahead = ahead_raw.saturating_sub(trade_size_raw);
-                self.reduce_queue_ahead(*client_order_id, price_raw, *ahead_raw, new_ahead);
-                if new_ahead == 0 {
-                    // Queue cleared but no trade volume left for this order
-                    self.queue_excess.insert(*client_order_id, 0);
-                }
-
-                continue;
+            let (new_ahead, excess) = allocation.allocate(*ahead_raw, *leaves_raw);
+            self.reduce_queue_ahead(*client_order_id, price_raw, *ahead_raw, new_ahead);
+            if let Some(excess) = excess {
+                self.queue_excess.insert(*client_order_id, excess);
             }
-
-            // Consume the gap between previous position and this order's depth
-            let gap = ahead_raw.saturating_sub(prev_position);
-            let queue_consumed = remaining.min(gap);
-            remaining -= queue_consumed;
-
-            if remaining == 0 && queue_consumed < gap {
-                let new_ahead = ahead_raw.saturating_sub(trade_size_raw);
-                self.reduce_queue_ahead(*client_order_id, price_raw, *ahead_raw, new_ahead);
-                continue;
-            }
-
-            self.reduce_queue_ahead(*client_order_id, price_raw, *ahead_raw, 0);
-            let excess = remaining.min(*leaves_raw);
-            self.queue_excess.insert(*client_order_id, excess);
-            remaining -= excess;
-            prev_position = ahead_raw + excess;
         }
 
         self.queue_id_scratch = keys;
-        self.queue_entry_scratch = entries;
+        self.queue_trade_entries = entries;
         self.queue_stale_scratch = stale;
     }
 
@@ -913,6 +604,46 @@ impl OrderMatchingEngine {
         }
     }
 
+    // Reallocates the trade as if the order had only asked for the volume it used, which passes
+    // the rest to the orders queued behind it
+    fn release_queue_excess(&mut self, client_order_id: ClientOrderId, unused_raw: QuantityRaw) {
+        if unused_raw == 0 {
+            return;
+        }
+
+        let Some(trade_size) = self.last_trade_size else {
+            return;
+        };
+
+        let Some(index) = self
+            .queue_trade_entries
+            .iter()
+            .position(|(id, _, _)| *id == client_order_id)
+        else {
+            return;
+        };
+
+        let mut prior = QueueAllocation::new(trade_size.raw());
+        let mut revised = QueueAllocation::new(trade_size.raw());
+
+        for (i, (id, ahead_raw, leaves_raw)) in self.queue_trade_entries.iter_mut().enumerate() {
+            let prior_excess = prior.allocate(*ahead_raw, *leaves_raw).1.unwrap_or(0);
+            let excess = self.queue_excess.get_mut(id);
+
+            if i == index {
+                *leaves_raw = prior_excess.saturating_sub(unused_raw);
+            } else if excess.is_none() && !self.core.order_exists(*id) {
+                // An order that already closed keeps only what it used
+                *leaves_raw = prior_excess;
+            }
+
+            let revised_excess = revised.allocate(*ahead_raw, *leaves_raw).1.unwrap_or(0);
+            if let Some(excess) = excess {
+                *excess += revised_excess.saturating_sub(prior_excess);
+            }
+        }
+    }
+
     fn determine_trade_fill_qty(&self, order: &OrderAny) -> Option<QuantityRaw> {
         if !self.config.queue_position {
             return Some(order.leaves_qty().raw());
@@ -920,8 +651,11 @@ impl OrderMatchingEngine {
 
         let client_order_id = order.client_order_id();
 
-        // Block fills for L1 orders pending a deferred snapshot
-        if self.queue_pending.contains_key(&client_order_id) {
+        // Block fills while an L1 order's deferred snapshot is pending at its current price
+        if let Some(&pending_price_raw) = self.queue_pending.get(&client_order_id)
+            && let Some(order_price) = order.price()
+            && order_price.raw() == pending_price_raw
+        {
             return None;
         }
 
@@ -985,7 +719,8 @@ impl OrderMatchingEngine {
         let price_precision = self.instrument.price_precision();
 
         for (client_order_id, price_raw, ahead_raw) in tracked {
-            let Some(order_side) = self.queue_order_side(client_order_id) else {
+            let Some(order_side) = Self::queue_order_side(&self.cache.borrow(), client_order_id)
+            else {
                 stale.push(client_order_id);
                 continue;
             };
@@ -998,11 +733,7 @@ impl OrderMatchingEngine {
             let rebased_raw = ahead_raw.min(visible_raw);
 
             if self.book_type == BookType::L3_MBO {
-                let previous_orders = self
-                    .queue_ahead_orders
-                    .get(&client_order_id)
-                    .cloned()
-                    .unwrap_or_default();
+                let previous_orders = self.queue_ahead_orders.get(&client_order_id);
                 let mut orders_ahead = IndexMap::new();
                 let mut total_raw = 0;
 
@@ -1010,11 +741,12 @@ impl OrderMatchingEngine {
                     .book
                     .get_orders_at_level(price, OrderCore::opposite_side(order_side))
                 {
-                    if !previous_orders.contains_key(&book_order.order_id) {
+                    let Some(&previous_size_raw) =
+                        previous_orders.and_then(|orders| orders.get(&book_order.order_id))
+                    else {
                         continue;
-                    }
+                    };
 
-                    let previous_size_raw = previous_orders[&book_order.order_id];
                     let size_raw = previous_size_raw.min(book_order.size.raw());
                     orders_ahead.insert(book_order.order_id, size_raw);
                     total_raw += size_raw;
@@ -1154,7 +886,7 @@ impl OrderMatchingEngine {
                 continue;
             }
 
-            let Some(side) = self.queue_order_side(client_order_id) else {
+            let Some(side) = Self::queue_order_side(&self.cache.borrow(), client_order_id) else {
                 stale.push(client_order_id);
                 continue;
             };
@@ -1218,85 +950,42 @@ impl OrderMatchingEngine {
         new_size_raw: QuantityRaw,
         order_side: OrderSide,
     ) {
-        let mut keys = Self::take_cleared(&mut self.queue_id_scratch);
-        keys.extend(self.queue_ahead_total.keys().copied());
-        let mut stale = Self::take_cleared(&mut self.queue_stale_scratch);
-
-        for client_order_id in keys.iter().copied() {
-            let Some(&(order_price_raw, ahead_raw)) = self.queue_ahead_total.get(&client_order_id)
-            else {
-                continue;
-            };
-
-            let Some(side) = self.queue_order_side(client_order_id) else {
-                stale.push(client_order_id);
-                continue;
-            };
-
+        // BUY orders crossed when bid drops below order price
+        // SELL orders crossed when ask rises above order price
+        let snapshot = |side, order_price_raw| {
             if side != order_side {
-                continue;
+                None
+            } else if Self::queue_price_crossed(side, order_price_raw, new_price_raw) {
+                Some(0)
+            } else {
+                (order_price_raw == new_price_raw).then_some(new_size_raw)
+            }
+        };
+
+        if !self.queue_ahead_total.is_empty() {
+            let mut stale = Self::take_cleared(&mut self.queue_stale_scratch);
+            let cache = self.cache.borrow();
+            for (id, (price_raw, ahead_raw)) in &mut self.queue_ahead_total {
+                let Some(side) = Self::queue_order_side(&cache, *id) else {
+                    stale.push(*id);
+                    continue;
+                };
+
+                if let Some(size_raw) = snapshot(side, *price_raw) {
+                    *ahead_raw = min(*ahead_raw, size_raw);
+                }
             }
 
-            // BUY orders crossed when bid drops below order price
-            // SELL orders crossed when ask rises above order price
-            let crossed = match order_side {
-                OrderSide::Buy => order_price_raw > new_price_raw,
-                _ => order_price_raw < new_price_raw,
-            };
+            drop(cache);
 
-            if crossed {
-                self.queue_ahead_total
-                    .insert(client_order_id, (order_price_raw, 0));
-            } else if order_price_raw == new_price_raw && ahead_raw > new_size_raw {
-                self.queue_ahead_total
-                    .insert(client_order_id, (order_price_raw, new_size_raw));
-            }
-        }
-
-        for id in stale.drain(..) {
-            self.remove_queue_position(id);
-        }
-
-        let mut pending = Self::take_cleared(&mut self.queue_pending_scratch);
-        pending.extend(
-            self.queue_pending
-                .iter()
-                .map(|(&client_order_id, &price_raw)| (client_order_id, price_raw)),
-        );
-
-        for (client_order_id, order_price_raw) in pending.iter().copied() {
-            let Some(side) = self.queue_order_side(client_order_id) else {
-                stale.push(client_order_id);
-                continue;
-            };
-
-            if side != order_side {
-                continue;
+            for id in stale.drain(..) {
+                self.remove_queue_position(id);
             }
 
-            let crossed = match order_side {
-                OrderSide::Buy => order_price_raw > new_price_raw,
-                _ => order_price_raw < new_price_raw,
-            };
-
-            if crossed {
-                self.queue_pending.shift_remove(&client_order_id);
-                self.queue_ahead_total
-                    .insert(client_order_id, (order_price_raw, 0));
-            } else if order_price_raw == new_price_raw {
-                self.queue_pending.shift_remove(&client_order_id);
-                self.queue_ahead_total
-                    .insert(client_order_id, (order_price_raw, new_size_raw));
-            }
+            self.queue_stale_scratch = stale;
         }
 
-        for id in stale.drain(..) {
-            self.remove_queue_position(id);
-        }
-
-        self.queue_id_scratch = keys;
-        self.queue_pending_scratch = pending;
-        self.queue_stale_scratch = stale;
+        self.resolve_pending_l1_orders(snapshot);
     }
 
     fn resolve_pending_l1_snapshots(
@@ -1320,7 +1009,7 @@ impl OrderMatchingEngine {
                 continue;
             };
 
-            let Some(side) = self.queue_order_side(client_order_id) else {
+            let Some(side) = Self::queue_order_side(&self.cache.borrow(), client_order_id) else {
                 stale.push(client_order_id);
                 continue;
             };
@@ -1348,44 +1037,59 @@ impl OrderMatchingEngine {
     }
 
     fn resolve_pending_on_trade(&mut self, trade_price_raw: PriceRaw) {
-        let mut pending = Self::take_cleared(&mut self.queue_pending_scratch);
-        pending.extend(
-            self.queue_pending
-                .iter()
-                .map(|(&client_order_id, &price_raw)| (client_order_id, price_raw)),
-        );
-        let mut stale = Self::take_cleared(&mut self.queue_stale_scratch);
+        // Trade through a pending level proves the queue was crossed
+        self.resolve_pending_l1_orders(|side, price_raw| {
+            Self::queue_price_crossed(side, price_raw, trade_price_raw).then_some(0)
+        });
+    }
 
-        for (client_order_id, order_price_raw) in pending.iter().copied() {
-            let Some(side) = self.queue_order_side(client_order_id) else {
-                stale.push(client_order_id);
-                continue;
-            };
-
-            // Trade through a pending level proves the queue was crossed
-            let crossed = match side {
-                OrderSide::Buy => trade_price_raw < order_price_raw,
-                OrderSide::Sell => trade_price_raw > order_price_raw,
-            };
-
-            if crossed {
-                self.queue_pending.shift_remove(&client_order_id);
-                self.queue_ahead_total
-                    .insert(client_order_id, (order_price_raw, 0));
-            }
+    fn resolve_pending_l1_orders(
+        &mut self,
+        snapshot: impl Fn(OrderSide, PriceRaw) -> Option<QuantityRaw>,
+    ) {
+        if self.queue_pending.is_empty() {
+            return;
         }
+
+        let mut stale = Self::take_cleared(&mut self.queue_stale_scratch);
+        let cache = self.cache.borrow();
+        self.queue_pending.retain(|id, price_raw| {
+            let Some(side) = Self::queue_order_side(&cache, *id) else {
+                // Leave the price available for remove_queue_position to clear the price index
+                stale.push(*id);
+                return true;
+            };
+
+            let Some(ahead_raw) = snapshot(side, *price_raw) else {
+                return true;
+            };
+
+            self.queue_ahead_total.insert(*id, (*price_raw, ahead_raw));
+            false
+        });
+
+        drop(cache);
 
         for id in stale.drain(..) {
             self.remove_queue_position(id);
         }
 
-        self.queue_pending_scratch = pending;
         self.queue_stale_scratch = stale;
     }
 
-    fn queue_order_side(&self, client_order_id: ClientOrderId) -> Option<OrderSide> {
-        self.cache
-            .borrow()
+    fn queue_price_crossed(
+        side: OrderSide,
+        order_price_raw: PriceRaw,
+        price_raw: PriceRaw,
+    ) -> bool {
+        match side {
+            OrderSide::Buy => price_raw < order_price_raw,
+            OrderSide::Sell => price_raw > order_price_raw,
+        }
+    }
+
+    fn queue_order_side(cache: &Cache, client_order_id: ClientOrderId) -> Option<OrderSide> {
+        cache
             .order_ref(&client_order_id)
             .filter(|order| !order.is_closed())
             .map(|order| order.order_side())
@@ -1395,24 +1099,6 @@ impl OrderMatchingEngine {
         let mut items = mem::take(buf);
         items.clear();
         items
-    }
-
-    #[must_use]
-    /// Returns the best bid price from the order book.
-    pub fn best_bid_price(&self) -> Option<Price> {
-        self.book.best_bid_price()
-    }
-
-    #[must_use]
-    /// Returns the best ask price from the order book.
-    pub fn best_ask_price(&self) -> Option<Price> {
-        self.book.best_ask_price()
-    }
-
-    #[must_use]
-    /// Returns a reference to the internal order book.
-    pub const fn get_book(&self) -> &OrderBook {
-        &self.book
     }
 
     #[must_use]
@@ -1460,23 +1146,6 @@ impl OrderMatchingEngine {
         &self.core
     }
 
-    /// Returns the last price and whether it is stale after reopen.
-    #[must_use]
-    pub const fn last_price_state(&self) -> (Option<Price>, bool) {
-        (self.core.last, self.trailing_reopen_prices.last_stale)
-    }
-
-    /// Seeds the matching core's last price and freshness during recovery.
-    ///
-    /// Preserves a last price the engine has already observed. Seeding does not update the book
-    /// or run matching.
-    pub const fn restore_last_price(&mut self, last: Option<Price>, last_stale: bool) {
-        if self.core.last.is_none() {
-            self.core.last = last;
-            self.trailing_reopen_prices.last_stale = last_stale;
-        }
-    }
-
     pub fn set_fill_at_market(&mut self, value: bool) {
         self.fill_at_market = value;
     }
@@ -1519,28 +1188,7 @@ impl OrderMatchingEngine {
             self.core
                 .update_price_increment(instrument.price_increment());
             self.book.reset();
-            self.l1_trade_size = None;
-            self.trade_consumption = 0;
-            self.bid_consumption.clear();
-            self.ask_consumption.clear();
-            self.bid_touch = TouchObservation::default();
-            self.ask_touch = TouchObservation::default();
-            self.queue_pending.clear();
-            self.queue_ahead_orders.clear();
-            self.queue_ahead_total.clear();
-            self.queue_ids_by_price.clear();
-            self.queue_excess.clear();
-            self.prev_bid_price_raw = 0;
-            self.prev_ask_price_raw = 0;
-            self.tob_initialized = false;
-            self.last_quote_bid = None;
-            self.last_quote_ask = None;
-            self.precision_mismatch_streak = 0;
-            self.target_bid = None;
-            self.target_ask = None;
-            self.target_last = None;
-            self.last_bar_bid = None;
-            self.last_bar_ask = None;
+            self.reset_market_tracking();
             self.core.bid = None;
             self.core.ask = None;
             self.core.last = None;
@@ -1559,6 +1207,32 @@ impl OrderMatchingEngine {
         }
 
         Ok(())
+    }
+
+    fn reset_market_tracking(&mut self) {
+        self.l1_trade_size = None;
+        self.trade_consumption = 0;
+        self.bid_consumption.clear();
+        self.ask_consumption.clear();
+        self.l3_consumption = L3Consumption::default();
+        self.bid_touch = TouchObservation::default();
+        self.ask_touch = TouchObservation::default();
+        self.queue_pending.clear();
+        self.queue_ahead_orders.clear();
+        self.queue_ahead_total.clear();
+        self.queue_ids_by_price.clear();
+        self.queue_excess.clear();
+        self.prev_bid_price_raw = 0;
+        self.prev_ask_price_raw = 0;
+        self.tob_initialized = false;
+        self.last_quote_bid = None;
+        self.last_quote_ask = None;
+        self.precision_mismatch_streak = 0;
+        self.target_bid = None;
+        self.target_ask = None;
+        self.target_last = None;
+        self.last_bar_bid = None;
+        self.last_bar_ask = None;
     }
 
     fn check_price_precision(&self, actual: u8, field: &str) -> anyhow::Result<()> {
@@ -1585,12 +1259,19 @@ impl OrderMatchingEngine {
         Ok(())
     }
 
+    /// Returns the number of market data events skipped for precision mismatches since reset.
+    #[must_use]
+    pub const fn skipped_precision_mismatch(&self) -> u64 {
+        self.skipped_precision_mismatch
+    }
+
     fn log_precision_mismatch(
         &mut self,
         data_type: &str,
         instrument_id: InstrumentId,
         err: &anyhow::Error,
     ) {
+        self.skipped_precision_mismatch = self.skipped_precision_mismatch.saturating_add(1);
         self.precision_mismatch_streak = self.precision_mismatch_streak.saturating_add(1);
         let streak = self.precision_mismatch_streak;
 
@@ -1706,309 +1387,6 @@ impl OrderMatchingEngine {
         Some(Quantity::from_raw(quantity.raw(), precision))
     }
 
-    /// Process the venues market for the given order book delta.
-    ///
-    /// # Errors
-    ///
-    /// Returns an error if:
-    /// - Delta order price precision does not match the instrument (for Add/Update actions).
-    /// - Delta order size precision does not match the instrument (for Add/Update actions).
-    /// - Applying the delta to the book fails.
-    pub fn process_order_book_delta(&mut self, delta: &OrderBookDelta) -> anyhow::Result<()> {
-        log::debug!("Processing {delta}");
-
-        // Validate precision for Add and Update actions (Delete/Clear may have NULL_ORDER)
-        if matches!(delta.action, BookAction::Add | BookAction::Update) {
-            self.check_price_precision(delta.order.price.precision, "delta order price")?;
-            self.check_size_precision(delta.order.size.precision, "delta order size")?;
-        }
-
-        // L1 books are driven by top-of-book data only, ignore deltas
-        if self.book_type == BookType::L1_MBP {
-            self.iterate(delta.ts_init, AggressorSide::NoAggressor);
-            return Ok(());
-        }
-
-        let side = self.trailing_delta_side(delta);
-        let update_count = self.book.update_count;
-        self.book.apply_delta(delta)?;
-        self.confirm_trailing_delta_price(delta, side, update_count);
-        self.observe_l2_touches(std::slice::from_ref(delta));
-
-        let is_snapshot = RecordFlag::F_SNAPSHOT.matches(delta.flags);
-        let is_last = RecordFlag::F_LAST.matches(delta.flags);
-        let is_clear = delta.action == BookAction::Clear;
-        let snapshot_complete = is_last && (is_snapshot || self.queue_snapshot_in_progress);
-        if self.config.queue_position {
-            if is_snapshot && !is_last {
-                // Snapshot deltas can arrive as a clear followed by multiple
-                // adds. Rebase only after the final delta so partial snapshots
-                // do not discard the old queue estimate.
-                self.queue_snapshot_in_progress = true;
-            }
-
-            if snapshot_complete {
-                self.queue_snapshot_in_progress = false;
-                self.rebase_queue_positions();
-            } else if is_clear && !is_snapshot {
-                self.rebase_queue_positions();
-            } else if !self.queue_snapshot_in_progress {
-                self.adjust_queue_for_delta(delta);
-            }
-        }
-
-        if self.config.queue_position && (snapshot_complete || (is_clear && !is_snapshot)) {
-            self.seed_tob_baseline();
-        }
-
-        self.iterate(delta.ts_init, AggressorSide::NoAggressor);
-        Ok(())
-    }
-
-    /// Process the venues market for the given order book deltas.
-    ///
-    /// # Errors
-    ///
-    /// Returns an error if:
-    /// - Any delta order price precision does not match the instrument (for Add/Update actions).
-    /// - Any delta order size precision does not match the instrument (for Add/Update actions).
-    /// - Applying the deltas to the book fails.
-    pub fn process_order_book_deltas(&mut self, deltas: &OrderBookDeltas) -> anyhow::Result<()> {
-        log::debug!("Processing {deltas}");
-
-        // Validate precision for Add and Update actions (Delete/Clear may have NULL_ORDER)
-        for delta in &deltas.deltas {
-            if matches!(delta.action, BookAction::Add | BookAction::Update) {
-                self.check_price_precision(delta.order.price.precision, "delta order price")?;
-                self.check_size_precision(delta.order.size.precision, "delta order size")?;
-            }
-        }
-
-        // L1 books are driven by top-of-book data only, ignore deltas
-        if self.book_type == BookType::L1_MBP {
-            self.iterate(deltas.ts_init, AggressorSide::NoAggressor);
-            return Ok(());
-        }
-
-        let update_count = self.book.update_count;
-        let result = self.apply_book_deltas(deltas);
-        if result.is_err() && self.book.update_count != update_count {
-            // A partially applied batch can leave the touch observations stale
-            self.bid_touch = TouchObservation::default();
-            self.ask_touch = TouchObservation::default();
-        }
-
-        result?;
-        self.observe_l2_touches(&deltas.deltas);
-
-        let mut has_snapshot_or_clear = false;
-
-        if self.config.queue_position {
-            for delta in &deltas.deltas {
-                if RecordFlag::F_SNAPSHOT.matches(delta.flags) || delta.action == BookAction::Clear
-                {
-                    has_snapshot_or_clear = true;
-                    break;
-                }
-
-                self.adjust_queue_for_delta(delta);
-            }
-        }
-
-        if self.config.queue_position && has_snapshot_or_clear {
-            self.queue_snapshot_in_progress = false;
-            self.rebase_queue_positions();
-            self.seed_tob_baseline();
-        }
-
-        self.iterate(deltas.ts_init, AggressorSide::NoAggressor);
-        Ok(())
-    }
-
-    /// Updates L2 liquidity consumption state after `deltas` were applied to the book.
-    ///
-    /// Drops the consumption recorded at deleted levels and records the latest event
-    /// time of a delta at each side's best price.
-    fn observe_l2_touches(&mut self, deltas: &[OrderBookDelta]) {
-        if self.book_type != BookType::L2_MBP || !self.config.liquidity_consumption {
-            return;
-        }
-
-        let bid = self.book.best_bid_price();
-        let ask = self.book.best_ask_price();
-        let mut bid_change = None;
-        let mut ask_change = None;
-
-        for delta in deltas {
-            // A deleted level's liquidity is gone, so a level re-added at the same price
-            // is fresh even when its size equals the consumed level's size
-            if delta.action == BookAction::Delete {
-                let price_raw = delta.order.price.raw();
-                match delta.order.side {
-                    Some(OrderSide::Buy) => {
-                        self.bid_consumption.swap_remove(&price_raw);
-                    }
-                    Some(OrderSide::Sell) => {
-                        self.ask_consumption.swap_remove(&price_raw);
-                    }
-                    None => {}
-                }
-            }
-
-            // A clear, or a delta without a side, may have restated either best price
-            let either_side = delta.action == BookAction::Clear || delta.order.side.is_none();
-            if either_side
-                || (delta.order.side == Some(OrderSide::Buy) && bid == Some(delta.order.price))
-            {
-                bid_change = bid_change.max(Some(delta.ts_event));
-            }
-
-            if either_side
-                || (delta.order.side == Some(OrderSide::Sell) && ask == Some(delta.order.price))
-            {
-                ask_change = ask_change.max(Some(delta.ts_event));
-            }
-        }
-
-        self.bid_touch.observe(bid, bid_change, self.book.ts_last);
-        self.ask_touch.observe(ask, ask_change, self.book.ts_last);
-    }
-
-    fn apply_book_deltas(&mut self, deltas: &OrderBookDeltas) -> anyhow::Result<()> {
-        let reopen_pending = !self.trailing_reopen_prices.bids.is_empty()
-            || !self.trailing_reopen_prices.asks.is_empty();
-
-        if deltas.instrument_id == self.book.instrument_id
-            && reopen_pending
-            && deltas.deltas.iter().any(|delta| delta.order.side.is_none())
-        {
-            // Resolve each side before later deltas can change its ambiguity
-            for delta in &deltas.deltas {
-                let side = self.trailing_delta_side(delta);
-                let update_count = self.book.update_count;
-                self.book.apply_delta_unchecked(delta)?;
-                self.confirm_trailing_delta_price(delta, side, update_count);
-            }
-        } else {
-            let update_count = self.book.update_count;
-            self.book.apply_deltas(deltas)?;
-            for delta in &deltas.deltas {
-                self.confirm_trailing_delta_price(delta, delta.order.side, update_count);
-            }
-        }
-
-        Ok(())
-    }
-
-    /// Process the venues market for the given order book depth.
-    ///
-    /// # Errors
-    ///
-    /// Returns an error if:
-    /// - Any bid/ask price precision does not match the instrument.
-    /// - Any bid/ask size precision does not match the instrument.
-    /// - Applying the depth to the book fails.
-    /// - Updating the L1 order book with the top-of-book quote fails.
-    pub fn process_order_book_depth(&mut self, depth: &OrderBookDepth) -> anyhow::Result<()> {
-        log::debug!("Processing OrderBookDepth for {}", depth.instrument_id);
-
-        // Validate precision for non-padding entries
-        for order in &depth.bids {
-            if order.side.is_none() || !order.size.is_positive() {
-                continue;
-            }
-
-            self.check_price_precision(order.price.precision, "bid price")?;
-            self.check_size_precision(order.size.precision, "bid size")?;
-        }
-
-        for order in &depth.asks {
-            if order.side.is_none() || !order.size.is_positive() {
-                continue;
-            }
-
-            self.check_price_precision(order.price.precision, "ask price")?;
-            self.check_size_precision(order.size.precision, "ask size")?;
-        }
-
-        let top_bid = Self::first_valid_depth_order(&depth.bids, OrderSide::Buy);
-        let top_ask = Self::first_valid_depth_order(&depth.asks, OrderSide::Sell);
-
-        // For L1 books, only apply top-of-book to avoid mispricing
-        // against worst-level entries when full depth is applied
-        if self.book_type == BookType::L1_MBP {
-            let quote = QuoteTick::new(
-                depth.instrument_id,
-                Self::depth_quote_price(top_bid, self.instrument.price_precision()),
-                Self::depth_quote_price(top_ask, self.instrument.price_precision()),
-                Self::depth_quote_size(top_bid, self.instrument.size_precision()),
-                Self::depth_quote_size(top_ask, self.instrument.size_precision()),
-                depth.ts_event,
-                depth.ts_init,
-            );
-
-            let update_count = self.book.update_count;
-            self.book.update_quote_tick(&quote)?;
-            self.confirm_trailing_book_prices(update_count);
-            self.reset_trade_liquidity(quote.ts_event);
-            self.last_quote_bid = top_bid.map(|order| order.price);
-            self.last_quote_ask = top_ask.map(|order| order.price);
-        } else {
-            self.book.apply_depth(depth)?;
-
-            // A depth snapshot restates every level, including both best prices
-            if self.book_type == BookType::L2_MBP && self.config.liquidity_consumption {
-                let changed = Some(depth.ts_event);
-                self.bid_touch
-                    .observe(self.book.best_bid_price(), changed, self.book.ts_last);
-                self.ask_touch
-                    .observe(self.book.best_ask_price(), changed, self.book.ts_last);
-            }
-
-            // The depth replaced every level the reopen left in the book
-            self.trailing_reopen_prices.bids.clear();
-            self.trailing_reopen_prices.asks.clear();
-        }
-
-        // Depth always replaces the full book via apply_depth regardless of flags
-        if self.config.queue_position {
-            self.rebase_queue_positions();
-            let bid_price_raw = top_bid.map_or(0, |order| order.price.raw());
-            let bid_size_raw = top_bid.map_or(0, |order| order.size.raw());
-            let ask_price_raw = top_ask.map_or(0, |order| order.price.raw());
-            let ask_size_raw = top_ask.map_or(0, |order| order.size.raw());
-
-            self.decrement_l1_queue_on_quote(
-                bid_price_raw,
-                bid_size_raw,
-                ask_price_raw,
-                ask_size_raw,
-            );
-
-            self.prev_bid_price_raw = bid_price_raw;
-            self.prev_ask_price_raw = ask_price_raw;
-            self.tob_initialized = true;
-        }
-
-        self.iterate(depth.ts_init, AggressorSide::NoAggressor);
-        Ok(())
-    }
-
-    fn first_valid_depth_order(orders: &[BookOrder], side: OrderSide) -> Option<BookOrder> {
-        orders
-            .iter()
-            .copied()
-            .find(|order| order.side == Some(side) && order.size.is_positive())
-    }
-
-    fn depth_quote_price(order: Option<BookOrder>, price_precision: u8) -> Price {
-        order.map_or_else(|| Price::zero(price_precision), |order| order.price)
-    }
-
-    fn depth_quote_size(order: Option<BookOrder>, size_precision: u8) -> Quantity {
-        order.map_or_else(|| Quantity::zero(size_precision), |order| order.size)
-    }
-
     /// Processes a mark price update for order triggering without changing executable liquidity.
     ///
     /// The latest mark remains valid until replaced or the engine is reset.
@@ -2024,78 +1402,22 @@ impl OrderMatchingEngine {
         );
     }
 
-    /// Processes a quote tick to update the market state.
-    pub fn process_quote_tick(&mut self, quote: &QuoteTick) {
-        log::debug!("Processing {quote}");
-
-        if let Err(e) = self.check_price_precision(quote.bid_price.precision, "bid_price") {
-            self.log_precision_mismatch("quote tick", quote.instrument_id, &e);
-            return;
-        }
-
-        if let Err(e) = self.check_price_precision(quote.ask_price.precision, "ask_price") {
-            self.log_precision_mismatch("quote tick", quote.instrument_id, &e);
-            return;
-        }
-
-        if let Err(e) = self.check_size_precision(quote.bid_size.precision, "bid_size") {
-            self.log_precision_mismatch("quote tick", quote.instrument_id, &e);
-            return;
-        }
-
-        if let Err(e) = self.check_size_precision(quote.ask_size.precision, "ask_size") {
-            self.log_precision_mismatch("quote tick", quote.instrument_id, &e);
-            return;
-        }
-
-        self.precision_mismatch_streak = 0;
-
-        if self.book_type == BookType::L1_MBP {
-            // Stale update: skip book mutation and cache updates
-            if quote.ts_event < self.book.ts_last {
-                log::warn!(
-                    "Skipping stale quote: ts_event {} < book.ts_last {} for {}",
-                    quote.ts_event,
-                    self.book.ts_last,
-                    self.book.instrument_id,
-                );
-                self.iterate(quote.ts_init, AggressorSide::NoAggressor);
-                return;
-            }
-
-            if !self.update_quote_tick_or_skip(quote, "quote tick") {
-                return;
-            }
-
-            if self.config.queue_position {
-                self.decrement_l1_queue_on_quote(
-                    quote.bid_price.raw(),
-                    quote.bid_size.raw(),
-                    quote.ask_price.raw(),
-                    quote.ask_size.raw(),
-                );
-                self.prev_bid_price_raw = quote.bid_price.raw();
-                self.prev_ask_price_raw = quote.ask_price.raw();
-                self.tob_initialized = true;
-            }
-
-            self.last_quote_bid = Some(quote.bid_price);
-            self.last_quote_ask = Some(quote.ask_price);
-        }
-
-        self.iterate(quote.ts_init, AggressorSide::NoAggressor);
-    }
-
     /// Processes a bar and simulates market dynamics by creating synthetic ticks.
     ///
     /// For L1 books with bar execution enabled, generates synthetic trade or quote
-    /// ticks from externally aggregated time bars to drive order matching. External
-    /// non-time bars are skipped with a warning.
+    /// ticks from externally aggregated time bars to drive order matching. Skips external MARK
+    /// and non-time bars with a warning. Ignores INDEX bars.
     ///
     /// # Panics
     ///
     /// Panics if the time-bar step overflows interval arithmetic.
     pub fn process_bar(&mut self, bar: &Bar) {
+        let bar_type = bar.bar_type;
+        let price_type = bar_type.spec().price_type;
+        if price_type == PriceType::Index {
+            return;
+        }
+
         log::debug!("Processing {bar}");
 
         debug_assert!(
@@ -2107,15 +1429,10 @@ impl OrderMatchingEngine {
             "OHLC invariant violated for {bar}"
         );
 
-        // Check if configured for bar execution can only process an L1 book with bars
-        if !self.config.bar_execution || self.book_type != BookType::L1_MBP {
-            return;
-        }
-
-        let bar_type = bar.bar_type;
-
-        // Do not process internally aggregated bars
-        if bar_type.aggregation_source() == AggregationSource::Internal {
+        if !self.config.bar_execution
+            || self.book_type != BookType::L1_MBP
+            || bar_type.is_internally_aggregated()
+        {
             return;
         }
 
@@ -2146,7 +1463,6 @@ impl OrderMatchingEngine {
 
         self.precision_mismatch_streak = 0;
 
-        let price_type = bar_type.spec().price_type;
         if price_type == PriceType::Mark {
             log::warn!(
                 "Cannot process bar for {} with `PriceType::Mark`, mark price bars are not supported for bar execution",
@@ -2197,8 +1513,8 @@ impl OrderMatchingEngine {
                 self.last_bar_ask = Some(bar.to_owned());
                 self.process_quotes_from_bar();
             }
-            PriceType::Mark => {
-                unreachable!("PriceType::Mark bars return before execution bar state updates")
+            PriceType::Mark | PriceType::Index => {
+                unreachable!("Reference price bars return before execution bar state updates")
             }
         }
     }
@@ -2573,65 +1889,6 @@ impl OrderMatchingEngine {
         self.restore_trade_prices(trade, original_bid, original_ask);
     }
 
-    fn accept_trade_tick(&mut self, trade: &TradeTick) -> bool {
-        if let Err(e) = self.check_price_precision(trade.price.precision, "trade price") {
-            self.log_precision_mismatch("trade tick", trade.instrument_id, &e);
-            return false;
-        }
-
-        if let Err(e) = self.check_size_precision(trade.size.precision, "trade size") {
-            self.log_precision_mismatch("trade tick", trade.instrument_id, &e);
-            return false;
-        }
-
-        self.precision_mismatch_streak = 0;
-
-        if self.book_type == BookType::L1_MBP {
-            // Stale update: skip book mutation and trade execution
-            if trade.ts_event < self.book.ts_last {
-                log::warn!(
-                    "Skipping stale trade: ts_event {} < book.ts_last {} for {}",
-                    trade.ts_event,
-                    self.book.ts_last,
-                    self.book.instrument_id,
-                );
-                self.iterate(trade.ts_init, AggressorSide::NoAggressor);
-                return false;
-            }
-
-            if !self.update_trade_or_skip(
-                trade.instrument_id,
-                trade.price,
-                trade.size,
-                trade.ts_event,
-                "trade tick",
-            ) {
-                return false;
-            }
-        }
-
-        true
-    }
-
-    fn confirm_trailing_trade_price(&mut self, trade: &TradeTick) {
-        self.trailing_reopen_prices.last_stale = false;
-
-        if self.book_type != BookType::L1_MBP {
-            match trade.aggressor_side {
-                AggressorSide::Buy => {
-                    self.trailing_reopen_prices.asks.swap_remove(&trade.price);
-                }
-                AggressorSide::Sell => {
-                    self.trailing_reopen_prices.bids.swap_remove(&trade.price);
-                }
-                AggressorSide::NoAggressor => {
-                    self.trailing_reopen_prices.bids.swap_remove(&trade.price);
-                    self.trailing_reopen_prices.asks.swap_remove(&trade.price);
-                }
-            }
-        }
-    }
-
     fn process_non_executable_trade_tick(&mut self, trade: &TradeTick) {
         if self.book_type == BookType::L1_MBP {
             if let Some(bid) = self.book.best_bid_price() {
@@ -2742,66 +1999,6 @@ impl OrderMatchingEngine {
         }
     }
 
-    fn start_trade_iteration(&mut self, size: Quantity) {
-        self.last_trade_size = Some(size);
-        self.trade_consumption = 0;
-        self.l1_trade_size = (self.book_type == BookType::L1_MBP
-            && self.config.liquidity_consumption)
-            .then_some(size.raw());
-    }
-
-    fn finish_trade_iteration(&mut self) {
-        self.last_trade_size = None;
-
-        // L1 limit settlement shares this trade's budget until fresh market data replaces it
-        if self.l1_trade_size.is_none() {
-            self.trade_consumption = 0;
-        }
-    }
-
-    fn reset_trade_liquidity(&mut self, timestamp: UnixNanos) {
-        if timestamp >= self.book.ts_last {
-            self.l1_trade_size = None;
-            self.trade_consumption = 0;
-        }
-    }
-
-    fn update_quote_tick_or_skip(&mut self, quote: &QuoteTick, context: &str) -> bool {
-        let update_count = self.book.update_count;
-
-        if let Err(e) = self.book.update_quote_tick(quote) {
-            log::warn!(
-                "Skipping {context} for {}: update_quote_tick failed: {e}",
-                quote.instrument_id,
-            );
-            return false;
-        }
-
-        self.confirm_trailing_book_prices(update_count);
-        self.reset_trade_liquidity(quote.ts_event);
-        true
-    }
-
-    fn update_trade_or_skip(
-        &mut self,
-        instrument_id: InstrumentId,
-        price: Price,
-        size: Quantity,
-        ts_event: UnixNanos,
-        context: &str,
-    ) -> bool {
-        let update_count = self.book.update_count;
-
-        if let Err(e) = self.book.update_trade(price, size, ts_event) {
-            log::warn!("Skipping {context} for {instrument_id}: update_trade_tick failed: {e}");
-            return false;
-        }
-
-        self.confirm_trailing_book_prices(update_count);
-        self.reset_trade_liquidity(ts_event);
-        true
-    }
-
     /// Processes a market status action to update the market state.
     pub fn process_status(&mut self, action: MarketStatusAction) {
         log::debug!("Processing {action}");
@@ -2837,94 +2034,6 @@ impl OrderMatchingEngine {
         if !was_open && self.market_status == MarketStatus::Open {
             self.record_trailing_reopen_prices();
         }
-    }
-
-    fn record_trailing_reopen_prices(&mut self) {
-        self.trailing_reopen_prices = ReopenPrices {
-            bids: self
-                .book
-                .bids(None)
-                .map(|level| level.price.value)
-                .chain(self.core.bid)
-                .chain(self.last_quote_bid)
-                .collect(),
-            asks: self
-                .book
-                .asks(None)
-                .map(|level| level.price.value)
-                .chain(self.core.ask)
-                .chain(self.last_quote_ask)
-                .collect(),
-            last_stale: true,
-            mark: self.core.mark,
-        };
-    }
-
-    // An L1 quote or trade tick the book accepts replaces both of its sides
-    fn confirm_trailing_book_prices(&mut self, update_count: u64) {
-        if self.book.update_count == update_count {
-            return;
-        }
-
-        if let Some(bid) = self.book.best_bid_price() {
-            self.trailing_reopen_prices.bids.swap_remove(&bid);
-        }
-
-        if let Some(ask) = self.book.best_ask_price() {
-            self.trailing_reopen_prices.asks.swap_remove(&ask);
-        }
-    }
-
-    fn trailing_delta_side(&self, delta: &OrderBookDelta) -> Option<OrderSide> {
-        if delta.order.side.is_some() {
-            return delta.order.side;
-        }
-
-        if delta.order.order_id == 0
-            || !delta.order.size.is_positive()
-            || !matches!(delta.action, BookAction::Add | BookAction::Update)
-            || (self.trailing_reopen_prices.bids.is_empty()
-                && self.trailing_reopen_prices.asks.is_empty())
-        {
-            return None;
-        }
-
-        let contains_order = |level: &BookLevel| {
-            level
-                .iter()
-                .any(|order| order.order_id == delta.order.order_id)
-        };
-
-        match (
-            self.book.bids(None).any(contains_order),
-            self.book.asks(None).any(contains_order),
-        ) {
-            (true, false) => Some(OrderSide::Buy),
-            (false, true) => Some(OrderSide::Sell),
-            _ => None,
-        }
-    }
-
-    fn confirm_trailing_delta_price(
-        &mut self,
-        delta: &OrderBookDelta,
-        side: Option<OrderSide>,
-        update_count: u64,
-    ) {
-        if self.book.update_count == update_count
-            || !delta.order.size.is_positive()
-            || !matches!(delta.action, BookAction::Add | BookAction::Update)
-        {
-            return;
-        }
-
-        let prices = match side {
-            Some(OrderSide::Buy) => &mut self.trailing_reopen_prices.bids,
-            Some(OrderSide::Sell) => &mut self.trailing_reopen_prices.asks,
-            None => return,
-        };
-
-        prices.swap_remove(&delta.order.price);
     }
 
     /// Processes an instrument close event.
@@ -3091,65 +2200,15 @@ impl OrderMatchingEngine {
         let close = self.instrument_close.take();
         log::info!("{} reached expiration", self.instrument.id());
 
-        let instrument_id = self.instrument.id();
-
-        let positions: Vec<(
-            TraderId,
-            StrategyId,
-            AccountId,
-            PositionId,
-            OrderSide,
-            Quantity,
-        )> = {
-            let cache = self.cache.borrow();
-            cache
-                .positions_open(None, Some(&instrument_id), None, None, None)
-                .into_iter()
-                .filter_map(|pos| {
-                    OrderCore::closing_side(pos.side).map(|closing_side| {
-                        (
-                            pos.trader_id,
-                            pos.strategy_id,
-                            pos.account_id,
-                            pos.id,
-                            closing_side,
-                            pos.quantity,
-                        )
-                    })
-                })
-                .collect()
-        };
-
+        let positions = self.positions_to_close();
         let ts_now = self.clock.borrow().timestamp_ns();
         let close_price = close.as_ref().map(|close| close.close_price);
 
-        for (trader_id, strategy_id, account_id, position_id, closing_side, quantity) in positions {
-            let client_order_id =
-                ClientOrderId::from(format!("EXPIRATION-{}-{}", self.venue, UUID4::new()).as_str());
-            let order = OrderAny::Market(MarketOrder::new(
-                trader_id,
-                strategy_id,
-                instrument_id,
-                client_order_id,
-                closing_side,
-                quantity,
-                TimeInForce::Gtc,
-                UUID4::new(),
-                ts_now,
-                true, // reduce_only
-                false,
-                None,
-                None,
-                None,
-                None,
-                None,
-                None,
-                None,
-                Some(vec![Ustr::from(&format!(
-                    "EXPIRATION_{}_CLOSE",
-                    self.venue
-                ))]),
-            ));
+        for position in positions {
+            let order =
+                self.create_position_close_order(&position, "EXPIRATION", TimeInForce::Gtc, ts_now);
+            let client_order_id = order.client_order_id();
+            let position_id = position.position_id;
             let add_result =
                 self.cache
                     .borrow_mut()
@@ -3165,13 +2224,14 @@ impl OrderMatchingEngine {
 
             // A restored position can expire with no order processed this
             // session, leaving the account unindexed.
-            self.account_ids.insert(trader_id, account_id);
+            self.account_ids
+                .insert(position.trader_id, position.account_id);
             self.generate_order_accepted(&order, venue_order_id);
 
             if let Some(fill_price) = close_price {
                 if let Err(e) = self.apply_fills(
                     &order,
-                    &[(fill_price, quantity)],
+                    &[(fill_price, position.quantity)],
                     LiquiditySide::Taker,
                     Some(position_id),
                     None,
@@ -3228,36 +2288,11 @@ impl OrderMatchingEngine {
 
         let instrument_id = self.instrument.id();
 
-        let positions: Vec<(
-            TraderId,
-            StrategyId,
-            AccountId,
-            PositionId,
-            OrderSide,
-            Quantity,
-        )> = {
-            let cache = self.cache.borrow();
-            cache
-                .positions_open(None, Some(&instrument_id), None, None, None)
-                .into_iter()
-                .filter_map(|pos| {
-                    OrderCore::closing_side(pos.side).map(|closing_side| {
-                        (
-                            pos.trader_id,
-                            pos.strategy_id,
-                            pos.account_id,
-                            pos.id,
-                            closing_side,
-                            pos.quantity,
-                        )
-                    })
-                })
-                .collect()
-        };
+        for position in self.positions_to_close() {
+            let position_id = position.position_id;
 
-        for (trader_id, strategy_id, account_id, position_id, closing_side, quantity) in positions {
             // Pre-check: ensure a price source is available before emitting events.
-            let has_price = if closing_side == OrderSide::Sell {
+            let has_price = if position.closing_side == OrderSide::Sell {
                 self.best_bid_price().is_some()
             } else {
                 self.best_ask_price().is_some()
@@ -3270,34 +2305,13 @@ impl OrderMatchingEngine {
                 continue;
             }
 
-            let client_order_id = ClientOrderId::from(
-                format!("LIQUIDATION-{}-{}", self.venue, UUID4::new()).as_str(),
-            );
-            let order = OrderAny::Market(MarketOrder::new(
-                trader_id,
-                strategy_id,
-                instrument_id,
-                client_order_id,
-                closing_side,
-                quantity,
+            let order = self.create_position_close_order(
+                &position,
+                "LIQUIDATION",
                 TimeInForce::Ioc,
-                UUID4::new(),
                 ts_now,
-                true, // reduce_only
-                false,
-                None,
-                None,
-                None,
-                None,
-                None,
-                None,
-                None,
-                Some(vec![Ustr::from(&format!(
-                    "LIQUIDATION_{}_CLOSE",
-                    self.venue
-                ))]),
-            ));
-
+            );
+            let client_order_id = order.client_order_id();
             let venue_order_id = self.ids_generator.get_venue_order_id(&order).unwrap();
             {
                 let mut cache = self.cache.borrow_mut();
@@ -3315,11 +2329,64 @@ impl OrderMatchingEngine {
 
             // Route through the normal market-order fill machinery (fill model,
             // book depth consumption, slippage) instead of apply_fills directly.
-            self.account_ids.insert(trader_id, account_id);
-            self.generate_order_submitted(&order, account_id);
+            self.account_ids
+                .insert(position.trader_id, position.account_id);
+            self.generate_order_submitted(&order, position.account_id);
             self.generate_order_accepted(&order, venue_order_id);
             self.fill_market_order(client_order_id);
         }
+    }
+
+    fn positions_to_close(&self) -> Vec<PositionToClose> {
+        let instrument_id = self.instrument.id();
+        let cache = self.cache.borrow();
+        cache
+            .positions_open_refs(None, Some(&instrument_id), None, None, None)
+            .into_iter()
+            .filter_map(|position| {
+                let closing_side = OrderCore::closing_side(position.side)?;
+                Some(PositionToClose {
+                    trader_id: position.trader_id,
+                    strategy_id: position.strategy_id,
+                    account_id: position.account_id,
+                    position_id: position.id,
+                    closing_side,
+                    quantity: position.quantity,
+                })
+            })
+            .collect()
+    }
+
+    fn create_position_close_order(
+        &self,
+        position: &PositionToClose,
+        reason: &str,
+        time_in_force: TimeInForce,
+        ts_now: UnixNanos,
+    ) -> OrderAny {
+        let client_order_id =
+            ClientOrderId::from(format!("{reason}-{}-{}", self.venue, UUID4::new()).as_str());
+        OrderAny::Market(MarketOrder::new(
+            position.trader_id,
+            position.strategy_id,
+            self.instrument.id(),
+            client_order_id,
+            position.closing_side,
+            position.quantity,
+            time_in_force,
+            UUID4::new(),
+            ts_now,
+            true, // reduce_only
+            false,
+            None,
+            None,
+            None,
+            None,
+            None,
+            None,
+            None,
+            Some(vec![Ustr::from(&format!("{reason}_{}_CLOSE", self.venue))]),
+        ))
     }
 
     /// Processes a new order submission.
@@ -3333,6 +2400,11 @@ impl OrderMatchingEngine {
     /// Panics if an OTO child order references a missing or non-OTO parent.
     pub fn process_order(&mut self, order: &mut OrderAny, account_id: AccountId) {
         self.process_order_received(order, account_id, false);
+
+        // The submission can cancel or reject the order as well as fill it
+        if !self.core.order_exists(order.client_order_id()) {
+            self.cancel_oto_parent_without_exits(order);
+        }
     }
 
     /// Processes a contingent command routed to this instrument after its source engine returns.
@@ -4134,10 +3206,18 @@ impl OrderMatchingEngine {
         };
 
         self.sync_core_entry(&refreshed, reset_priority);
-        let reset_queue = match self.config.order_priority_reset_policy {
-            OrderPriorityResetPolicy::PriceChange => price_changed && refreshed.is_open(),
-            _ => reset_priority && !refreshed.is_closed(),
-        };
+
+        // Gate on the core's entry, not the cached status, which may still be `Submitted`: only an
+        // order resting in the limit book has a queue position, not a closed or untriggered one.
+        let rests_as_limit = self
+            .core
+            .get_order(refreshed.client_order_id())
+            .is_some_and(RestingOrder::is_limit);
+        let reset_queue = rests_as_limit
+            && match self.config.order_priority_reset_policy {
+                OrderPriorityResetPolicy::PriceChange => price_changed,
+                _ => reset_priority,
+            };
 
         if reset_queue
             && self.config.queue_position
@@ -4539,7 +3619,7 @@ impl OrderMatchingEngine {
             return;
         }
 
-        // Fee validation can close the order before its terminal event reaches the cache
+        // A failed market fill can emit a terminal event before it reaches the cache
         let client_order_id = order.client_order_id();
         if self.fill_submitted_market_order(order).is_break() {
             return;
@@ -4566,6 +3646,13 @@ impl OrderMatchingEngine {
             && updated_order.price().is_some()
         {
             self.accept_order(&mut updated_order);
+
+            // Exits released by the initial fill can close before the remainder rests
+            for child_id in updated_order.linked_order_ids().unwrap_or_default() {
+                if let Some(child) = self.order_snapshot(*child_id) {
+                    self.cancel_oto_parent_without_exits(&child);
+                }
+            }
         }
     }
 
@@ -4781,11 +3868,7 @@ impl OrderMatchingEngine {
         }
 
         // TODO implement correct clock fixed time setting self.clock.set_time(ts_now);
-        self.purge_closed_cached_filled_qty();
-        self.purge_applied_updates();
-        self.purge_applied_fills();
-        self.purge_applied_rejections();
-        self.purge_applied_oto_terminals();
+        self.purge_applied_order_state();
 
         self.expire_gtd_orders(timestamp_ns);
         self.process_trade_queue(aggressor_side);
@@ -4833,16 +3916,19 @@ impl OrderMatchingEngine {
         // Process instrument expiration last so orders at the expiration tick
         // get a chance to fill before positions are closed.
         self.check_instrument_expiration(timestamp_ns, self.config.defer_option_settlement, &[]);
+        self.purge_applied_order_state();
+    }
+
+    fn purge_applied_order_state(&mut self) {
+        if self.has_nothing_to_purge() {
+            return;
+        }
+
         self.purge_closed_cached_filled_qty();
         self.purge_applied_updates();
         self.purge_applied_fills();
         self.purge_applied_rejections();
         self.purge_applied_oto_terminals();
-    }
-
-    fn sync_book_prices(&mut self) {
-        self.core.bid = self.book.best_bid_price();
-        self.core.ask = self.book.best_ask_price();
     }
 
     fn process_match_actions(
@@ -4859,9 +3945,25 @@ impl OrderMatchingEngine {
 
             matched_order = true;
 
+            let client_order_id = match action {
+                MatchAction::FillLimit(id) | MatchAction::TriggerStop(id) => id,
+            };
+
             match action {
                 MatchAction::FillLimit(id) => self.fill_resting_limit_order(id),
                 MatchAction::TriggerStop(id) => self.trigger_stop_order(id),
+            }
+
+            // The match can cancel or reject the order as well as fill it
+            if !self.core.order_exists(client_order_id)
+                && self
+                    .cache
+                    .borrow()
+                    .order(&client_order_id)
+                    .is_some_and(|order| order.is_reduce_only())
+                && let Some(order) = self.order_snapshot(client_order_id)
+            {
+                self.cancel_oto_parent_without_exits(&order);
             }
         }
 
@@ -5155,162 +4257,140 @@ impl OrderMatchingEngine {
         leaves_qty: Quantity,
         journal: Option<&mut ConsumptionJournal>,
     ) -> Vec<(Price, Quantity)> {
-        match order.price() {
-            Some(order_price) => {
-                // When liquidity consumption is enabled, get ALL crossed levels so that
-                // consumed levels can be filtered out while still finding valid ones.
-                // Otherwise simulate_fills only returns enough levels to satisfy leaves_qty,
-                // which may all be consumed, missing other valid crossed levels.
-                let mut fills = if self.config.liquidity_consumption {
-                    let size_prec = self.instrument.size_precision();
-                    self.book
-                        .get_all_crossed_levels(order.order_side(), order_price, size_prec)
-                } else {
-                    let book_order =
-                        BookOrder::new(order.order_side(), order_price, order.quantity(), 1);
-                    self.book.simulate_fills(&book_order)
-                };
+        let order_price = order.price().expect("Limit order must have a price");
 
-                // L1 trade updates replace book levels, so use the per-trade budget
-                if let Some(trade_size) = self.last_trade_size
-                    && let Some(trade_price) = self.core.last
-                {
-                    let fills_at_trade_price = fills.iter().any(|(px, _)| *px == trade_price);
+        // Simulating only the requested quantity can miss liquidity behind depleted levels
+        let mut fills = if self.config.liquidity_consumption {
+            let size_prec = self.instrument.size_precision();
+            self.book
+                .get_all_crossed_levels(order.order_side(), order_price, size_prec)
+        } else {
+            let book_order = BookOrder::new(order.order_side(), order_price, order.quantity(), 1);
+            self.book.simulate_fills(&book_order)
+        };
 
-                    if (self.book_type == BookType::L1_MBP || !fills_at_trade_price)
-                        && self.core.is_limit_matched(order.order_side(), order_price)
-                    {
-                        // Fill model check for MAKER at limit is already handled in fill_limit_order,
-                        // don't re-check here to avoid calling is_limit_filled() twice (p² probability).
-                        let available_qty = if self.config.liquidity_consumption {
-                            let remaining = trade_size.raw().saturating_sub(self.trade_consumption);
-                            Quantity::from_raw(remaining, trade_size.precision)
-                        } else {
-                            trade_size
-                        };
+        if let Some(trade_fills) =
+            self.determine_limit_trade_fills(order, order_price, leaves_qty, &fills)
+        {
+            return trade_fills;
+        }
 
-                        let fill_qty = min(leaves_qty, available_qty);
+        if fills.is_empty() {
+            return fills;
+        }
 
-                        if fill_qty.non_zero() {
-                            let fill_price = if self.book_type == BookType::L1_MBP
-                                && fills_at_trade_price
-                                && order.liquidity_side() == Some(LiquiditySide::Taker)
-                            {
-                                trade_price
-                            } else {
-                                order_price
-                            };
+        // Keep the original book levels for consumption when maker fill prices change
+        let book_prices = if order.liquidity_side() == Some(LiquiditySide::Maker) {
+            let prices = self
+                .config
+                .liquidity_consumption
+                .then(|| fills.iter().map(|(price, _)| *price).collect::<Vec<_>>());
+            self.adjust_maker_fill_prices(order, order_price, &mut fills);
+            prices
+        } else {
+            None
+        };
 
-                            log::debug!(
-                                "Trade execution fill: {} @ {} (trade_price={}, available: {}, book had {} fills)",
-                                fill_qty,
-                                fill_price,
-                                trade_price,
-                                available_qty,
-                                fills.len()
-                            );
+        self.apply_liquidity_consumption(
+            fills,
+            order,
+            leaves_qty,
+            book_prices.as_deref(),
+            self.l1_trade_size,
+            journal,
+        )
+    }
 
-                            if self.config.liquidity_consumption {
-                                self.trade_consumption += fill_qty.raw();
-                            }
+    fn determine_limit_trade_fills(
+        &mut self,
+        order: &OrderAny,
+        order_price: Price,
+        leaves_qty: Quantity,
+        fills: &[(Price, Quantity)],
+    ) -> Option<Vec<(Price, Quantity)>> {
+        let trade_size = self.last_trade_size?;
+        let trade_price = self.core.last?;
+        let fills_at_trade_price = fills.iter().any(|(px, _)| *px == trade_price);
+        if (self.book_type != BookType::L1_MBP && fills_at_trade_price)
+            || !self.core.is_limit_matched(order.order_side(), order_price)
+        {
+            return None;
+        }
 
-                            // The trade budget already accounts for consumption, so bypass
-                            // persistent book consumption for this event's liquidity.
-                            return vec![(fill_price, fill_qty)];
-                        }
+        // A second probability check here would square the maker fill probability at the limit
+        let available_qty = if self.config.liquidity_consumption {
+            let remaining = trade_size.raw().saturating_sub(self.trade_consumption);
+            Quantity::from_raw(remaining, trade_size.precision)
+        } else {
+            trade_size
+        };
 
-                        if self.book_type == BookType::L1_MBP {
-                            return Vec::new();
-                        }
-                    }
-                }
+        let fill_qty = min(leaves_qty, available_qty);
+        if fill_qty.is_zero() {
+            // L1 trades replace book levels, so an exhausted budget cannot fall back to the book
+            return (self.book_type == BookType::L1_MBP).then(Vec::new);
+        }
 
-                // Return immediately if no fills
-                if fills.is_empty() {
-                    return fills;
-                }
+        let fill_price = if self.book_type == BookType::L1_MBP
+            && fills_at_trade_price
+            && order.liquidity_side() == Some(LiquiditySide::Taker)
+        {
+            trade_price
+        } else {
+            order_price
+        };
 
-                // Save original book prices BEFORE any fill price modifications for consumption tracking,
-                // since the MAKER loop below may adjust fill prices. Consumption should be
-                // tracked against the original book price levels where liquidity was sourced from.
-                let book_prices: Vec<Price> = if self.config.liquidity_consumption {
-                    fills.iter().map(|(px, _)| *px).collect()
-                } else {
-                    Vec::new()
-                };
+        log::debug!(
+            "Trade execution fill: {} @ {} (trade_price={}, available: {}, book had {} fills)",
+            fill_qty,
+            fill_price,
+            trade_price,
+            available_qty,
+            fills.len()
+        );
 
-                let book_prices_ref: Option<&[Price]> = if book_prices.is_empty() {
-                    None
-                } else {
-                    Some(&book_prices)
-                };
+        if self.config.liquidity_consumption {
+            self.trade_consumption += fill_qty.raw();
+        }
 
-                // Filling as MAKER from trigger
-                if order
-                    .liquidity_side()
-                    .is_some_and(|liquidity_side| liquidity_side == LiquiditySide::Maker)
-                {
-                    let trigger_price = order
-                        .trigger_price()
-                        .filter(|_| order.trigger_type() != Some(TriggerType::MarkPrice));
-                    match order.order_side() {
-                        OrderSide::Buy => {
-                            let target_price = if trigger_price
-                                .is_some_and(|trigger_price| order_price > trigger_price)
-                            {
-                                trigger_price.unwrap()
-                            } else {
-                                order_price
-                            };
+        // The trade budget already accounts for consumption
+        Some(vec![(fill_price, fill_qty)])
+    }
 
-                            for fill in &mut fills {
-                                let last_px = fill.0;
-                                if last_px < order_price {
-                                    // Marketable BUY would have filled at limit
-                                    self.target_bid = self.target_bid.or(self.core.bid);
-                                    self.target_ask = self.target_ask.or(self.core.ask);
-                                    self.target_last = self.target_last.or(self.core.last);
-                                    self.core.set_ask_raw(target_price);
-                                    self.core.set_last_raw(target_price);
-                                    fill.0 = target_price;
-                                }
-                            }
-                        }
-                        OrderSide::Sell => {
-                            let target_price = if trigger_price
-                                .is_some_and(|trigger_price| order_price < trigger_price)
-                            {
-                                trigger_price.unwrap()
-                            } else {
-                                order_price
-                            };
+    fn adjust_maker_fill_prices(
+        &mut self,
+        order: &OrderAny,
+        order_price: Price,
+        fills: &mut [(Price, Quantity)],
+    ) {
+        let side = order.order_side();
+        let better_than_limit = |price: Price| match side {
+            OrderSide::Buy => price < order_price,
+            OrderSide::Sell => price > order_price,
+        };
 
-                            for fill in &mut fills {
-                                let last_px = fill.0;
-                                if last_px > order_price {
-                                    // Marketable SELL would have filled at limit
-                                    self.target_bid = self.target_bid.or(self.core.bid);
-                                    self.target_ask = self.target_ask.or(self.core.ask);
-                                    self.target_last = self.target_last.or(self.core.last);
-                                    self.core.set_bid_raw(target_price);
-                                    self.core.set_last_raw(target_price);
-                                    fill.0 = target_price;
-                                }
-                            }
-                        }
-                    }
-                }
+        let target_price = order
+            .trigger_price()
+            .filter(|_| order.trigger_type() != Some(TriggerType::MarkPrice))
+            .filter(|price| better_than_limit(*price))
+            .unwrap_or(order_price);
 
-                self.apply_liquidity_consumption(
-                    fills,
-                    order,
-                    leaves_qty,
-                    book_prices_ref,
-                    self.l1_trade_size,
-                    journal,
-                )
+        for (price, _) in fills {
+            if !better_than_limit(*price) {
+                continue;
             }
-            None => panic!("Limit order must have a price"),
+
+            self.target_bid = self.target_bid.or(self.core.bid);
+            self.target_ask = self.target_ask.or(self.core.ask);
+            self.target_last = self.target_last.or(self.core.last);
+
+            match side {
+                OrderSide::Buy => self.core.set_ask_raw(target_price),
+                OrderSide::Sell => self.core.set_bid_raw(target_price),
+            }
+
+            self.core.set_last_raw(target_price);
+            *price = target_price;
         }
     }
 
@@ -5477,7 +4557,13 @@ impl OrderMatchingEngine {
             return ControlFlow::Continue(());
         }
 
-        let (venue_position_id, position) = self.fill_position_for_order(&order, Some(true));
+        let (venue_position_id, position) = match self.fill_position_for_order(&order, Some(true)) {
+            Ok(destination) => destination,
+            Err(e) => {
+                self.reject_market_fill(&order, &e);
+                return ControlFlow::Break(());
+            }
+        };
 
         let Some(leaves_qty) = self.fill_leaves_qty(&order, position.as_ref()) else {
             return ControlFlow::Continue(());
@@ -5486,7 +4572,7 @@ impl OrderMatchingEngine {
         let underlying_px = match self.validated_fee_underlying_price() {
             Ok(price) => price,
             Err(e) => {
-                self.reject_market_fill_for_fee(&order, &e);
+                self.reject_market_fill(&order, &e);
                 return ControlFlow::Break(());
             }
         };
@@ -5510,9 +4596,10 @@ impl OrderMatchingEngine {
             fills = self.filter_fills_by_protection(fills, &order, protection_price);
         }
 
-        let fills = self.consume_market_fill_liquidity(fills, &order, leaves_qty, from_synthetic);
+        let (fills, journal) =
+            self.consume_market_fill_liquidity(fills, &order, leaves_qty, from_synthetic);
 
-        if let Err(e) = self.apply_fills(
+        match self.apply_fills(
             &order,
             &fills,
             LiquiditySide::Taker,
@@ -5526,54 +4613,20 @@ impl OrderMatchingEngine {
             protection_price,
             from_synthetic,
         ) {
-            log::error!("Cannot fill market order {}: {e}", order.client_order_id());
+            // The fills after the cancel never applied, so their liquidity stays available
+            Ok(Some(applied)) => {
+                if let Some(journal) = journal {
+                    self.release_unapplied_fills(&journal, applied);
+                }
+            }
+            Ok(None) => {}
+            Err(e) => log::error!("Cannot fill market order {}: {e}", order.client_order_id()),
         }
 
         ControlFlow::Continue(())
     }
 
-    fn consume_market_fill_liquidity(
-        &mut self,
-        fills: Vec<(Price, Quantity)>,
-        order: &OrderAny,
-        leaves_qty: Quantity,
-        from_synthetic: bool,
-    ) -> Vec<(Price, Quantity)> {
-        // Skip consumption for synthetic fill-model books (prices may not exist
-        // in the real book) and trigger price fills (gap price may not exist)
-        let is_trigger_price_fill = !self.fill_at_market
-            && order.trigger_type() != Some(TriggerType::MarkPrice)
-            && self.book_type == BookType::L1_MBP
-            && matches!(
-                order.order_type(),
-                OrderType::StopMarket | OrderType::TrailingStopMarket | OrderType::MarketIfTouched
-            )
-            && order.trigger_price().is_some();
-
-        if from_synthetic || is_trigger_price_fill {
-            return fills;
-        }
-
-        let mut journal = self.fok_consumption_journal(order);
-        let fills = self.apply_liquidity_consumption(
-            fills,
-            order,
-            leaves_qty,
-            None,
-            None,
-            journal.as_mut(),
-        );
-
-        if let Some(journal) = journal
-            && self.is_fok_unfillable(order, &fills, leaves_qty)
-        {
-            self.revert_consumption_journal(journal);
-        }
-
-        fills
-    }
-
-    fn reject_market_fill_for_fee(&mut self, order: &OrderAny, error: &anyhow::Error) {
+    fn reject_market_fill(&mut self, order: &OrderAny, error: &anyhow::Error) {
         if matches!(
             order.status(),
             OrderStatus::Initialized | OrderStatus::Submitted
@@ -5738,7 +4791,18 @@ impl OrderMatchingEngine {
             None
         };
 
-        let (venue_position_id, position) = self.fill_position_for_order(&order, None);
+        let (venue_position_id, position) = match self.fill_position_for_order(&order, None) {
+            Ok(destination) => destination,
+            Err(e) => {
+                log::warn!("Cannot fill limit order {}: {e}", order.client_order_id());
+
+                if matches!(order.time_in_force(), TimeInForce::Fok | TimeInForce::Ioc) {
+                    self.cancel_order(&order, None);
+                }
+
+                return;
+            }
+        };
 
         let Some(leaves_qty) = self.fill_leaves_qty(&order, position.as_ref()) else {
             return;
@@ -5766,7 +4830,7 @@ impl OrderMatchingEngine {
             }
         };
 
-        let mut journal = self.fok_consumption_journal(&order);
+        let mut journal = self.consumption_journal(&order);
         let tc_before = self.trade_consumption;
 
         let mut fills = match self.determine_limit_fill_model_price_and_volume(
@@ -5809,8 +4873,8 @@ impl OrderMatchingEngine {
             self.trade_consumption = tc_before + consumed;
         }
 
-        if let Some(journal) = journal
-            && self.is_fok_unfillable(&order, &fills, required_qty)
+        if let Some(journal) =
+            journal.take_if(|_| self.is_fok_unfillable(&order, &fills, required_qty))
         {
             self.revert_consumption_journal(journal);
         }
@@ -5829,8 +4893,9 @@ impl OrderMatchingEngine {
         }
 
         let liquidity_side = order.liquidity_side().unwrap();
+        let trade_charged = self.trade_consumption.saturating_sub(tc_before);
 
-        if let Err(e) = self.apply_fills(
+        match self.apply_fills(
             &order,
             &fills,
             liquidity_side,
@@ -5840,7 +4905,22 @@ impl OrderMatchingEngine {
             None,
             false,
         ) {
-            log::error!("Cannot fill limit order {}: {e}", order.client_order_id());
+            // The fills after the cancel never applied, so their liquidity and trade volume
+            // stay available
+            Ok(Some(applied)) => {
+                if let Some(journal) = journal {
+                    self.release_unapplied_fills(&journal, applied);
+                }
+
+                let unapplied: QuantityRaw =
+                    fills[applied..].iter().map(|(_, qty)| qty.raw()).sum();
+                self.trade_consumption = self
+                    .trade_consumption
+                    .saturating_sub(unapplied.min(trade_charged));
+                self.release_queue_excess(order.client_order_id(), unapplied);
+            }
+            Ok(None) => {}
+            Err(e) => log::error!("Cannot fill limit order {}: {e}", order.client_order_id()),
         }
     }
 
@@ -5891,55 +4971,47 @@ impl OrderMatchingEngine {
         &mut self,
         order: &OrderAny,
         generate: Option<bool>,
-    ) -> (Option<PositionId>, Option<Position>) {
-        if self.restricts_short_selling()
-            && self.oms_type == OmsType::Hedging
-            && let Some(position) = self.position_for_order_in_cache(&self.cache.borrow(), order)
-        {
-            return (Some(position.id), Some(position));
+    ) -> anyhow::Result<(Option<PositionId>, Option<Position>)> {
+        let oms_type = self.fill_oms_type(order.strategy_id());
+        if oms_type == OmsType::Hedging && self.oms_type != OmsType::Hedging {
+            let position = self.position_for_order_in_cache(&self.cache.borrow(), order);
+            return Ok((None, position));
         }
 
         if self.restricts_short_selling()
-            && self.oms_type == OmsType::Hedging
+            && oms_type == OmsType::Hedging
+            && let Some(position) = self.position_for_order_in_cache(&self.cache.borrow(), order)
+        {
+            return Ok((Some(position.id), Some(position)));
+        }
+
+        if self.restricts_short_selling()
+            && oms_type == OmsType::Hedging
             && order.parent_order_id().is_some()
         {
             let cache = self.cache.borrow();
-            return (Self::position_id_for_order(&cache, order), None);
+            return Ok((Self::position_id_for_order(&cache, order), None));
         }
 
-        if self.oms_type == OmsType::Hedging
-            && self.config.use_reduce_only
-            && order.is_reduce_only()
-        {
+        if oms_type == OmsType::Hedging && self.config.use_reduce_only && order.is_reduce_only() {
             let cache = self.cache.as_ref().borrow();
             if let Some(position_id) = Self::position_id_for_order(&cache, order) {
                 let position = cache
                     .position(&position_id)
                     .map(|position| position.clone_without_events());
-                return (Some(position_id), position);
+                return Ok((Some(position_id), position));
             }
 
             if self.config.support_contingent_orders && order.parent_order_id().is_some() {
-                return (None, None);
+                return Ok((None, None));
             }
 
             if let Some(position) = Self::open_position_reduced_by_order(&cache, order) {
-                return (Some(position.id), Some(position));
+                return Ok((Some(position.id), Some(position)));
             }
         }
 
-        let pending_position_id = if self.oms_type == OmsType::Hedging {
-            self.pending_fills.values().find_map(|fill| {
-                (fill.client_order_id == order.client_order_id())
-                    .then_some(fill.position_id)
-                    .flatten()
-            })
-        } else {
-            None
-        };
-
-        let venue_position_id =
-            pending_position_id.or_else(|| self.ids_generator.get_position_id(order, generate));
+        let venue_position_id = self.resolve_position_id_for_fill(order, oms_type, generate)?;
 
         let position = {
             let cache = self.cache.as_ref().borrow();
@@ -5949,26 +5021,53 @@ impl OrderMatchingEngine {
                 .map(|position| position.clone_without_events())
         };
 
-        (venue_position_id, position)
+        Ok((venue_position_id, position))
+    }
+
+    fn resolve_position_id_for_fill(
+        &mut self,
+        order: &OrderAny,
+        oms_type: OmsType,
+        generate: Option<bool>,
+    ) -> anyhow::Result<Option<PositionId>> {
+        if order.strategy_id().is_external() && oms_type == OmsType::Netting {
+            let cache = self.cache.borrow();
+            let position_id = cache
+                .position_id(&order.client_order_id())
+                .copied()
+                .or_else(|| self.resolve_netting_position_id_for_order(&cache, order));
+            anyhow::ensure!(
+                position_id.is_some() || self.instrument.is_spread(),
+                "No EXTERNAL NETTING position route for {}",
+                order.instrument_id(),
+            );
+            return Ok(Self::position_id_for_order(&cache, order).or(position_id));
+        }
+
+        if oms_type == OmsType::Hedging
+            && let Some(position_id) = self.pending_fills.values().find_map(|fill| {
+                (fill.client_order_id == order.client_order_id())
+                    .then_some(fill.position_id)
+                    .flatten()
+            })
+        {
+            return Ok(Some(position_id));
+        }
+
+        Ok(self.ids_generator.get_position_id(order, generate))
     }
 
     fn position_for_order_in_cache(&self, cache: &Cache, order: &OrderAny) -> Option<Position> {
-        if let Some(position_id) = Self::position_id_for_order(cache, order) {
-            return cache
-                .position(&position_id)
-                .map(|position| position.clone_without_events());
-        }
-
-        if self.oms_type == OmsType::Netting {
-            let position_id = PositionId::new(
-                format!("{}-{}", order.instrument_id(), order.strategy_id()).as_str(),
-            );
+        if let Some(position_id) = Self::position_id_for_order(cache, order)
+            .or_else(|| self.resolve_netting_position_id_for_order(cache, order))
+        {
             return cache
                 .position(&position_id)
                 .map(|position| position.clone_without_events());
         }
 
         if self.oms_type == OmsType::Hedging
+            && self.fill_oms_type(order.strategy_id()) == OmsType::Hedging
             && self.config.use_reduce_only
             && order.is_reduce_only()
         {
@@ -5980,6 +5079,46 @@ impl OrderMatchingEngine {
         }
 
         None
+    }
+
+    fn resolve_netting_position_id_for_order(
+        &self,
+        cache: &Cache,
+        order: &OrderAny,
+    ) -> Option<PositionId> {
+        self.resolve_netting_position_id(cache, order.instrument_id(), order.strategy_id(), || {
+            order
+                .account_id()
+                .or_else(|| self.account_ids.get(&order.trader_id()).copied())
+        })
+    }
+
+    fn resolve_netting_position_id(
+        &self,
+        cache: &Cache,
+        instrument_id: InstrumentId,
+        strategy_id: StrategyId,
+        account_id: impl FnOnce() -> Option<AccountId>,
+    ) -> Option<PositionId> {
+        if self.fill_oms_type(strategy_id) != OmsType::Netting {
+            return None;
+        }
+
+        if strategy_id.is_external() {
+            cache.external_netting_position_id(instrument_id, account_id()?)
+        } else {
+            Some(netting_position_id(instrument_id, strategy_id))
+        }
+    }
+
+    fn fill_oms_type(&self, strategy_id: StrategyId) -> OmsType {
+        if strategy_id.is_external() {
+            self.cache
+                .borrow()
+                .resolve_oms_type_with_fallback(strategy_id, || self.oms_type)
+        } else {
+            self.oms_type
+        }
     }
 
     fn position_id_for_order(cache: &Cache, order: &OrderAny) -> Option<PositionId> {
@@ -6012,6 +5151,7 @@ impl OrderMatchingEngine {
             .map(|position| position.clone_without_events())
     }
 
+    // Returns how many fills applied when a contingency of one canceled the order
     #[allow(
         clippy::too_many_arguments,
         reason = "fill application needs order, position, pricing, and liquidity-source context"
@@ -6026,17 +5166,27 @@ impl OrderMatchingEngine {
         underlying_px: Option<Price>,
         protection_price: Option<Price>,
         from_synthetic: bool,
-    ) -> anyhow::Result<()> {
+    ) -> anyhow::Result<Option<usize>> {
+        let venue_position_id = if self.oms_type == OmsType::Netting
+            || self.fill_oms_type(order.strategy_id()) == OmsType::Netting
+        {
+            None
+        } else {
+            venue_position_id
+        };
+
         if self.instrument.is_spread() {
-            return self.apply_spread_fills(
-                order,
-                fills,
-                liquidity_side,
-                venue_position_id,
-                position,
-                protection_price,
-                from_synthetic,
-            );
+            return self
+                .apply_spread_fills(
+                    order,
+                    fills,
+                    liquidity_side,
+                    venue_position_id,
+                    position,
+                    protection_price,
+                    from_synthetic,
+                )
+                .map(|()| None);
         }
 
         self.apply_order_fills(
@@ -6065,42 +5215,13 @@ impl OrderMatchingEngine {
         underlying_px: Option<Price>,
         protection_price: Option<Price>,
         from_synthetic: bool,
-    ) -> anyhow::Result<()> {
+    ) -> anyhow::Result<Option<usize>> {
         let mut reduce_only_remaining = self.reduce_only_remaining(order, position)?;
-        let required_qty = reduce_only_remaining.map_or(order.leaves_qty(), |remaining| {
-            order.leaves_qty().min(remaining)
-        });
-
-        if self.is_fok_unfillable(order, fills, required_qty) {
-            self.cancel_order(order, None);
-            return Ok(());
+        if self.cancel_or_reject_unfillable_order(order, fills, reduce_only_remaining) {
+            return Ok(None);
         }
 
-        if fills.is_empty() {
-            match (order.status(), order.time_in_force()) {
-                (OrderStatus::Initialized | OrderStatus::Submitted, time_in_force)
-                    if time_in_force != TimeInForce::Ioc =>
-                {
-                    self.generate_order_rejected(
-                        order,
-                        format!("No market for {}", order.instrument_id()).into(),
-                    );
-                }
-                _ => self.cancel_order(order, None),
-            }
-
-            return Ok(());
-        }
-
-        // For netting mode, don't use venue position ID (use None instead)
-        let venue_position_id = if self.oms_type == OmsType::Netting {
-            None
-        } else {
-            venue_position_id
-        };
-
-        let initial_market_to_limit =
-            order.order_type() == OrderType::MarketToLimit && order.filled_qty().is_zero();
+        let initial_market_to_limit = Self::is_initial_market_to_limit(order);
         let mut first_price = None;
         let mut total_filled = self.engine_filled_qty(order);
         let initial_total_filled = total_filled;
@@ -6110,13 +5231,26 @@ impl OrderMatchingEngine {
         if let Some(remaining) = reduce_only_remaining {
             if remaining.is_zero() {
                 self.cancel_order(order, None);
-                return Ok(());
+                return Ok(None);
             }
 
             reduce_only_filled = Some(total_filled);
         }
 
-        for &(fill_px, fill_qty) in fills {
+        // A fill's contingency can cancel the resting order, which must then stop filling
+        let client_order_id = order.client_order_id();
+        let resting = self.core.order_exists(client_order_id);
+        let canceled = |engine: &Self| {
+            resting
+                && !engine.core.order_exists(client_order_id)
+                && engine.engine_filled_qty(order) < order.quantity()
+        };
+
+        for (applied, &(fill_px, fill_qty)) in fills.iter().enumerate() {
+            if canceled(self) {
+                return Ok(Some(applied));
+            }
+
             let Some(mut fill_px) = self.normalize_fill_price(fill_px, order.client_order_id())
             else {
                 continue;
@@ -6169,7 +5303,7 @@ impl OrderMatchingEngine {
 
             if let Some(remaining) = reduce_only_remaining {
                 if remaining.is_zero() {
-                    return Ok(());
+                    return Ok(None);
                 }
 
                 if effective_fill_qty > remaining {
@@ -6187,7 +5321,7 @@ impl OrderMatchingEngine {
                     );
                 }
 
-                return Ok(());
+                return Ok(None);
             }
 
             // Mirror `fill_order`'s leaves cap
@@ -6233,25 +5367,24 @@ impl OrderMatchingEngine {
             if initial_market_to_limit
                 && (total_filled >= order.quantity() || reduce_only_exhausts_position)
             {
-                return Ok(());
+                return Ok(None);
             }
 
             if reduce_only_exhausts_position {
                 self.purge_cached_filled_qty_if_closed(order.client_order_id());
-                return Ok(());
+                return Ok(None);
             }
         }
 
         let filled_in_loop = total_filled > initial_total_filled;
-        if initial_market_to_limit && filled_in_loop {
-            return Ok(());
+        if (initial_market_to_limit && filled_in_loop) || canceled(self) {
+            return Ok(None);
         }
 
         let leaves_remaining = total_filled < order.quantity();
-
         if order.time_in_force() == TimeInForce::Ioc && leaves_remaining {
             self.cancel_order(order, None);
-            return Ok(());
+            return Ok(None);
         }
 
         // `filled_in_loop` covers the just-partially-filled case where the
@@ -6270,13 +5403,13 @@ impl OrderMatchingEngine {
         {
             // Exhausted L1 volume: slip remainder by a single price increment
             let Some(last_fill_px) = last_fill_px else {
-                return Ok(());
+                return Ok(None);
             };
 
             let side = order.order_side();
 
             let Some(slip_fill_px) = self.slipped_price(last_fill_px, side) else {
-                return Ok(());
+                return Ok(None);
             };
 
             if let Some(protection_price) = protection_price {
@@ -6286,7 +5419,7 @@ impl OrderMatchingEngine {
                 };
 
                 if exceeds_boundary {
-                    return Ok(());
+                    return Ok(None);
                 }
             }
 
@@ -6294,7 +5427,7 @@ impl OrderMatchingEngine {
 
             if let Some(remaining) = reduce_only_remaining {
                 if remaining.is_zero() {
-                    return Ok(());
+                    return Ok(None);
                 }
 
                 if leaves_qty > remaining {
@@ -6323,7 +5456,7 @@ impl OrderMatchingEngine {
             }
 
             if leaves_qty.is_zero() {
-                return Ok(());
+                return Ok(None);
             }
 
             self.fill_order(
@@ -6337,7 +5470,86 @@ impl OrderMatchingEngine {
             self.purge_cached_filled_qty_if_closed(order.client_order_id());
         }
 
-        Ok(())
+        Ok(None)
+    }
+
+    fn cancel_or_reject_unfillable_order(
+        &mut self,
+        order: &OrderAny,
+        fills: &[(Price, Quantity)],
+        reduce_only_remaining: Option<Quantity>,
+    ) -> bool {
+        let required_qty = reduce_only_remaining.map_or(order.leaves_qty(), |remaining| {
+            order.leaves_qty().min(remaining)
+        });
+
+        if self.is_fok_unfillable(order, fills, required_qty) {
+            self.cancel_order(order, None);
+            return true;
+        }
+
+        if !fills.is_empty() {
+            return false;
+        }
+
+        match (order.status(), order.time_in_force()) {
+            (OrderStatus::Initialized | OrderStatus::Submitted, time_in_force)
+                if time_in_force != TimeInForce::Ioc =>
+            {
+                self.generate_order_rejected(
+                    order,
+                    format!("No market for {}", order.instrument_id()).into(),
+                );
+            }
+            _ => self.cancel_order(order, None),
+        }
+
+        true
+    }
+
+    fn is_fok_unfillable(
+        &self,
+        order: &OrderAny,
+        fills: &[(Price, Quantity)],
+        required_qty: Quantity,
+    ) -> bool {
+        if order.time_in_force() != TimeInForce::Fok {
+            return false;
+        }
+
+        let mut total_size = Quantity::zero(order.quantity().precision);
+        let initial_market_to_limit = Self::is_initial_market_to_limit(order);
+        let mut first_price = None;
+
+        for &(fill_px, fill_qty) in fills {
+            let Some(fill_px) = self.normalize_price_for_current_instrument(fill_px) else {
+                continue;
+            };
+
+            let Some(fill_qty) = self.normalize_quantity_for_current_instrument(fill_qty) else {
+                continue;
+            };
+
+            if initial_market_to_limit {
+                if fill_qty.is_zero() {
+                    continue;
+                }
+
+                if first_price.is_some_and(|price| price != fill_px) {
+                    break;
+                }
+
+                first_price = Some(fill_px);
+            }
+
+            total_size = total_size.add(fill_qty);
+        }
+
+        required_qty > total_size
+    }
+
+    fn is_initial_market_to_limit(order: &OrderAny) -> bool {
+        order.order_type() == OrderType::MarketToLimit && order.filled_qty().is_zero()
     }
 
     // One tick worse than `price` for `side`, or `None` when that leaves the instrument's limits
@@ -6428,11 +5640,7 @@ impl OrderMatchingEngine {
         let position_id = position
             .map(|position| position.id)
             .or_else(|| Self::position_id_for_order(cache, order))
-            .or_else(|| {
-                (self.oms_type == OmsType::Netting).then(|| {
-                    PositionId::new(format!("{}-{}", order.instrument_id(), order.strategy_id()))
-                })
-            });
+            .or_else(|| self.resolve_netting_position_id_for_order(cache, order));
 
         let cached_position = position_id.as_ref().and_then(|id| cache.position(id));
         let position = position.or(cached_position.as_deref());
@@ -6555,6 +5763,52 @@ impl OrderMatchingEngine {
         position: Option<&Position>,
         underlying_px: Option<Price>,
     ) -> anyhow::Result<()> {
+        let Some((last_qty, new_filled_qty)) = self.cap_order_fill_quantity(order, last_qty)?
+        else {
+            return Ok(());
+        };
+
+        // `order` is a stale pre-fill clone: give fee models the current
+        // pre-fill `filled_qty` (e.g. `FixedFeeModel` charges once per order).
+        let mut commission_order = order.clone();
+        write_filled_qty(
+            &mut commission_order,
+            new_filled_qty.saturating_sub(last_qty),
+        );
+
+        if order.liquidity_side() != Some(liquidity_side) {
+            commission_order.set_liquidity_side(liquidity_side);
+        }
+
+        let commission = self.fee_model.get_commission(
+            &commission_order,
+            last_qty,
+            last_px,
+            &self.instrument,
+            underlying_px,
+        )?;
+
+        let (venue_order_id, reduce_only_order_ids) =
+            self.begin_order_fill(order, new_filled_qty, position);
+        self.generate_order_filled(
+            order,
+            venue_order_id,
+            venue_position_id,
+            last_qty,
+            last_px,
+            self.instrument.quote_currency(),
+            commission,
+            liquidity_side,
+        );
+
+        self.complete_order_fill(order, venue_position_id, position, reduce_only_order_ids)
+    }
+
+    fn cap_order_fill_quantity(
+        &self,
+        order: &OrderAny,
+        last_qty: Quantity,
+    ) -> anyhow::Result<Option<(Quantity, Quantity)>> {
         self.check_size_precision(last_qty.precision, "fill quantity")?;
 
         let (last_qty, new_filled_qty) = if let Some(filled_qty) = self
@@ -6573,29 +5827,18 @@ impl OrderMatchingEngine {
         };
 
         if last_qty.is_zero() {
-            return Ok(());
+            return Ok(None);
         }
 
-        // `order` is a stale pre-fill clone: give fee models the current
-        // pre-fill `filled_qty` (e.g. `FixedFeeModel` charges once per order).
-        let mut commission_order = order.clone();
-        write_filled_qty(
-            &mut commission_order,
-            new_filled_qty.saturating_sub(last_qty),
-        );
+        Ok(Some((last_qty, new_filled_qty)))
+    }
 
-        if order.liquidity_side() != Some(liquidity_side) {
-            commission_order.set_liquidity_side(liquidity_side);
-        }
-
-        let commission = self.fee_model.get_commission_with_context(
-            &commission_order,
-            last_qty,
-            last_px,
-            &self.instrument,
-            underlying_px,
-        )?;
-
+    fn begin_order_fill(
+        &mut self,
+        order: &OrderAny,
+        new_filled_qty: Quantity,
+        position: Option<&Position>,
+    ) -> (VenueOrderId, Vec<ClientOrderId>) {
         // Resolve implicit membership before dispatch can close the cached position
         let reduce_only_order_ids =
             position.map_or_default(|position| self.reduce_only_order_ids(position.id));
@@ -6606,18 +5849,7 @@ impl OrderMatchingEngine {
             .insert(order.client_order_id(), new_filled_qty);
 
         let venue_order_id = self.ids_generator.get_venue_order_id(order).unwrap();
-        self.generate_order_filled(
-            order,
-            venue_order_id,
-            venue_position_id,
-            last_qty,
-            last_px,
-            self.instrument.quote_currency(),
-            commission,
-            liquidity_side,
-        );
-
-        self.complete_order_fill(order, venue_position_id, position, reduce_only_order_ids)
+        (venue_order_id, reduce_only_order_ids)
     }
 
     fn complete_order_fill(
@@ -6672,8 +5904,71 @@ impl OrderMatchingEngine {
         reduce_only_order_ids.sort_unstable();
         reduce_only_order_ids.dedup();
         self.sync_reduce_only_orders(order, position, &reduce_only_order_ids)?;
+        self.cancel_oto_parent_without_exits(order);
 
         Ok(())
+    }
+
+    // Once a reduce-only exit closes and leaves an OTO parent without working exits, the parent's
+    // next fill would open a position without exits, so cancel its remainder
+    fn cancel_oto_parent_without_exits(&mut self, exit: &OrderAny) {
+        if !self.config.support_contingent_orders
+            || !self.config.use_reduce_only
+            || !exit.is_reduce_only()
+            || exit.instrument_id() != self.instrument.id()
+        {
+            return;
+        }
+
+        let Some(parent) = exit
+            .parent_order_id()
+            .and_then(|id| self.order_snapshot(id))
+        else {
+            return;
+        };
+
+        // A fill-or-kill parent fills in full within this match, so it has no remainder to cancel
+        if parent.contingency_type() != Some(ContingencyType::Oto)
+            || parent.time_in_force() == TimeInForce::Fok
+            || !self.core.order_exists(parent.client_order_id())
+        {
+            return;
+        }
+
+        // Exits awaiting release (even with a modify pending), emulated, on another instrument,
+        // or a market-to-limit exit about to rest its remainder still count as working
+        let exits_closed = parent.linked_order_ids().is_some_and(|ids| {
+            ids.iter().all(|id| {
+                self.order_snapshot(*id).is_some_and(|child| {
+                    // A deferred fill reaches the snapshot before it changes the cached status
+                    let was_released = child.filled_qty().non_zero()
+                        || (child.is_open() && !Self::is_awaiting_release(&child));
+
+                    self.contingent_order_is_closed(&child)
+                        || (child.instrument_id() == self.instrument.id()
+                            && was_released
+                            && !self.is_resting_market_to_limit(&child, exit)
+                            && !self.core.order_exists(*id))
+                })
+            })
+        });
+
+        if exits_closed {
+            self.cancel_order(&parent, Some(false));
+        }
+    }
+
+    // A modify on an order not yet released leaves it pending update from submitted
+    fn is_awaiting_release(order: &OrderAny) -> bool {
+        order.status() == OrderStatus::PendingUpdate
+            && order.previous_status() == Some(OrderStatus::Submitted)
+    }
+
+    // The filling market-to-limit `exit` rests any remainder once its fills are applied
+    fn is_resting_market_to_limit(&self, child: &OrderAny, exit: &OrderAny) -> bool {
+        child.client_order_id() == exit.client_order_id()
+            && child.order_type() == OrderType::MarketToLimit
+            && self.engine_filled_qty(child) < child.quantity()
     }
 
     fn process_fill_contingencies(
@@ -6773,12 +6068,7 @@ impl OrderMatchingEngine {
             log::debug!("Added position id {position_id} to cache for order {id}");
         }
 
-        if child.is_open()
-            && !(matches!(child.status(), OrderStatus::PendingUpdate)
-                && child
-                    .previous_status()
-                    .is_some_and(|s| matches!(s, OrderStatus::Submitted)))
-        {
+        if child.is_open() && !Self::is_awaiting_release(child) {
             return Ok(());
         }
 
@@ -7045,6 +6335,7 @@ impl OrderMatchingEngine {
             )?;
         }
 
+        self.cancel_oto_parent_without_exits(order);
         Ok(())
     }
 
@@ -7217,11 +6508,7 @@ impl OrderMatchingEngine {
     fn has_nothing_to_match(&self, timestamp_ns: UnixNanos) -> bool {
         self.core.is_empty()
             && self.post_match_order_ids.is_empty()
-            && self.pending_fills.is_empty()
-            && self.orders.cached_filled_qty.borrow().is_empty()
-            && self.orders.pending_updates.borrow().is_empty()
-            && self.orders.rejected_oto_parent_ids.borrow().is_empty()
-            && self.orders.closed_oto_order_ids.borrow().is_empty()
+            && self.has_nothing_to_purge()
             && self.target_bid.is_none()
             && self.target_ask.is_none()
             && self.target_last.is_none()
@@ -7230,6 +6517,14 @@ impl OrderMatchingEngine {
                 .instrument
                 .expiration_ns()
                 .is_none_or(|expiration_ns| timestamp_ns < expiration_ns)
+    }
+
+    fn has_nothing_to_purge(&self) -> bool {
+        self.pending_fills.is_empty()
+            && self.orders.cached_filled_qty.borrow().is_empty()
+            && self.orders.pending_updates.borrow().is_empty()
+            && self.orders.rejected_oto_parent_ids.borrow().is_empty()
+            && self.orders.closed_oto_order_ids.borrow().is_empty()
     }
 
     fn purge_closed_cached_filled_qty(&self) {
@@ -7286,7 +6581,15 @@ impl OrderMatchingEngine {
                 order.set_matching_liquidity_side(LiquiditySide::Taker);
             }
 
+            // An amend down to the filled quantity closes the order on request
+            let has_leaves = self.engine_filled_qty(order) < quantity;
             self.fill_limit_order(client_order_id);
+
+            // The match can cancel the order as well as fill it
+            if has_leaves {
+                self.cancel_oto_parent_without_exits(order);
+            }
+
             return ModifyOutcome::Applied;
         }
 
@@ -7306,31 +6609,7 @@ impl OrderMatchingEngine {
             trigger_price,
             order.trigger_type().unwrap_or(TriggerType::Default),
         ) {
-            self.generate_order_modify_rejected(
-                order.trader_id(),
-                order.strategy_id(),
-                order.instrument_id(),
-                order.client_order_id(),
-                Ustr::from(
-                    format!(
-                        "{} {} order new stop px of {} was in the market: bid={}, ask={}",
-                        order.order_type(),
-                        order.order_side(),
-                        trigger_price,
-                        self.core
-                            .bid
-                            .map_or_else(|| "None".to_string(), |p| p.to_string()),
-                        self.core
-                            .ask
-                            .map_or_else(|| "None".to_string(), |p| p.to_string())
-                    )
-                    .as_str(),
-                ),
-                order.venue_order_id(),
-                order.account_id(),
-                causation_id,
-            );
-            return ModifyOutcome::Rejected;
+            return self.reject_trigger_update(order, "stop", trigger_price, causation_id);
         }
 
         self.generate_order_updated(
@@ -7356,39 +6635,12 @@ impl OrderMatchingEngine {
             if self.core.is_limit_matched(order.order_side(), price) {
                 return self.update_limit_order(order, quantity, price, causation_id);
             }
-        } else {
-            // Update stop price
-            if self.core.is_stop_matched_with_trigger_type(
-                order.order_side(),
-                trigger_price,
-                order.trigger_type().unwrap_or(TriggerType::Default),
-            ) {
-                self.generate_order_modify_rejected(
-                    order.trader_id(),
-                    order.strategy_id(),
-                    order.instrument_id(),
-                    order.client_order_id(),
-                    Ustr::from(
-                        format!(
-                            "{} {} order new stop px of {} was in the market: bid={}, ask={}",
-                            order.order_type(),
-                            order.order_side(),
-                            trigger_price,
-                            self.core
-                                .bid
-                                .map_or_else(|| "None".to_string(), |p| p.to_string()),
-                            self.core
-                                .ask
-                                .map_or_else(|| "None".to_string(), |p| p.to_string())
-                        )
-                        .as_str(),
-                    ),
-                    order.venue_order_id(),
-                    order.account_id(),
-                    causation_id,
-                );
-                return ModifyOutcome::Rejected;
-            }
+        } else if self.core.is_stop_matched_with_trigger_type(
+            order.order_side(),
+            trigger_price,
+            order.trigger_type().unwrap_or(TriggerType::Default),
+        ) {
+            return self.reject_trigger_update(order, "stop", trigger_price, causation_id);
         }
 
         self.generate_order_updated(
@@ -7414,33 +6666,7 @@ impl OrderMatchingEngine {
             trigger_price,
             order.trigger_type().unwrap_or(TriggerType::Default),
         ) {
-            self.generate_order_modify_rejected(
-                order.trader_id(),
-                order.strategy_id(),
-                order.instrument_id(),
-                order.client_order_id(),
-                Ustr::from(
-                    format!(
-                        "{} {} order new trigger px of {} was in the market: bid={}, ask={}",
-                        order.order_type(),
-                        order.order_side(),
-                        trigger_price,
-                        self.core
-                            .bid
-                            .map_or_else(|| "None".to_string(), |p| p.to_string()),
-                        self.core
-                            .ask
-                            .map_or_else(|| "None".to_string(), |p| p.to_string())
-                    )
-                    .as_str(),
-                ),
-                order.venue_order_id(),
-                order.account_id(),
-                causation_id,
-            );
-
-            // Cannot update order
-            return ModifyOutcome::Rejected;
+            return self.reject_trigger_update(order, "trigger", trigger_price, causation_id);
         }
 
         self.generate_order_updated(
@@ -7466,39 +6692,12 @@ impl OrderMatchingEngine {
             if self.core.is_limit_matched(order.order_side(), price) {
                 return self.update_limit_order(order, quantity, price, causation_id);
             }
-        } else {
-            // Update trigger price
-            if self.core.is_touch_triggered_with_trigger_type(
-                order.order_side(),
-                trigger_price,
-                order.trigger_type().unwrap_or(TriggerType::Default),
-            ) {
-                self.generate_order_modify_rejected(
-                    order.trader_id(),
-                    order.strategy_id(),
-                    order.instrument_id(),
-                    order.client_order_id(),
-                    Ustr::from(
-                        format!(
-                            "{} {} order new trigger px of {} was in the market: bid={}, ask={}",
-                            order.order_type(),
-                            order.order_side(),
-                            trigger_price,
-                            self.core
-                                .bid
-                                .map_or_else(|| "None".to_string(), |p| p.to_string()),
-                            self.core
-                                .ask
-                                .map_or_else(|| "None".to_string(), |p| p.to_string())
-                        )
-                        .as_str(),
-                    ),
-                    order.venue_order_id(),
-                    order.account_id(),
-                    causation_id,
-                );
-                return ModifyOutcome::Rejected;
-            }
+        } else if self.core.is_touch_triggered_with_trigger_type(
+            order.order_side(),
+            trigger_price,
+            order.trigger_type().unwrap_or(TriggerType::Default),
+        ) {
+            return self.reject_trigger_update(order, "trigger", trigger_price, causation_id);
         }
 
         self.generate_order_updated(
@@ -7510,6 +6709,37 @@ impl OrderMatchingEngine {
             causation_id,
         );
         ModifyOutcome::Applied
+    }
+
+    fn reject_trigger_update(
+        &self,
+        order: &OrderAny,
+        field: &str,
+        trigger_price: Price,
+        causation_id: Option<UUID4>,
+    ) -> ModifyOutcome {
+        let reason = format!(
+            "{} {} order new {field} px of {trigger_price} was in the market: bid={}, ask={}",
+            order.order_type(),
+            order.order_side(),
+            self.core
+                .bid
+                .map_or_else(|| "None".to_string(), |p| p.to_string()),
+            self.core
+                .ask
+                .map_or_else(|| "None".to_string(), |p| p.to_string()),
+        );
+        self.generate_order_modify_rejected(
+            order.trader_id(),
+            order.strategy_id(),
+            order.instrument_id(),
+            order.client_order_id(),
+            reason.into(),
+            order.venue_order_id(),
+            order.account_id(),
+            causation_id,
+        );
+        ModifyOutcome::Rejected
     }
 
     fn update_trailing_stop_order(&self, order: &OrderAny) {
@@ -9004,9 +8234,12 @@ impl OrderMatchingEngine {
             .copied()
             .or(fill.position_id)
             .or_else(|| {
-                (self.oms_type == OmsType::Netting).then(|| {
-                    PositionId::new(format!("{}-{}", fill.instrument_id, fill.strategy_id))
-                })
+                self.resolve_netting_position_id(
+                    &cache,
+                    fill.instrument_id,
+                    fill.strategy_id,
+                    || Some(fill.account_id),
+                )
             });
 
         let opening_trade_id = position_id.and_then(|id| {
@@ -9042,6 +8275,61 @@ impl OrderMatchingEngine {
     }
 }
 
+struct PositionToClose {
+    trader_id: TraderId,
+    strategy_id: StrategyId,
+    account_id: AccountId,
+    position_id: PositionId,
+    closing_side: OrderSide,
+    quantity: Quantity,
+}
+
+// Splits a trade between displayed size and the simulated orders queued behind it
+struct QueueAllocation {
+    trade_size_raw: QuantityRaw,
+    remaining_raw: QuantityRaw,
+    prev_position: QuantityRaw,
+}
+
+impl QueueAllocation {
+    fn new(trade_size_raw: QuantityRaw) -> Self {
+        Self {
+            trade_size_raw,
+            remaining_raw: trade_size_raw,
+            prev_position: 0,
+        }
+    }
+
+    // Returns the order's new quantity ahead, and its share of the trade once its queue clears.
+    // Orders must arrive earliest queue position first.
+    fn allocate(
+        &mut self,
+        ahead_raw: QuantityRaw,
+        leaves_raw: QuantityRaw,
+    ) -> (QuantityRaw, Option<QuantityRaw>) {
+        let new_ahead = ahead_raw.saturating_sub(self.trade_size_raw);
+
+        if self.remaining_raw == 0 {
+            // Queue cleared but no trade volume left for this order
+            return (new_ahead, (new_ahead == 0).then_some(0));
+        }
+
+        // Consume the gap between previous position and this order's depth
+        let gap = ahead_raw.saturating_sub(self.prev_position);
+        let queue_consumed = self.remaining_raw.min(gap);
+        self.remaining_raw -= queue_consumed;
+
+        if self.remaining_raw == 0 && queue_consumed < gap {
+            return (new_ahead, None);
+        }
+
+        let excess = self.remaining_raw.min(leaves_raw);
+        self.remaining_raw -= excess;
+        self.prev_position = ahead_raw + excess;
+        (0, Some(excess))
+    }
+}
+
 struct OtoSizing {
     quantity: Quantity,
     filled_qty: Quantity,
@@ -9056,54 +8344,6 @@ struct PendingFill {
     position_id: Option<PositionId>,
     opening_trade_id: Option<TradeId>,
     quantity_change: Decimal,
-}
-
-// Closure levels wait for accepted updates; last-price freshness is separate because
-// simulated fills also change core.last.
-#[derive(Debug, Default)]
-struct ReopenPrices {
-    bids: IndexSet<Price>,
-    asks: IndexSet<Price>,
-    last_stale: bool,
-    mark: Option<Price>,
-}
-
-/// Records liquidity consumption changes during a fill-or-kill (FOK) attempt for rollback.
-///
-/// Each level entry pairs its price with the prior `(original_size, consumed)` values,
-/// or `None` if the level had no consumption entry.
-#[derive(Debug)]
-struct ConsumptionJournal {
-    order_side: OrderSide,
-    trade_consumption: QuantityRaw,
-    levels: Vec<(PriceRaw, Option<(QuantityRaw, QuantityRaw)>)>,
-}
-
-/// Tracks the best price on one side of an L2 book and the latest event time
-/// that may have restated the size displayed at that price.
-///
-/// A trade at the best price whose event time is later than this time has not
-/// been reflected in the displayed size yet, even when another level has since
-/// advanced the book's `ts_last`.
-#[derive(Debug, Default)]
-struct TouchObservation {
-    price: Option<Price>,
-    ts_event: UnixNanos,
-}
-
-impl TouchObservation {
-    fn observe(&mut self, price: Option<Price>, changed: Option<UnixNanos>, ts_book: UnixNanos) {
-        if price != self.price {
-            self.price = price;
-            self.ts_event = ts_book;
-        } else if let Some(ts_changed) = changed {
-            self.ts_event = self.ts_event.max(ts_changed);
-        }
-    }
-
-    fn predates(&self, price_raw: PriceRaw, ts_event: UnixNanos) -> bool {
-        self.price.is_some_and(|price| price.raw() == price_raw) && self.ts_event < ts_event
-    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -9172,72 +8412,5 @@ fn write_filled_qty(order: &mut OrderAny, filled_qty: Quantity) {
         OrderAny::StopMarket(o) => o.filled_qty = filled_qty,
         OrderAny::TrailingStopLimit(o) => o.filled_qty = filled_qty,
         OrderAny::TrailingStopMarket(o) => o.filled_qty = filled_qty,
-    }
-}
-
-#[derive(Clone, Copy, Debug)]
-struct BarTickSizes {
-    open: Quantity,
-    high: Quantity,
-    low: Quantity,
-    close: Quantity,
-}
-
-impl BarTickSizes {
-    fn from_volume(volume: Quantity, size_increment: Quantity) -> Self {
-        let precision_diff = FIXED_PRECISION.saturating_sub(volume.precision);
-        let scale = QuantityRaw::pow(10, u32::from(precision_diff));
-        let units = volume.raw() / scale;
-        let increment_units = (size_increment.raw() / scale).max(1);
-        let rounded_units = (units / increment_units) * increment_units;
-        let increments = rounded_units / increment_units;
-        let zero = Quantity::zero(volume.precision);
-        let size =
-            |increments| Quantity::from_raw(increments * increment_units * scale, volume.precision);
-
-        match increments {
-            0 => Self {
-                open: zero,
-                high: zero,
-                low: zero,
-                close: zero,
-            },
-
-            // One increment cannot cover both high and low without exceeding the bar volume.
-            1 => Self {
-                open: zero,
-                high: zero,
-                low: zero,
-                close: size(1),
-            },
-            2 => Self {
-                open: zero,
-                high: size(1),
-                low: size(1),
-                close: zero,
-            },
-            3 => {
-                let path_size = size(1);
-
-                Self {
-                    open: path_size,
-                    high: path_size,
-                    low: path_size,
-                    close: zero,
-                }
-            }
-            _ => {
-                let path_increments = increments / 4;
-                let close_increments = increments - (path_increments * 3);
-                let path_size = size(path_increments);
-
-                Self {
-                    open: path_size,
-                    high: path_size,
-                    low: path_size,
-                    close: size(close_increments),
-                }
-            }
-        }
     }
 }

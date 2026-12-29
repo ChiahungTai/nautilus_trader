@@ -399,11 +399,14 @@ impl BetPosition {
         let Some(side) = self.side() else {
             return Ok(None);
         };
+
         check_nonzero_denominator(self.price, "price")?;
+
         let stake = match side {
             BetSide::Back => checked_div(self.exposure, self.price)?,
             BetSide::Lay => checked_div(-self.exposure, self.price)?,
         };
+
         Ok(Some(Bet::new(self.price, stake, side)))
     }
 
@@ -414,6 +417,7 @@ impl BetPosition {
             Some(current_side) if current_side == bet.side => self.position_increase(&bet),
             Some(_) => self.position_decrease(&bet),
         }
+
         self.bets.push(bet);
     }
 
@@ -429,6 +433,7 @@ impl BetPosition {
             Some(current_side) if current_side == bet.side => self.increased_state(&bet)?,
             Some(_) => self.decreased_state(&bet)?,
         };
+
         self.price = price;
         self.exposure = exposure;
         self.realized_pnl = realized_pnl;
@@ -455,6 +460,7 @@ impl BetPosition {
         } else {
             self.price
         };
+
         Ok((
             price,
             checked_add(self.exposure, bet_exposure)?,
@@ -469,7 +475,6 @@ impl BetPosition {
         let bet_exposure = bet.exposure_checked()?;
         let abs_bet_exposure = bet_exposure.abs();
         let abs_self_exposure = self.exposure.abs();
-
         match abs_bet_exposure.cmp(&abs_self_exposure) {
             std::cmp::Ordering::Less => {
                 check_nonzero_denominator(self.price, "price")?;
@@ -485,7 +490,7 @@ impl BetPosition {
             std::cmp::Ordering::Greater => Ok((
                 bet.price,
                 checked_add(self.exposure, bet_exposure)?,
-                self.realized_after_close(bet)?,
+                self.total_pnl_checked(bet.price)?,
             )),
             std::cmp::Ordering::Equal => Ok((
                 Decimal::ZERO,
@@ -514,6 +519,7 @@ impl BetPosition {
         } else {
             let abs_self_exposure = self.exposure.abs();
             let abs_bet_exposure = bet.exposure().abs();
+
             // The mean is only meaningful for a same-side bet with well-formed odds:
             // `add_bet` routes the opposite side to `position_decrease`, but this
             // method is public, and `Bet` enforces neither a positive price nor a
@@ -528,6 +534,7 @@ impl BetPosition {
                 self.price = (abs_self_exposure + abs_bet_exposure) / total_stake;
             }
         }
+
         self.exposure += bet.exposure();
     }
 
@@ -539,7 +546,6 @@ impl BetPosition {
     pub fn position_decrease(&mut self, bet: &Bet) {
         let abs_bet_exposure = bet.exposure().abs();
         let abs_self_exposure = self.exposure.abs();
-
         match abs_bet_exposure.cmp(&abs_self_exposure) {
             std::cmp::Ordering::Less => {
                 let decreasing_volume = abs_bet_exposure / self.price;
@@ -550,10 +556,7 @@ impl BetPosition {
                 self.exposure += bet.exposure();
             }
             std::cmp::Ordering::Greater => {
-                if let Some(self_bet) = self.as_bet() {
-                    let pnl = calc_bets_pnl(&[bet.clone(), self_bet]);
-                    self.realized_pnl += pnl;
-                }
+                self.realized_pnl = self.total_pnl(bet.price);
                 self.price = bet.price;
                 self.exposure += bet.exposure();
             }
@@ -562,6 +565,7 @@ impl BetPosition {
                     let pnl = calc_bets_pnl(&[bet.clone(), self_bet]);
                     self.realized_pnl += pnl;
                 }
+
                 self.price = Decimal::ZERO;
                 self.exposure = Decimal::ZERO;
             }
@@ -588,9 +592,11 @@ impl BetPosition {
         let Some(flattening_bet) = self.flattening_bet_checked(price)? else {
             return Ok(Decimal::ZERO);
         };
+
         let Some(self_bet) = self.as_bet_checked()? else {
             return Ok(Decimal::ZERO);
         };
+
         calc_bets_pnl_checked(&[flattening_bet, self_bet])
     }
 
@@ -636,11 +642,13 @@ impl BetPosition {
         let Some(side) = self.side() else {
             return Ok(None);
         };
+
         check_nonzero_denominator(price, "price")?;
         let stake = match side {
             BetSide::Back => checked_div(self.exposure, price)?,
             BetSide::Lay => checked_div(-self.exposure, price)?,
         };
+
         Ok(Some(Bet::new(price, stake, side.opposite())))
     }
 
@@ -693,6 +701,7 @@ pub fn check_probability_non_zero(probability: Decimal) -> anyhow::Result<()> {
     if probability.is_zero() {
         anyhow::bail!("invalid probability: must be non-zero")
     }
+
     Ok(())
 }
 
@@ -705,6 +714,7 @@ pub fn check_probability_invertible(probability: Decimal) -> anyhow::Result<()> 
     if probability == Decimal::ONE {
         anyhow::bail!("invalid probability: must not be 1.0 (inverse would be zero)")
     }
+
     Ok(())
 }
 
@@ -727,6 +737,7 @@ pub fn probability_to_bet(
         OrderSide::Buy => Bet::new(price, stake, BetSide::Back),
         OrderSide::Sell => Bet::new(price, stake, BetSide::Lay),
     };
+
     Ok(bet)
 }
 
@@ -751,6 +762,7 @@ fn check_odds_gt_one(price: Decimal) -> anyhow::Result<()> {
     if price <= Decimal::ONE {
         anyhow::bail!("Price must be greater than 1.0 for lay liability calculation, was {price}");
     }
+
     Ok(())
 }
 
@@ -758,6 +770,7 @@ fn check_nonzero_denominator(value: Decimal, name: &str) -> anyhow::Result<()> {
     if value.is_zero() {
         anyhow::bail!("invalid {name}: must be non-zero")
     }
+
     Ok(())
 }
 
@@ -1134,7 +1147,7 @@ mod tests {
         position.add_bet(bet2);
 
         assert_eq!(position.exposure, dec!(280_000.0));
-        assert_eq!(position.realized_pnl(), dec!(190_000));
+        assert_eq!(position.realized_pnl(), dec!(3333.333333333333333333333333));
         assert_eq!(
             position.unrealized_pnl(dec!(4.0)),
             dec!(-23333.33333333333333333333334)
@@ -1269,10 +1282,36 @@ mod tests {
         let back = Bet::new(dec!(5.0), dec!(100.0), BetSide::Back); // exposure +500
         let lay = Bet::new(dec!(4.0), dec!(130.0), BetSide::Lay); // exposure -520
         let mut position = BetPosition::default();
+        let mut checked = BetPosition::default();
+        checked.add_bet_checked(back.clone()).unwrap();
+        checked.add_bet_checked(lay.clone()).unwrap();
         position.add_bet(back);
         position.add_bet(lay);
-        // Expected realized pnl = 10
-        assert_eq!(position.realized_pnl, dec!(10.0));
+
+        for result in [position, checked] {
+            assert_eq!(result.realized_pnl, dec!(25));
+            assert_eq!(result.exposure, dec!(-20));
+            assert_eq!(result.price, dec!(4));
+        }
+    }
+
+    #[rstest]
+    #[case(BetSide::Back, BetSide::Lay)]
+    #[case(BetSide::Lay, BetSide::Back)]
+    fn test_flip_then_flat_at_same_odds(#[case] first: BetSide, #[case] opposite: BetSide) {
+        let mut checked = BetPosition::default();
+        let mut position = BetPosition::default();
+
+        for (side, stake) in [(first, dec!(100)), (opposite, dec!(150)), (first, dec!(50))] {
+            let bet = Bet::new(dec!(2), stake, side);
+            checked.add_bet_checked(bet.clone()).unwrap();
+            position.add_bet(bet);
+        }
+
+        assert_eq!(checked.exposure, Decimal::ZERO);
+        assert_eq!(checked.realized_pnl, Decimal::ZERO);
+        assert_eq!(position.exposure, Decimal::ZERO);
+        assert_eq!(position.realized_pnl, Decimal::ZERO);
     }
 
     #[rstest]

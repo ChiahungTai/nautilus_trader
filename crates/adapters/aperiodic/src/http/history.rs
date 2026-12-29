@@ -28,11 +28,11 @@ use nautilus_network::{
 };
 use serde::{Deserialize, Serialize, de::DeserializeOwned};
 use serde_json::{Value, value::RawValue};
-use url::Url;
+use url::{Origin, Url};
 
 use crate::{
     common::series::AperiodicSeries,
-    config::{API_KEY_HEADER, is_loopback},
+    config::{API_KEY_HEADER, REST_URL, is_loopback},
 };
 
 const HTTP_TIMEOUT_SECS: u64 = 10;
@@ -43,6 +43,7 @@ pub(crate) struct HistoryHttp {
     base: Url,
     listing: HttpClient,
     objects: HttpClient,
+    object_urls: ObjectUrlPolicy,
     retry: RetryManager<HistoryHttpError>,
 }
 
@@ -51,10 +52,12 @@ impl HistoryHttp {
         let base = parse_url(base)?;
         anyhow::ensure!(base.query().is_none(), "Invalid Aperiodic REST base URL");
         let secure = base.scheme() == "https";
+        let loopback = is_loopback(&base);
         anyhow::ensure!(
-            secure || is_loopback(&base),
+            secure || loopback,
             "Aperiodic REST requires HTTPS for remote endpoints",
         );
+        let object_urls = ObjectUrlPolicy::for_base(&base);
 
         let mut headers = create_standard_nautilus_headers();
         headers.push((
@@ -65,7 +68,7 @@ impl HistoryHttp {
             base,
             listing: HttpClient::builder()
                 .headers(headers.into_iter().collect())
-                .use_system_proxy(secure)
+                .use_system_proxy(!loopback)
                 .timeout_secs(HTTP_TIMEOUT_SECS)
                 .redirect_policy(HttpRedirectPolicy::Reject)
                 .redact_url(true)
@@ -73,10 +76,12 @@ impl HistoryHttp {
                 .build()?,
             objects: HttpClient::builder()
                 .headers(create_standard_nautilus_headers().into_iter().collect())
+                .use_system_proxy(!loopback)
                 .timeout_secs(HTTP_TIMEOUT_SECS)
                 .redirect_policy(HttpRedirectPolicy::Reject)
                 .redact_url(true)
                 .build()?,
+            object_urls,
             retry: RetryManager::new(RetryConfig {
                 max_retries: 2,
                 initial_delay_ms: 250,
@@ -131,10 +136,10 @@ impl HistoryHttp {
             .invocation(
                 "Aperiodic REST request",
                 || self.get_once(&url, query, deadline),
-                HistoryHttpError::is_retryable,
+                |e: &HistoryHttpError| e.is_retryable(deadline),
                 HistoryHttpError::Retry,
             )
-            .retry_delay(&|e| e.retry_delay(deadline))
+            .retry_delay(&HistoryHttpError::retry_delay)
             .execute()
             .await?;
 
@@ -149,16 +154,15 @@ impl HistoryHttp {
         expires_at: Timestamp,
         deadline: Instant,
     ) -> Result<Bytes, HistoryHttpError> {
-        parse_url(file.url.expose_secret())?;
-
+        let url = self.object_urls.parse(file.url.expose_secret())?;
         self.retry
             .invocation(
                 "Aperiodic history download",
-                || self.download_once(file, expires_at, deadline),
-                HistoryHttpError::is_retryable,
+                || self.download_once(&url, expires_at, deadline),
+                |e: &HistoryHttpError| e.is_retryable(deadline),
                 HistoryHttpError::Retry,
             )
-            .retry_delay(&|e| e.retry_delay(deadline))
+            .retry_delay(&HistoryHttpError::retry_delay)
             .execute()
             .await
     }
@@ -171,18 +175,19 @@ impl HistoryHttp {
     ) -> Result<Bytes, HistoryHttpError> {
         check_deadline(deadline)?;
         let mut failure = None;
-
         let response = self
             .listing
             .get_with_params_on_headers(url, query, None, |status, headers| {
-                if status.as_u16() != 200 {
-                    failure = Some(HistoryHttpError::Status {
-                        status: status.as_u16(),
+                failure = match status.as_u16() {
+                    200 => None,
+                    403 => Some(HistoryHttpError::PlanDenied),
+                    status => Some(HistoryHttpError::Status {
+                        status,
                         retry_after: headers
                             .get(RETRY_AFTER.as_str())
                             .and_then(|v| retry_after(v.to_str().ok()?)),
-                    });
-                }
+                    }),
+                };
             })
             .await;
 
@@ -195,7 +200,7 @@ impl HistoryHttp {
 
     async fn download_once(
         &self,
-        file: &ListedFile,
+        url: &Url,
         expires_at: Timestamp,
         deadline: Instant,
     ) -> Result<Bytes, HistoryHttpError> {
@@ -207,7 +212,7 @@ impl HistoryHttp {
 
         let mut response = self
             .objects
-            .get_stream(file.url.expose_secret().to_string())
+            .get_stream(url.to_string())
             .await
             .map_err(HistoryHttpError::from)?;
 
@@ -236,6 +241,54 @@ impl HistoryHttp {
         }
 
         Ok(body.freeze())
+    }
+}
+
+enum ObjectUrlPolicy {
+    Official,
+    Origin(Origin),
+    Loopback(String),
+}
+
+impl ObjectUrlPolicy {
+    fn for_base(base: &Url) -> Self {
+        if is_loopback(base) {
+            return Self::Loopback(
+                base.host_str()
+                    .expect("loopback URL has a host")
+                    .to_string(),
+            );
+        }
+
+        let production = Url::parse(REST_URL).expect("valid Aperiodic REST URL");
+        if base.origin() == production.origin() {
+            Self::Official
+        } else {
+            Self::Origin(base.origin())
+        }
+    }
+
+    fn parse(&self, value: &str) -> Result<Url, HistoryHttpError> {
+        let url = parse_url(value)?;
+
+        let permitted = match self {
+            Self::Official => {
+                url.scheme() == "https"
+                    && url.port_or_known_default() == Some(443)
+                    && url.host_str().is_some_and(|host| {
+                        host.strip_suffix(".aperiodic.io")
+                            .is_some_and(|prefix| !prefix.is_empty())
+                    })
+            }
+            Self::Origin(origin) => url.origin() == *origin,
+            Self::Loopback(host) => is_loopback(&url) && url.host_str() == Some(host),
+        };
+
+        if !permitted {
+            return Err(HistoryHttpError::InvalidUrl);
+        }
+
+        Ok(url)
     }
 }
 
@@ -309,6 +362,10 @@ pub(crate) enum HistoryHttpError {
         status: u16,
         retry_after: Option<Duration>,
     },
+    #[error(
+        "Aperiodic history returned HTTP 403, the API key's plan may not include this dataset, symbol, interval, or date range"
+    )]
+    PlanDenied,
     #[error("Aperiodic history transport failed")]
     Transport,
     #[error("Aperiodic history HTTP request failed or redirect was rejected")]
@@ -326,21 +383,21 @@ pub(crate) enum HistoryHttpError {
 }
 
 impl HistoryHttpError {
-    fn is_retryable(&self) -> bool {
-        matches!(
-            self,
-            Self::Transport
-                | Self::Status {
-                    status: 429 | 500 | 502 | 503 | 504,
-                    ..
-                }
-        )
+    fn is_retryable(&self, deadline: Instant) -> bool {
+        match self {
+            Self::Transport => true,
+            Self::Status {
+                status: 429 | 500 | 502 | 503 | 504,
+                retry_after,
+            } => retry_after
+                .is_none_or(|delay| delay < deadline.saturating_duration_since(Instant::now())),
+            _ => false,
+        }
     }
 
-    fn retry_delay(&self, deadline: Instant) -> Option<Duration> {
+    fn retry_delay(&self) -> Option<Duration> {
         match self {
-            Self::Status { retry_after, .. } => retry_after
-                .map(|delay| delay.min(deadline.saturating_duration_since(Instant::now()))),
+            Self::Status { retry_after, .. } => *retry_after,
             _ => None,
         }
     }
@@ -389,6 +446,110 @@ mod tests {
         let error = HistoryHttp::new(url, &key).err().map(|e| e.to_string());
 
         assert_eq!(error.as_deref(), expected);
+    }
+
+    #[rstest]
+    #[case::official_subdomain(
+        REST_URL,
+        "https://ohlcv.aperiodic.io/file.parquet?X-Amz-Signature=synthetic",
+        true
+    )]
+    #[case::official_nested_subdomain(
+        REST_URL,
+        "https://archive.ohlcv.aperiodic.io/file.parquet",
+        true
+    )]
+    #[case::official_apex(REST_URL, "https://aperiodic.io/file.parquet", false)]
+    #[case::official_lookalike(
+        REST_URL,
+        "https://ohlcv.aperiodic.io.example.invalid/file.parquet",
+        false
+    )]
+    #[case::official_plaintext(REST_URL, "http://ohlcv.aperiodic.io/file.parquet", false)]
+    #[case::official_nonstandard_port(
+        REST_URL,
+        "https://ohlcv.aperiodic.io:444/file.parquet",
+        false
+    )]
+    #[case::official_userinfo(
+        REST_URL,
+        "https://user:password@ohlcv.aperiodic.io/file.parquet",
+        false
+    )]
+    #[case::official_fragment(REST_URL, "https://ohlcv.aperiodic.io/file.parquet#fragment", false)]
+    #[case::official_loopback(REST_URL, "https://127.0.0.1/file.parquet", false)]
+    #[case::official_private(REST_URL, "https://10.0.0.1/file.parquet", false)]
+    #[case::official_link_local(REST_URL, "http://169.254.169.254/latest", false)]
+    #[case::custom_same_origin(
+        "https://history.example.invalid/api/v1",
+        "https://history.example.invalid/file.parquet",
+        true
+    )]
+    #[case::custom_same_nonstandard_origin(
+        "https://history.example.invalid:8443/api/v1",
+        "https://history.example.invalid:8443/file.parquet",
+        true
+    )]
+    #[case::custom_different_port(
+        "https://history.example.invalid:8443/api/v1",
+        "https://history.example.invalid/file.parquet",
+        false
+    )]
+    #[case::custom_aperiodic_sibling(
+        "https://staging.aperiodic.io/api/v1",
+        "https://ohlcv.aperiodic.io/file.parquet",
+        false
+    )]
+    #[case::loopback_same_ip(
+        "http://127.0.0.1:8000/api/v1",
+        "http://127.0.0.1:8001/file.parquet",
+        true
+    )]
+    #[case::loopback_https(
+        "http://127.0.0.1:8000/api/v1",
+        "https://127.0.0.1:8001/file.parquet",
+        true
+    )]
+    #[case::loopback_different_ip(
+        "http://127.0.0.1:8000/api/v1",
+        "http://127.0.0.2:8001/file.parquet",
+        false
+    )]
+    #[case::loopback_hostname(
+        "http://127.0.0.1:8000/api/v1",
+        "http://localhost:8001/file.parquet",
+        false
+    )]
+    fn test_object_url_policy(#[case] base: &str, #[case] object: &str, #[case] expected: bool) {
+        let base = parse_url(base).unwrap();
+        let result = ObjectUrlPolicy::for_base(&base).parse(object);
+
+        if expected {
+            assert_eq!(result.unwrap(), Url::parse(object).unwrap());
+        } else {
+            assert!(matches!(result, Err(HistoryHttpError::InvalidUrl)));
+        }
+    }
+
+    #[cfg_attr(all(feature = "simulation", madsim), madsim::test)]
+    #[cfg_attr(not(all(feature = "simulation", madsim)), tokio::test)]
+    async fn test_download_rejects_loopback_for_production_base() {
+        let key = SecretString::from("synthetic-key");
+        let http = HistoryHttp::new(REST_URL, &key).unwrap();
+
+        let file = ListedFile {
+            year: 2026,
+            month: 7,
+            day: None,
+            url: SecretString::from("http://127.0.0.1:1/file.parquet"),
+        };
+
+        let expiry = "2099-01-01T00:00:00Z".parse::<Timestamp>().unwrap();
+        let deadline = Instant::now() + Duration::from_secs(1);
+
+        let result = http.download(&file, expiry, deadline).await;
+
+        assert!(matches!(result, Err(HistoryHttpError::InvalidUrl)));
     }
 
     #[cfg_attr(all(feature = "simulation", madsim), madsim::test)]

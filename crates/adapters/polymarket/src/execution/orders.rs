@@ -13,12 +13,12 @@
 //  limitations under the License.
 // -------------------------------------------------------------------------------------------------
 
-use std::time::Duration;
+use std::{sync::Arc, time::Duration};
 
 use anyhow::Context;
 use futures_util::{FutureExt, StreamExt, future::BoxFuture, stream::FuturesUnordered};
 use nautilus_common::messages::execution::{ModifyOrder, SubmitOrder, SubmitOrderList};
-use nautilus_core::{UUID4, UnixNanos, string::secret::SecretString, time::AtomicTime};
+use nautilus_core::{AtomicMap, UUID4, UnixNanos, string::secret::SecretString, time::AtomicTime};
 use nautilus_live::execution::{context::OrderContext, failure::CommandFailure};
 use nautilus_model::{
     enums::{LiquiditySide, OrderSide, OrderStatus, OrderType, TimeInForce},
@@ -26,9 +26,11 @@ use nautilus_model::{
     identifiers::VenueOrderId,
     instruments::{Instrument, InstrumentAny},
     orders::{Order, OrderAny},
+    reports::OrderStatusReport,
     types::{Money, Price, Quantity},
 };
 use rust_decimal::Decimal;
+use ustr::Ustr;
 
 use super::{
     PolymarketExecutionClient,
@@ -51,7 +53,10 @@ use super::{
         handle_order_response, handle_single_order_response, handle_unknown_submit_result,
         reject_submit_order,
     },
-    submitter::{UnknownSubmitError, immediate_rejection_reason, submit_response_venue_order_id},
+    submitter::{
+        OrderSubmitter, UnknownSubmitError, immediate_rejection_reason,
+        submit_response_venue_order_id,
+    },
     types::{BatchLimitOrderContext, LimitOrderSubmitRequest, classify_http_command_failure},
 };
 use crate::{
@@ -62,15 +67,16 @@ use crate::{
     },
     http::{
         error::{Error as HttpError, sanitize_error_text},
-        query::GetTradesParams,
+        query::{CancelResponse, GetTradesParams},
     },
+    providers::extract_condition_id,
     signing::eip712::OrderSigningContext,
 };
 
 const POLYMARKET_SUPPORTED_ORDER_TYPES: &[OrderType] = &[OrderType::Market, OrderType::Limit];
 
 impl PolymarketExecutionClient {
-    pub(super) fn submit_limit_order(&self, order: OrderAny) {
+    pub(super) fn submit_limit_order(&self, order: OrderAny, standalone: bool) {
         if let Err(reason) = PolymarketOrderBuilder::validate_limit_order(&order) {
             self.emitter.emit_order_denied(&order, &reason.to_string());
             return;
@@ -122,7 +128,9 @@ impl PolymarketExecutionClient {
 
             pending_submits.insert(expected_venue_order_id, order.client_order_id());
 
-            let result = submitter.post_limit_order_submission(submission).await;
+            let result = submitter
+                .post_limit_order_submission(submission, standalone)
+                .await;
             handle_single_order_response(
                 result,
                 BatchLimitOrderContext {
@@ -163,30 +171,21 @@ impl PolymarketExecutionClient {
         let side = order.order_side();
         let amount = order.quantity();
         let time_in_force = order.time_in_force();
-        let is_quote_qty = order.is_quote_quantity();
 
-        let needs_fee_adjustment = side == OrderSide::Buy && is_quote_qty;
-        let fee_rate = if needs_fee_adjustment {
-            match instrument_taker_fee(&instrument) {
-                Ok(rate) => rate,
+        let buy_fees = if side == OrderSide::Buy {
+            let fees = instrument_taker_fee(&instrument).and_then(|rate| {
+                instrument_fee_exponent(&instrument).map(|exponent| (rate, exponent))
+            });
+
+            match fees {
+                Ok(fees) => Some(fees),
                 Err(e) => {
                     self.emitter.emit_order_denied(&order, &e.to_string());
                     return;
                 }
             }
         } else {
-            Decimal::ZERO
-        };
-        let fee_exponent = if needs_fee_adjustment {
-            match instrument_fee_exponent(&instrument) {
-                Ok(exponent) => exponent,
-                Err(e) => {
-                    self.emitter.emit_order_denied(&order, &e.to_string());
-                    return;
-                }
-            }
-        } else {
-            Decimal::ONE
+            None
         };
 
         let submitter = self.submitter.clone();
@@ -215,7 +214,7 @@ impl PolymarketExecutionClient {
                 );
             };
 
-            let plan = if needs_fee_adjustment {
+            let plan = if let Some((fee_rate, fee_exponent)) = buy_fees {
                 submitter
                     .prepare_market_buy(
                         &token_id,
@@ -295,6 +294,7 @@ impl PolymarketExecutionClient {
                         &fill_tracker,
                         &settlement,
                         &order_contexts,
+                        &ws_dispatch_state,
                         &pending_cancels,
                     ) {
                         execute_deferred_cancel(
@@ -337,7 +337,7 @@ impl PolymarketExecutionClient {
                             clock,
                         );
 
-                        let fill_tracker_quantity = if is_quote_qty && side == OrderSide::Buy {
+                        let fill_tracker_quantity = if side == OrderSide::Buy {
                             Quantity::from_decimal_dp(unknown.expected_base_qty, size_precision)
                                 .ok()
                         } else {
@@ -354,6 +354,7 @@ impl PolymarketExecutionClient {
                             &fill_tracker,
                             &settlement,
                             &order_contexts,
+                            &ws_dispatch_state,
                             &pending_submits,
                             &pending_cancels,
                         ) {
@@ -394,6 +395,7 @@ impl PolymarketExecutionClient {
                     }
                 }
             }
+
             Ok(())
         });
     }
@@ -432,6 +434,7 @@ impl PolymarketExecutionClient {
                     }
                     .to_string(),
                 );
+
                 None
             }
         }
@@ -439,7 +442,6 @@ impl PolymarketExecutionClient {
 
     pub(super) fn submit_order_command(&self, cmd: &SubmitOrder) -> anyhow::Result<()> {
         let order = self.core.cache().try_order_owned(&cmd.client_order_id)?;
-
         if order.is_closed() {
             log::warn!("Cannot submit closed order {}", order.client_order_id());
             return Ok(());
@@ -447,9 +449,10 @@ impl PolymarketExecutionClient {
 
         match self.order_type_or_deny(&order) {
             Some(OrderType::Market) => self.submit_market_order(order),
-            Some(_) => self.submit_limit_order(order),
+            Some(_) => self.submit_limit_order(order, true),
             None => {}
         }
+
         Ok(())
     }
 
@@ -458,12 +461,7 @@ impl PolymarketExecutionClient {
         let ts_now = self.clock.get_time_ns();
 
         for order_init in &cmd.order_inits {
-            let Some(order) = self
-                .core
-                .cache()
-                .order(&order_init.client_order_id)
-                .map(|o| o.clone())
-            else {
+            let Some(order) = self.core.cache().order_owned(&order_init.client_order_id) else {
                 log::warn!(
                     "Order not found in cache for {}",
                     order_init.client_order_id
@@ -510,7 +508,7 @@ impl PolymarketExecutionClient {
 
         if batch_orders.len() == 1 {
             let (batch_order, _) = batch_orders.pop().expect("len checked");
-            self.submit_limit_order(batch_order.order);
+            self.submit_limit_order(batch_order.order, false);
             return;
         }
 
@@ -602,7 +600,7 @@ impl PolymarketExecutionClient {
                     let submission = submissions_chunk.pop().expect("len 1");
                     let (batch_order, expected_venue_order_id) = orders_chunk.pop().expect("len 1");
                     let result = Box::pin(complete_with_follow_ups(
-                        submitter.post_limit_order_submission(submission),
+                        submitter.post_limit_order_submission(submission, false),
                         &mut follow_ups,
                     ))
                     .await;
@@ -623,83 +621,84 @@ impl PolymarketExecutionClient {
                         account_id,
                     );
                     Box::pin(complete_with_follow_ups(response, &mut follow_ups)).await;
-                } else {
-                    let result = complete_with_follow_ups(
-                        submitter.post_limit_order_submissions(submissions_chunk),
-                        &mut follow_ups,
-                    )
-                    .await;
+                    continue;
+                }
 
-                    match result {
-                        Ok(responses) => {
-                            let follow_up = handle_batch_order_responses(
-                                responses,
-                                orders_chunk,
-                                &submitter,
-                                &emitter,
-                                clock,
-                                &fill_tracker,
-                                &settlement,
-                                &order_contexts,
-                                &ws_dispatch_state,
-                                &pending_submits,
-                                &pending_cancels,
-                                account_id,
-                            );
+                let result = complete_with_follow_ups(
+                    submitter.post_limit_order_submissions(submissions_chunk),
+                    &mut follow_ups,
+                )
+                .await;
 
-                            follow_ups.push(follow_up.boxed());
-                        }
-                        Err(e) => match classify_http_command_failure(&e) {
-                            CommandFailure::Ambiguous(reason) => {
-                                for (batch_order, expected_venue_order_id) in orders_chunk {
-                                    if let Some(venue_order_id) = handle_unknown_submit_result(
-                                        &batch_order.order,
-                                        expected_venue_order_id,
-                                        &reason,
-                                        None,
-                                        &emitter,
-                                        clock,
-                                        &fill_tracker,
-                                        &settlement,
-                                        &order_contexts,
-                                        &pending_submits,
-                                        &pending_cancels,
-                                    ) {
-                                        let submitter = submitter.clone();
-                                        let emitter = emitter.clone();
-                                        let pending_cancels = pending_cancels.clone();
+                match result {
+                    Ok(responses) => {
+                        let follow_up = handle_batch_order_responses(
+                            responses,
+                            orders_chunk,
+                            &submitter,
+                            &emitter,
+                            clock,
+                            &fill_tracker,
+                            &settlement,
+                            &order_contexts,
+                            &ws_dispatch_state,
+                            &pending_submits,
+                            &pending_cancels,
+                            account_id,
+                        );
 
-                                        follow_ups.push(
-                                            async move {
-                                                execute_deferred_cancel(
-                                                    &submitter,
-                                                    &batch_order.order,
-                                                    venue_order_id,
-                                                    &emitter,
-                                                    &pending_cancels,
-                                                    clock,
-                                                )
-                                                .await;
-                                            }
-                                            .boxed(),
-                                        );
-                                    }
-                                }
-                            }
-                            CommandFailure::NotSent(reason)
-                            | CommandFailure::VenueRejected(reason) => {
-                                for (batch_order, _) in orders_chunk {
-                                    reject_submit_order(
-                                        &batch_order.order,
-                                        &reason,
-                                        &emitter,
-                                        clock,
-                                        &pending_cancels,
+                        follow_ups.push(follow_up.boxed());
+                    }
+                    Err(e) => match classify_http_command_failure(&e) {
+                        CommandFailure::Ambiguous(reason) => {
+                            for (batch_order, expected_venue_order_id) in orders_chunk {
+                                if let Some(venue_order_id) = handle_unknown_submit_result(
+                                    &batch_order.order,
+                                    expected_venue_order_id,
+                                    &reason,
+                                    None,
+                                    &emitter,
+                                    clock,
+                                    &fill_tracker,
+                                    &settlement,
+                                    &order_contexts,
+                                    &ws_dispatch_state,
+                                    &pending_submits,
+                                    &pending_cancels,
+                                ) {
+                                    let submitter = submitter.clone();
+                                    let emitter = emitter.clone();
+                                    let pending_cancels = pending_cancels.clone();
+
+                                    follow_ups.push(
+                                        async move {
+                                            execute_deferred_cancel(
+                                                &submitter,
+                                                &batch_order.order,
+                                                venue_order_id,
+                                                &emitter,
+                                                &pending_cancels,
+                                                clock,
+                                            )
+                                            .await;
+                                        }
+                                        .boxed(),
                                     );
                                 }
                             }
-                        },
-                    }
+                        }
+                        CommandFailure::NotSent(reason) | CommandFailure::VenueRejected(reason) => {
+                            for (batch_order, _) in orders_chunk {
+                                reject_submit_order(
+                                    &batch_order.order,
+                                    &reason,
+                                    &emitter,
+                                    clock,
+                                    &pending_cancels,
+                                );
+                            }
+                        }
+                    },
                 }
             }
 
@@ -832,6 +831,7 @@ impl PolymarketExecutionClient {
             .and_then(|info| info.get_str(MARKET_VERSION_KEY));
 
         let price = cmd.price.or_else(|| order.price()).unwrap();
+
         let validation = validate_execution_market(version, instrument.raw_symbol().as_str())
             .and_then(|()| {
                 OrderSigningContext::new(version, self.get_neg_risk(&order.instrument_id()))
@@ -844,11 +844,12 @@ impl PolymarketExecutionClient {
                 .map_err(anyhow::Error::from)?;
                 PolymarketOrderBuilder::validate_limit_expiration(&order, self.clock.get_time_ns())
                     .map_err(anyhow::Error::from)?;
-                Ok(context)
+                let market = extract_condition_id(&order.instrument_id())?;
+                Ok((context, market))
             });
 
-        let signing_context = match validation {
-            Ok(context) => context,
+        let (signing_context, market) = match validation {
+            Ok(validated) => validated,
             Err(reason) => {
                 reject(&reason.to_string());
                 return;
@@ -873,6 +874,7 @@ impl PolymarketExecutionClient {
                     "Modify quantity {target_total_qty} must be greater than filled quantity {filled_qty} plus non-reopened voided quantity {non_reopened_voided_qty}"
                 )
             };
+
             reject(&reason);
             return;
         };
@@ -946,7 +948,7 @@ impl PolymarketExecutionClient {
 
         self.shared_token_instruments.insert(
             ustr::Ustr::from(instrument.raw_symbol().as_str()),
-            instrument.clone(),
+            Arc::new(instrument.clone()),
         );
 
         let submitter = self.submitter.clone();
@@ -973,109 +975,39 @@ impl PolymarketExecutionClient {
         let api_key = SecretString::from(self.secrets.credential.api_key_str().to_string());
         let load_ids = self.config.reconciliation_load_ids().map(Vec::from);
         let max_status_retries = self.config.max_retries;
-        let status_retry_delay_initial_ms = self.config.retry_delay_initial_ms;
-        let status_retry_delay_max_ms = self.config.retry_delay_max_ms;
+
+        let status_retry_delays_ms = (
+            self.config.retry_delay_initial_ms,
+            self.config.retry_delay_max_ms,
+        );
+
         let spawn_failure_order = order.clone();
         let command_id = cmd.command_id;
 
         let spawned = self.spawn_task("modify_order", async move {
             let venue_order_id_str = venue_order_id.to_string();
 
-            let reject_modify =
-                |reason: &str, cancellation_proven: bool, close_canceled_order: bool| {
-                    finish_modify_command(
-                        &order,
-                        venue_order_id,
-                        reason,
-                        &CommandFailure::venue_rejected(reason),
-                        command_id,
-                        cancellation_proven,
-                        close_canceled_order,
-                        &emitter,
-                        clock,
-                        &fill_tracker,
-                        &ws_dispatch_state,
-                        &pending_cancels,
+            let cancellation = submitter
+                .cancel_order(&venue_order_id_str)
+                .await
+                .map_err(|e| classify_http_command_failure(&e))
+                .and_then(|response| validate_modify_cancel(&response, &venue_order_id_str));
+
+            if let Err(failure) = cancellation {
+                if let CommandFailure::Ambiguous(reason) = &failure {
+                    log::warn!(
+                        "Modify cancel outcome unknown for {client_order_id}, awaiting reconciliation: {reason}"
                     );
-                };
-
-            let response = match submitter.cancel_order(&venue_order_id_str).await {
-                Ok(response) => response,
-                Err(e) => {
-                    match classify_http_command_failure(&e) {
-                        CommandFailure::Ambiguous(reason) => {
-                            log::warn!(
-                                "Modify cancel outcome unknown for {client_order_id}, awaiting reconciliation: {reason}"
-                            );
-                            finish_modify_command(
-                                &order,
-                                venue_order_id,
-                                &reason,
-                                &CommandFailure::ambiguous(&reason),
-                                command_id,
-                                false,
-                                true,
-                                &emitter,
-                                clock,
-                                &fill_tracker,
-                                &ws_dispatch_state,
-                                &pending_cancels,
-                            );
-                        }
-                        CommandFailure::NotSent(reason) => finish_modify_command(
-                            &order,
-                            venue_order_id,
-                            &reason,
-                            &CommandFailure::not_sent(&reason),
-                            command_id,
-                            false,
-                            false,
-                            &emitter,
-                            clock,
-                            &fill_tracker,
-                            &ws_dispatch_state,
-                            &pending_cancels,
-                        ),
-                        CommandFailure::VenueRejected(reason) => {
-                            reject_modify(&reason, false, true);
-                        }
-                    }
-
-                    return Ok(());
                 }
-            };
 
-            if !response
-                .canceled
-                .iter()
-                .any(|order_id| order_id == &venue_order_id_str)
-            {
-                let reason = response.not_canceled.get(&venue_order_id_str).map(|reason| {
-                    let reason = sanitize_error_text(reason.as_deref().unwrap_or("unknown reason"));
-                    format!("Cancel not confirmed; replacement not submitted: {reason}")
-                });
-
-                let reason = reason.as_deref();
-                let missing_reason = "Cancel response omitted the order result";
-
-                let failure = reason.map_or_else(
-                    || {
-                        log::warn!(
-                            "Modify cancel outcome unknown for {client_order_id}, awaiting reconciliation: {missing_reason}"
-                        );
-                        CommandFailure::ambiguous(missing_reason)
-                    },
-                    CommandFailure::venue_rejected,
-                );
-
+                let close_canceled_order = !matches!(failure, CommandFailure::NotSent(_));
                 finish_modify_command(
                     &order,
                     venue_order_id,
-                    reason.unwrap_or(missing_reason),
                     &failure,
                     command_id,
                     false,
-                    true,
+                    close_canceled_order,
                     &emitter,
                     clock,
                     &fill_tracker,
@@ -1086,6 +1018,7 @@ impl PolymarketExecutionClient {
             }
 
             let cancel_ts = clock.get_time_ns();
+
             let cancel_confirmed = {
                 let mut state = ws_dispatch_state.lock();
                 let confirmed =
@@ -1093,6 +1026,7 @@ impl PolymarketExecutionClient {
                 if !confirmed {
                     pending_cancels.remove(&client_order_id);
                 }
+
                 confirmed
             };
 
@@ -1108,8 +1042,25 @@ impl PolymarketExecutionClient {
                 if !fill_tracker.is_fully_filled(&venue_order_id) {
                     emitter.emit_order_canceled(&order, Some(venue_order_id), cancel_ts);
                 }
+
                 return Ok(());
             }
+
+            let reject_modify = |reason: &str, close_canceled_order: bool| {
+                finish_modify_command(
+                    &order,
+                    venue_order_id,
+                    &CommandFailure::venue_rejected(reason),
+                    command_id,
+                    true,
+                    close_canceled_order,
+                    &emitter,
+                    clock,
+                    &fill_tracker,
+                    &ws_dispatch_state,
+                    &pending_cancels,
+                );
+            };
 
             let fill_context = FillContext {
                 signer_type,
@@ -1120,89 +1071,43 @@ impl PolymarketExecutionClient {
                 clock,
                 settlement: settlement.clone(),
             };
-            let mut status_retry_count = 0;
-            let mut status_retry_delay_ms =
-                status_retry_delay_initial_ms.min(status_retry_delay_max_ms);
-            let report = loop {
-                let report = match submitter.get_order(&venue_order_id_str).await {
-                    Ok(Some(provider_order)) => match build_target_order_report(
-                        &provider_order,
-                        &token_instruments,
-                        &fill_context,
-                        TargetOrderReportScope::new(
-                            instrument_id,
-                            venue_order_id,
-                            Some(client_order_id),
-                            Some(&order),
-                            Some(venue_leg_qty),
-                        ),
-                        clock.get_time_ns(),
-                    ) {
-                        Ok(report) => Some(report),
-                        Err(e) => {
-                            reject_modify(
-                                &format!("Canceled order reconciliation failed: {e}"),
-                                true,
-                                true,
-                            );
-                            return Ok(());
-                        }
-                    },
-                    Ok(None) => None,
-                    Err(e) => {
-                        reject_modify(
-                            &format!("Failed to reconcile canceled order: {e}"),
-                            true,
-                            true,
-                        );
-                        return Ok(());
-                    }
-                };
 
-                match report {
-                    Some(report)
-                        if matches!(
-                            report.order_status,
-                            OrderStatus::Canceled | OrderStatus::Filled
-                        ) =>
-                    {
-                        break report;
-                    }
-                    Some(report) if status_retry_count == max_status_retries => {
-                        reject_modify(
-                            &format!(
-                                "Canceled order reconciliation returned {:?}; replacement not submitted",
-                                report.order_status
-                            ),
-                            true,
-                            report.order_status != OrderStatus::Filled,
-                        );
-                        return Ok(());
-                    }
-                    None if status_retry_count == max_status_retries => {
-                        reject_modify(
-                            "Canceled order is unavailable for final fill reconciliation",
-                            true,
-                            true,
-                        );
-                        return Ok(());
-                    }
-                    Some(_) | None => {}
+            let scope = TargetOrderReportScope::new(
+                instrument_id,
+                venue_order_id,
+                Some(client_order_id),
+                Some(&order),
+                Some(venue_leg_qty),
+            );
+
+            let report = match poll_canceled_order_status(
+                &submitter,
+                &venue_order_id_str,
+                &token_instruments,
+                &fill_context,
+                scope,
+                max_status_retries,
+                status_retry_delays_ms,
+            )
+            .await
+            {
+                Ok(report) => report,
+                Err(reason) => {
+                    reject_modify(&reason, true);
+                    return Ok(());
                 }
-
-                tokio::time::sleep(Duration::from_millis(status_retry_delay_ms)).await;
-                status_retry_count += 1;
-                status_retry_delay_ms = status_retry_delay_ms
-                    .saturating_mul(2)
-                    .min(status_retry_delay_max_ms);
             };
 
-            let trades = match http_client.get_trades(GetTradesParams::default()).await {
+            let params = GetTradesParams {
+                market: Some(market),
+                ..Default::default()
+            };
+
+            let trades = match http_client.get_trades(params).await {
                 Ok(trades) => trades,
                 Err(e) => {
                     reject_modify(
                         &format!("Failed to reconcile canceled order fills: {e}"),
-                        true,
                         true,
                     );
                     return Ok(());
@@ -1224,7 +1129,6 @@ impl PolymarketExecutionClient {
                     reject_modify(
                         &format!("Canceled order fill reconciliation failed: {e}"),
                         true,
-                        true,
                     );
                     return Ok(());
                 }
@@ -1234,7 +1138,6 @@ impl PolymarketExecutionClient {
                 reject_modify(
                     "Canceled order still has unsettled fills; replacement not submitted",
                     true,
-                    true,
                 );
                 return Ok(());
             }
@@ -1243,6 +1146,7 @@ impl PolymarketExecutionClient {
                 .get(&venue_order_id)
                 .copied()
                 .unwrap_or(Decimal::ZERO);
+
             let confirmed_venue_leg_filled = match Quantity::from_decimal_dp(
                 confirmed_filled_dec,
                 size_precision,
@@ -1251,7 +1155,6 @@ impl PolymarketExecutionClient {
                 _ => {
                     reject_modify(
                         "Confirmed fill quantity is not exactly representable",
-                        true,
                         true,
                     );
                     return Ok(());
@@ -1265,7 +1168,6 @@ impl PolymarketExecutionClient {
                         report.filled_qty, confirmed_venue_leg_filled
                     ),
                     true,
-                    true,
                 );
                 return Ok(());
             }
@@ -1275,7 +1177,6 @@ impl PolymarketExecutionClient {
                 reject_modify(
                     "Cumulative fill quantity overflow",
                     true,
-                    true,
                 );
                 return Ok(());
             };
@@ -1283,7 +1184,6 @@ impl PolymarketExecutionClient {
             if final_filled_qty < order.filled_qty() {
                 reject_modify(
                     "Confirmed cumulative fills are behind the cached order",
-                    true,
                     true,
                 );
                 return Ok(());
@@ -1318,7 +1218,6 @@ impl PolymarketExecutionClient {
             if report.order_status == OrderStatus::Filled {
                 reject_modify(
                     "Order filled while cancellation was in flight; replacement not submitted",
-                    true,
                     false,
                 );
                 return Ok(());
@@ -1327,7 +1226,6 @@ impl PolymarketExecutionClient {
             if pending_cancels.contains(&client_order_id) {
                 reject_modify(
                     "Modification superseded by cancellation",
-                    true,
                     true,
                 );
                 return Ok(());
@@ -1341,7 +1239,6 @@ impl PolymarketExecutionClient {
                     &format!(
                         "Modify quantity {target_total_qty} is not greater than final filled quantity {final_filled_qty} plus non-reopened voided quantity {non_reopened_voided_qty}"
                     ),
-                    true,
                     final_filled_qty < order.quantity(),
                 );
                 return Ok(());
@@ -1352,7 +1249,6 @@ impl PolymarketExecutionClient {
                     &format!(
                         "Modify quantity {target_total_qty} equals final filled quantity {final_filled_qty} plus non-reopened voided quantity {non_reopened_voided_qty}"
                     ),
-                    true,
                     final_filled_qty < order.quantity(),
                 );
                 return Ok(());
@@ -1366,14 +1262,14 @@ impl PolymarketExecutionClient {
                 order.time_in_force(),
                 tick_decimals,
             ) {
-                reject_modify(&reason, true, final_filled_qty < order.quantity());
+                reject_modify(&reason, final_filled_qty < order.quantity());
                 return Ok(());
             }
 
             if let Err(reason) =
                 PolymarketOrderBuilder::validate_limit_expiration(&order, clock.get_time_ns())
             {
-                reject_modify(&reason.to_string(), true, true);
+                reject_modify(&reason.to_string(), true);
                 return Ok(());
             }
 
@@ -1397,20 +1293,19 @@ impl PolymarketExecutionClient {
                     reject_modify(
                         &format!("Failed to prepare replacement order: {e}"),
                         true,
-                        true,
                     );
                     return Ok(());
                 }
             };
 
             let expected_venue_order_id = submission.expected_venue_order_id;
+
             let Some(logical_total_qty) = final_filled_qty
                 .checked_add(non_reopened_voided_qty)
                 .and_then(|qty| qty.checked_add(submission.expected_base_qty))
             else {
                 reject_modify(
                     "Replacement logical quantity overflow",
-                    true,
                     true,
                 );
                 return Ok(());
@@ -1427,7 +1322,6 @@ impl PolymarketExecutionClient {
                 reject_modify(
                     "Polymarket modification state was lost before replacement submission",
                     true,
-                    true,
                 );
                 return Ok(());
             }
@@ -1436,16 +1330,15 @@ impl PolymarketExecutionClient {
                 reject_modify(
                     "Modification superseded by cancellation",
                     true,
-                    true,
                 );
                 return Ok(());
             }
 
-            match submitter.post_limit_order_submission(submission).await {
+            match submitter.post_limit_order_submission(submission, false).await {
                 Ok(response) => {
                     if let Some(reason) = immediate_rejection_reason(&response, order.time_in_force())
                     {
-                        reject_modify(reason, true, true);
+                        reject_modify(reason, true);
                         return Ok(());
                     }
 
@@ -1475,7 +1368,7 @@ impl PolymarketExecutionClient {
                                 || "replacement order rejected".to_string(),
                                 sanitize_error_text,
                             );
-                        reject_modify(&reason, true, true);
+                        reject_modify(&reason, true);
                     }
                 }
                 Err(e) => match classify_http_command_failure(&e) {
@@ -1485,7 +1378,7 @@ impl PolymarketExecutionClient {
                         );
                     }
                     CommandFailure::NotSent(reason) | CommandFailure::VenueRejected(reason) => {
-                        reject_modify(&reason, true, true);
+                        reject_modify(&reason, true);
                     }
                 },
             }
@@ -1497,7 +1390,6 @@ impl PolymarketExecutionClient {
             finish_modify_command(
                 &spawn_failure_order,
                 venue_order_id,
-                "Polymarket execution client is shutting down",
                 &CommandFailure::not_sent("Polymarket execution client is shutting down"),
                 command_id,
                 false,
@@ -1539,6 +1431,86 @@ where
     }
 }
 
+fn validate_modify_cancel(
+    response: &CancelResponse,
+    venue_order_id: &str,
+) -> Result<(), CommandFailure> {
+    if response.canceled.iter().any(|id| id == venue_order_id) {
+        return Ok(());
+    }
+
+    let Some(reason) = response.not_canceled.get(venue_order_id) else {
+        return Err(CommandFailure::ambiguous(
+            "Cancel response omitted the order result",
+        ));
+    };
+
+    let reason = sanitize_error_text(reason.as_deref().unwrap_or("unknown reason"));
+    Err(CommandFailure::venue_rejected(format!(
+        "Cancel not confirmed; replacement not submitted: {reason}"
+    )))
+}
+
+async fn poll_canceled_order_status(
+    submitter: &OrderSubmitter,
+    venue_order_id: &str,
+    instruments: &AtomicMap<Ustr, Arc<InstrumentAny>>,
+    fill_context: &FillContext<'_>,
+    scope: TargetOrderReportScope<'_>,
+    max_retries: u32,
+    (initial_delay_ms, max_delay_ms): (u64, u64),
+) -> Result<OrderStatusReport, String> {
+    let mut attempt = 0;
+    let mut delay_ms = initial_delay_ms.min(max_delay_ms);
+
+    loop {
+        let provider_order = submitter
+            .get_order(venue_order_id)
+            .await
+            .map_err(|e| format!("Failed to reconcile canceled order: {e}"))?;
+
+        let report = provider_order
+            .map(|order| {
+                build_target_order_report(
+                    &order,
+                    instruments,
+                    fill_context,
+                    scope,
+                    fill_context.clock.get_time_ns(),
+                )
+                .map_err(|e| format!("Canceled order reconciliation failed: {e}"))
+            })
+            .transpose()?;
+
+        match report {
+            Some(report)
+                if matches!(
+                    report.order_status,
+                    OrderStatus::Canceled | OrderStatus::Filled
+                ) =>
+            {
+                return Ok(report);
+            }
+            Some(report) if attempt == max_retries => {
+                return Err(format!(
+                    "Canceled order reconciliation returned {:?}; replacement not submitted",
+                    report.order_status,
+                ));
+            }
+            None if attempt == max_retries => {
+                return Err(
+                    "Canceled order is unavailable for final fill reconciliation".to_string(),
+                );
+            }
+            Some(_) | None => {}
+        }
+
+        tokio::time::sleep(Duration::from_millis(delay_ms)).await;
+        attempt += 1;
+        delay_ms = delay_ms.saturating_mul(2).min(max_delay_ms);
+    }
+}
+
 fn market_minimum_order_size(instrument: &InstrumentAny) -> Result<Option<Decimal>, String> {
     let Some(value) = instrument
         .info()
@@ -1546,6 +1518,7 @@ fn market_minimum_order_size(instrument: &InstrumentAny) -> Result<Option<Decima
     else {
         return Ok(None);
     };
+
     let Some(text) = value.as_str() else {
         return Err(format!(
             "Polymarket market minimum order size {value} is not a positive decimal quantity"
@@ -1571,6 +1544,7 @@ fn replacement_quantity_reject_reason(
     if let Some(reason) = replacement_below_lot_size_reason(replacement_qty) {
         return Some(reason);
     }
+
     replacement_market_minimum_reason(
         market_minimum,
         side,
@@ -1604,11 +1578,13 @@ fn replacement_market_minimum_reason(
     if let Err(reason) = market_minimum {
         return Some(reason.clone());
     }
+
     let minimum = market_minimum.as_ref().ok().copied().flatten()?;
 
     let Ok(order_type) = PolymarketOrderType::try_from(time_in_force) else {
         return None;
     };
+
     let shares = match posted_limit_share_quantity(
         PolymarketOrderSide::from(side),
         price.as_decimal(),
@@ -1619,6 +1595,7 @@ fn replacement_market_minimum_reason(
         Ok(shares) => shares,
         Err(reason) => return Some(reason),
     };
+
     (shares < minimum).then(|| {
         format!(
             "Polymarket replacement amount {} shares is below the market minimum order size {}",
@@ -1632,7 +1609,6 @@ fn replacement_market_minimum_reason(
 fn finish_modify_command(
     order: &OrderAny,
     venue_order_id: VenueOrderId,
-    reason: &str,
     failure: &CommandFailure,
     causation_id: UUID4,
     cancellation_proven: bool,
@@ -1646,6 +1622,7 @@ fn finish_modify_command(
     pending_cancels: &super::pending::PendingCancelTracker,
 ) {
     let ts_event = clock.get_time_ns();
+
     let finish = {
         let mut state = ws_dispatch_state.lock();
         let finish = state.finish_modify_without_replacement(
@@ -1658,25 +1635,29 @@ fn finish_modify_command(
         if cancellation_proven && finish.is_some() {
             pending_cancels.remove(&order.client_order_id());
         }
+
         finish
     };
+
     let Some(finish) = finish else {
         return;
     };
 
-    let reason = sanitize_error_text(reason);
-
     match failure {
-        CommandFailure::NotSent(_) => {
+        CommandFailure::NotSent(reason) => {
+            let reason = sanitize_error_text(reason);
             emitter.emit_order_modify_denied(order, &reason, ts_event, Some(causation_id));
         }
-        CommandFailure::VenueRejected(_) => emitter.emit_order_modify_rejected(
-            order,
-            order.venue_order_id(),
-            &reason,
-            ts_event,
-            Some(causation_id),
-        ),
+        CommandFailure::VenueRejected(reason) => {
+            let reason = sanitize_error_text(reason);
+            emitter.emit_order_modify_rejected(
+                order,
+                order.venue_order_id(),
+                &reason,
+                ts_event,
+                Some(causation_id),
+            );
+        }
         CommandFailure::Ambiguous(_) => {}
     }
 
@@ -1705,6 +1686,7 @@ pub(super) fn calculate_commission(
     } else {
         Decimal::ZERO
     };
+
     let fee_exponent = instrument_fee_exponent(instrument)?;
 
     let commission = compute_commission(
@@ -1734,6 +1716,23 @@ mod tests {
     use rust_decimal_macros::dec;
 
     use super::*;
+
+    #[rstest]
+    fn test_modify_cancel_omitted_order_is_ambiguous() {
+        let response = CancelResponse {
+            canceled: vec!["other".to_string()],
+            ..Default::default()
+        };
+
+        let result = validate_modify_cancel(&response, "target");
+
+        assert_eq!(
+            result,
+            Err(CommandFailure::ambiguous(
+                "Cancel response omitted the order result"
+            ))
+        );
+    }
 
     #[rstest]
     fn test_calculate_commission_is_zero_when_schedule_is_absent() {
@@ -1784,6 +1783,7 @@ mod tests {
             )]
             .into(),
         );
+
         binary.info = Some(info);
         let instrument = InstrumentAny::BinaryOption(binary);
 
@@ -1805,6 +1805,7 @@ mod tests {
             let info = nautilus_core::Params::new([("min_order_size".into(), value)].into());
             binary.info = Some(info);
         }
+
         InstrumentAny::BinaryOption(binary)
     }
 

@@ -144,6 +144,13 @@ impl VirtualClock {
         self.timer_queue.peek().map(|entry| entry.0.ts_event)
     }
 
+    /// Returns the callback used to dispatch a timer on this clock.
+    #[must_use]
+    pub fn timer_callback(&self, name: &str) -> Option<TimeEventCallback> {
+        let name = Ustr::from(name);
+        self.callbacks.get_callback(&name)
+    }
+
     /// Matches time events with their registered callbacks, preserving input order.
     ///
     /// A named callback takes precedence over the default callback for each event.
@@ -212,6 +219,7 @@ impl VirtualClock {
             timer.next_time_ns(),
         ))
     }
+
     fn register_timer(
         &mut self,
         name: Ustr,
@@ -238,6 +246,7 @@ impl VirtualClock {
             stop_time_ns,
             fire_immediately,
         );
+
         self.insert_timer(timer);
 
         Ok(())
@@ -326,7 +335,6 @@ impl Clock for VirtualClock {
         )?;
 
         self.replace_existing_timer_if_needed(&name);
-
         if let Some(callback) = callback {
             self.callbacks.register_callback(name, callback);
         }
@@ -342,6 +350,7 @@ impl Clock for VirtualClock {
             Some(alert_time_ns),
             fire_immediately,
         );
+
         self.insert_timer(timer);
 
         Ok(())

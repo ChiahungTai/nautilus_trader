@@ -16,23 +16,20 @@
 //! Outer WebSocket client orchestrating connection lifecycle and subscriptions.
 
 use std::{
+    collections::BTreeSet,
     fmt::Debug,
     num::NonZeroU32,
     sync::{
         Arc,
         atomic::{AtomicBool, AtomicU8, AtomicU64, Ordering},
     },
-    time::Duration,
 };
 
 use ahash::AHashSet;
 use arc_swap::ArcSwap;
 use dashmap::{DashMap, mapref::entry::Entry};
-#[cfg(test)]
-use nautilus_common::live::get_runtime;
+use nautilus_common::live::dst::time::{self, Duration};
 use nautilus_core::string::secret::{SecretString, redact_option};
-#[cfg(test)]
-use nautilus_live::book::DEFAULT_BOOK_SNAPSHOT_TIMEOUT_SECS;
 use nautilus_live::{
     SocketControl,
     task::{SharedTaskSlot, TaskJoinOutcome, TaskSlot, finish_task},
@@ -52,6 +49,7 @@ use nautilus_network::{
 };
 use parking_lot::Mutex;
 use tokio_util::sync::CancellationToken;
+use ustr::Ustr;
 
 use crate::{
     common::{
@@ -59,9 +57,9 @@ use crate::{
             DISCONNECT_TIMEOUT, HEARTBEAT_INTERVAL, HEARTBEAT_TIMEOUT, RECONNECT_BASE_BACKOFF,
             RECONNECT_MAX_BACKOFF,
         },
-        enums::{LighterCandleResolution, LighterEnvironment},
+        enums::{LighterCandleResolution, LighterEnvironment, LighterProductType},
         rate_limit::ws_message_rate_limiter,
-        symbol::MarketRegistry,
+        symbol::{MarketRegistry, product_type_from_instrument_id},
         urls::lighter_ws_url,
     },
     websocket::{
@@ -79,6 +77,14 @@ struct SubscriptionArgs {
     channel: LighterWsChannel,
     auth: Option<SecretString>,
     generation: u64,
+}
+
+pub(crate) struct PendingSubscribe {
+    channel: LighterWsChannel,
+    topic: String,
+    generation: u64,
+    session: tokio::sync::mpsc::UnboundedSender<HandlerCommand>,
+    response_rx: tokio::sync::oneshot::Receiver<Result<(), String>>,
 }
 
 /// Outer Lighter WebSocket client.
@@ -175,6 +181,7 @@ impl Drop for TaskRetentionGuard {
         let Some(client) = self.client.as_mut() else {
             return;
         };
+
         client.begin_shutdown();
         let slot = client.take_task_slot();
         if slot.is_some() && self.retained.0.try_insert_slot(slot).is_err() {
@@ -273,9 +280,11 @@ impl LighterWebSocketClient {
         proxy_url: Option<String>,
     ) -> Self {
         let url = url.unwrap_or_else(|| lighter_ws_url(environment).to_string());
+
         let connection_mode = Arc::new(ArcSwap::new(Arc::new(AtomicU8::new(
             ConnectionMode::Closed as u8,
         ))));
+
         let connection_epoch = Arc::new(ArcSwap::new(Arc::new(AtomicU64::new(0))));
 
         let (placeholder_tx, _) = tokio::sync::mpsc::unbounded_channel();
@@ -356,9 +365,9 @@ impl LighterWebSocketClient {
         let timeout_secs = self.ws_timeout_secs;
         let timeout = Duration::from_secs(timeout_secs);
 
-        tokio::time::timeout(timeout, async {
+        time::timeout(timeout, async {
             while !self.is_active() {
-                tokio::time::sleep(Duration::from_millis(10)).await;
+                time::sleep(Duration::from_millis(10)).await;
             }
         })
         .await
@@ -385,6 +394,7 @@ impl LighterWebSocketClient {
     pub fn cache_instruments(&self, instruments: Vec<(i64, InstrumentAny)>) {
         let _guard = self.cache_lock.lock();
         let indices: AHashSet<_> = instruments.iter().map(|(index, _)| *index).collect();
+
         for (market_index, instrument) in instruments {
             self.instruments.insert(market_index, instrument);
         }
@@ -495,14 +505,14 @@ impl LighterWebSocketClient {
                     .or_else(|| self.socket_sink.clone()),
             )
             .connect();
-        let client =
-            match tokio::time::timeout(Duration::from_secs(self.ws_timeout_secs), connect).await {
-                Ok(result) => result?,
-                Err(_) => anyhow::bail!(
-                    "Lighter WebSocket initial connection timeout after {} seconds",
-                    self.ws_timeout_secs,
-                ),
-            };
+
+        let client = match time::timeout(Duration::from_secs(self.ws_timeout_secs), connect).await {
+            Ok(result) => result?,
+            Err(_) => anyhow::bail!(
+                "Lighter WebSocket initial connection timeout after {} seconds",
+                self.ws_timeout_secs,
+            ),
+        };
 
         if cancellation_token.is_cancelled()
             || generation != self.connection_generation.load(Ordering::Acquire)
@@ -523,6 +533,7 @@ impl LighterWebSocketClient {
         // Queue SetClient before exposing the sender so clones cannot subscribe
         // before the handler has a WebSocket client
         let reconnect_handle = client.reconnect_handle();
+
         if let Err(e) = cmd_tx.send(HandlerCommand::SetClient(client)) {
             anyhow::bail!("Failed to send SetClient command: {e}");
         }
@@ -532,6 +543,7 @@ impl LighterWebSocketClient {
         }
 
         self.out_rx = Some(out_rx);
+
         {
             let mut sender = self.cmd_tx.write().await;
             self.subscriptions.clear();
@@ -565,73 +577,13 @@ impl LighterWebSocketClient {
 
             handler.set_command_sender(cmd_tx_for_reconnect.clone());
 
-            let restore_subscriptions = || {
-                if subscription_args.is_empty() {
-                    log::debug!("No active Lighter subscriptions to restore after reconnect");
-                    return;
-                }
-                log::debug!(
-                    "Restoring {} Lighter subscriptions after reconnect",
-                    subscription_args.len(),
-                );
-
-                // Replay first; the execution client replaces account tokens after reconnect
-                for entry in subscription_args.iter() {
-                    let args = entry.value().clone();
-
-                    if let Err(e) = cmd_tx_for_reconnect.send(HandlerCommand::Subscribe {
-                        channel: args.channel,
-                        auth: args.auth,
-                        response_tx: None,
-                    }) {
-                        log::error!("Failed to resend Lighter subscribe command: {e}");
-                    }
-                }
-            };
-
-            loop {
-                match handler.next().await {
-                    Some(NautilusWsMessage::Reconnected { connection_epoch }) => {
-                        log::debug!("Lighter WebSocket reconnected");
-                        restore_subscriptions();
-
-                        if handler
-                            .send(NautilusWsMessage::Reconnected { connection_epoch })
-                            .is_err()
-                        {
-                            if handler.is_stopped() {
-                                log::debug!("Failed to forward Reconnected (receiver dropped)");
-                            } else {
-                                log::error!("Failed to forward Reconnected (receiver dropped)");
-                            }
-                            break;
-                        }
-                    }
-                    Some(msg) => {
-                        if handler.send(msg).is_err() {
-                            if handler.is_stopped() {
-                                log::debug!("Failed to send Lighter message (receiver dropped)");
-                            } else {
-                                log::error!("Failed to send Lighter message (receiver dropped)");
-                            }
-                            break;
-                        }
-                    }
-                    None => {
-                        if handler.is_stopped() {
-                            log::debug!("Lighter handler stop signal observed, exiting loop");
-                            break;
-                        }
-                        log::warn!("Lighter WebSocket stream ended unexpectedly");
-                        break;
-                    }
-                }
-            }
+            run_handler(&mut handler, &subscription_args, &cmd_tx_for_reconnect).await;
             log::debug!("Lighter handler task completed");
         }) {
             self.out_rx = None;
             anyhow::bail!("Failed to start Lighter WebSocket handler task: {e}");
         }
+
         Ok(())
     }
 
@@ -654,6 +606,7 @@ impl LighterWebSocketClient {
         if let Err(e) = self.cmd_tx.read().await.send(HandlerCommand::Disconnect) {
             log::debug!("Failed to send Lighter disconnect command: {e}");
         }
+
         self.signal.store(true, Ordering::Release);
 
         let task_result = match finish_task(
@@ -678,6 +631,7 @@ impl LighterWebSocketClient {
         if let Some(control) = &self.socket_control {
             control.deregister();
         }
+
         task_result
     }
 
@@ -740,15 +694,16 @@ impl LighterWebSocketClient {
             .subscribe_order_book_stream(market_index, &session)
             .await
         {
-            let _ = self
-                .send_cmd_on_session(
-                    HandlerCommand::SetBookDeltasSub {
-                        market_index,
-                        subscribed: false,
-                    },
-                    &session,
-                )
-                .await;
+            self.release_book_consumer(
+                HandlerCommand::SetBookDeltasSub {
+                    market_index,
+                    subscribed: false,
+                },
+                market_index,
+                &session,
+            )
+            .await;
+
             return Err(e);
         }
 
@@ -771,6 +726,7 @@ impl LighterWebSocketClient {
             subscribed: false,
         })
         .await?;
+
         self.unsubscribe_order_book_stream(market_index).await
     }
 
@@ -798,15 +754,16 @@ impl LighterWebSocketClient {
             .subscribe_order_book_stream(market_index, &session)
             .await
         {
-            let _ = self
-                .send_cmd_on_session(
-                    HandlerCommand::SetDepthSub {
-                        market_index,
-                        subscribed: false,
-                    },
-                    &session,
-                )
-                .await;
+            self.release_book_consumer(
+                HandlerCommand::SetDepthSub {
+                    market_index,
+                    subscribed: false,
+                },
+                market_index,
+                &session,
+            )
+            .await;
+
             return Err(e);
         }
 
@@ -833,6 +790,7 @@ impl LighterWebSocketClient {
             subscribed: false,
         })
         .await?;
+
         self.unsubscribe_order_book_stream(market_index).await
     }
 
@@ -914,6 +872,15 @@ impl LighterWebSocketClient {
                 "resolution {resolution:?} is not offered on the Lighter candle WebSocket stream",
             )));
         }
+
+        if product_type_from_instrument_id(&instrument_id)
+            == Some(LighterProductType::BinaryOptions)
+        {
+            return Err(LighterWsError::Client(format!(
+                "Lighter does not offer contract candle streams for binary option instruments: {instrument_id}",
+            )));
+        }
+
         let market_index = self.market_index_for(&instrument_id)?;
         self.send_subscribe(
             LighterWsChannel::Candle {
@@ -997,6 +964,80 @@ impl LighterWebSocketClient {
         selection: LighterMarketSelection,
     ) -> Result<(), LighterWsError> {
         self.send_unsubscribe(LighterWsChannel::SpotMarketStats(selection))
+            .await
+    }
+
+    /// Subscribes to a binary option market-stats stream for all markets or a
+    /// single market index.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if the command cannot be queued or the venue rejects
+    /// the subscription.
+    pub async fn subscribe_binary_option_market_stats(
+        &self,
+        selection: LighterMarketSelection,
+    ) -> Result<(), LighterWsError> {
+        self.send_subscribe(LighterWsChannel::BinaryOptionMarketStats(selection), None)
+            .await
+    }
+
+    pub(crate) fn is_binary_option_market_stats_active(&self, market_id: i64) -> bool {
+        let channel = Ustr::from("bo_market_stats");
+        let symbol = Ustr::from(&market_id.to_string());
+        self.subscriptions.is_subscribed(&channel, &symbol)
+    }
+
+    pub(crate) async fn enqueue_binary_option_market_stats_subscribe(
+        &self,
+        selection: LighterMarketSelection,
+    ) -> Result<PendingSubscribe, LighterWsError> {
+        let Some(pending) = self
+            .enqueue_subscribe_on_session(
+                LighterWsChannel::BinaryOptionMarketStats(selection),
+                None,
+                None,
+            )
+            .await?
+        else {
+            return Err(LighterWsError::Client(
+                "unexpected shared-reference skip for bo_market_stats subscribe".to_string(),
+            ));
+        };
+
+        Ok(pending)
+    }
+
+    pub(crate) async fn await_subscribe(
+        &self,
+        pending: PendingSubscribe,
+    ) -> Result<(), LighterWsError> {
+        let result = match pending.response_rx.await {
+            Ok(result) => result.map_err(LighterWsError::Client),
+            Err(e) => Err(LighterWsError::Client(format!(
+                "handler dropped subscription result for {}: {e}",
+                pending.topic,
+            ))),
+        };
+
+        let sender = self.cmd_tx.read().await;
+        if result.is_err() && sender.same_channel(&pending.session) {
+            self.remove_subscription_args(&pending.channel, pending.generation);
+        }
+
+        result
+    }
+
+    /// Unsubscribes from a binary option market-stats stream.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if the command cannot be queued.
+    pub async fn unsubscribe_binary_option_market_stats(
+        &self,
+        selection: LighterMarketSelection,
+    ) -> Result<(), LighterWsError> {
+        self.send_unsubscribe(LighterWsChannel::BinaryOptionMarketStats(selection))
             .await
     }
 
@@ -1150,12 +1191,12 @@ impl LighterWebSocketClient {
         self.send_subscribe_on_session(channel, auth, None).await
     }
 
-    async fn send_subscribe_on_session(
+    async fn enqueue_subscribe_on_session(
         &self,
         channel: LighterWsChannel,
         auth: Option<SecretString>,
         expected_session: Option<&tokio::sync::mpsc::UnboundedSender<HandlerCommand>>,
-    ) -> Result<(), LighterWsError> {
+    ) -> Result<Option<PendingSubscribe>, LighterWsError> {
         let topic = channel.topic_key();
         let sender = self.cmd_tx.read().await;
 
@@ -1168,12 +1209,13 @@ impl LighterWebSocketClient {
         if matches!(channel, LighterWsChannel::OrderBook(_))
             && !self.subscriptions.add_reference(&topic)
         {
-            return Ok(());
+            return Ok(None);
         }
 
         let generation = self
             .next_subscription_generation
             .fetch_add(1, Ordering::Relaxed);
+
         let previous = self.subscription_args.insert(
             topic.clone(),
             SubscriptionArgs {
@@ -1182,6 +1224,7 @@ impl LighterWebSocketClient {
                 generation,
             },
         );
+
         let (response_tx, response_rx) = tokio::sync::oneshot::channel();
 
         if let Err(e) = send_command(
@@ -1204,20 +1247,29 @@ impl LighterWebSocketClient {
         let session = sender.clone();
         drop(sender);
 
-        let result = match response_rx.await {
-            Ok(result) => result.map_err(LighterWsError::Client),
-            Err(e) => Err(LighterWsError::Client(format!(
-                "handler dropped subscription result for {topic}: {e}",
-            ))),
+        Ok(Some(PendingSubscribe {
+            channel,
+            topic,
+            generation,
+            session,
+            response_rx,
+        }))
+    }
+
+    async fn send_subscribe_on_session(
+        &self,
+        channel: LighterWsChannel,
+        auth: Option<SecretString>,
+        expected_session: Option<&tokio::sync::mpsc::UnboundedSender<HandlerCommand>>,
+    ) -> Result<(), LighterWsError> {
+        let Some(pending) = self
+            .enqueue_subscribe_on_session(channel, auth, expected_session)
+            .await?
+        else {
+            return Ok(());
         };
 
-        let sender = self.cmd_tx.read().await;
-
-        if result.is_err() && sender.same_channel(&session) {
-            self.remove_subscription_args(&channel, generation);
-        }
-
-        result
+        self.await_subscribe(pending).await
     }
 
     fn restore_subscription_args(
@@ -1243,6 +1295,7 @@ impl LighterWebSocketClient {
 
     fn remove_subscription_args(&self, channel: &LighterWsChannel, generation: u64) {
         let topic = channel.topic_key();
+
         // Remove the failed caller before deciding whether another book consumer needs replay.
         if matches!(channel, LighterWsChannel::OrderBook(_))
             && !self.subscriptions.remove_reference(&topic)
@@ -1280,10 +1333,27 @@ impl LighterWebSocketClient {
         .await
     }
 
+    async fn release_book_consumer(
+        &self,
+        release: HandlerCommand,
+        market_index: i64,
+        session: &tokio::sync::mpsc::UnboundedSender<HandlerCommand>,
+    ) {
+        // The handler ignores the subscribe when no other consumer needs the refused book
+        let subscribe = HandlerCommand::Subscribe {
+            channel: LighterWsChannel::OrderBook(market_index),
+            auth: None,
+            response_tx: None,
+        };
+
+        for command in [release, subscribe] {
+            let _ = self.send_cmd_on_session(command, session).await;
+        }
+    }
+
     async fn unsubscribe_order_book_stream(&self, market_index: i64) -> Result<(), LighterWsError> {
         let channel = LighterWsChannel::OrderBook(market_index);
         let topic = channel.topic_key();
-
         if !self.subscriptions.remove_reference(topic.as_str()) {
             return Ok(());
         }
@@ -1352,6 +1422,78 @@ impl Drop for LighterWebSocketClient {
     }
 }
 
+async fn run_handler(
+    handler: &mut FeedHandler,
+    subscription_args: &DashMap<String, SubscriptionArgs>,
+    sender: &tokio::sync::mpsc::UnboundedSender<HandlerCommand>,
+) {
+    loop {
+        let Some(message) = handler.next().await else {
+            if handler.is_stopped() {
+                log::debug!("Lighter handler stop signal observed, exiting loop");
+            } else {
+                log::warn!("Lighter WebSocket stream ended unexpectedly");
+            }
+
+            break;
+        };
+
+        let failure = if matches!(message, NautilusWsMessage::Reconnected { .. }) {
+            log::debug!("Lighter WebSocket reconnected");
+            restore_subscriptions(subscription_args, sender);
+            "Failed to forward Reconnected (receiver dropped)"
+        } else {
+            "Failed to send Lighter message (receiver dropped)"
+        };
+
+        if handler.send(message).is_err() {
+            if handler.is_stopped() {
+                log::debug!("{failure}");
+            } else {
+                log::error!("{failure}");
+            }
+
+            break;
+        }
+    }
+}
+
+fn restore_subscriptions(
+    subscription_args: &DashMap<String, SubscriptionArgs>,
+    sender: &tokio::sync::mpsc::UnboundedSender<HandlerCommand>,
+) {
+    if subscription_args.is_empty() {
+        log::debug!("No active Lighter subscriptions to restore after reconnect");
+        return;
+    }
+
+    log::debug!(
+        "Restoring {} Lighter subscriptions after reconnect",
+        subscription_args.len(),
+    );
+
+    let topics: BTreeSet<String> = subscription_args
+        .iter()
+        .map(|entry| entry.key().clone())
+        .collect();
+
+    // Replay first; the execution client replaces account tokens after reconnect
+    for topic in topics {
+        // Hold the entry while sending so a replaced token cannot be queued before the old one
+        let Some(args) = subscription_args.get(&topic) else {
+            continue;
+        };
+
+        if let Err(e) = sender.send(HandlerCommand::Subscribe {
+            channel: args.channel.clone(),
+            auth: args.auth.clone(),
+            response_tx: None,
+        }) {
+            log::error!("Failed to resend Lighter subscribe command: {e}");
+        }
+    }
+}
+
 fn send_command(
     sender: &tokio::sync::mpsc::UnboundedSender<HandlerCommand>,
     cmd: HandlerCommand,
@@ -1364,8 +1506,9 @@ fn send_command(
 #[cfg(test)]
 mod tests {
     use futures_util::{SinkExt, StreamExt};
-    use nautilus_common::testing::wait_until_async;
+    use nautilus_common::{live::get_runtime, testing::wait_until_async};
     use nautilus_core::{UnixNanos, string::secret::REDACTED};
+    use nautilus_live::book::DEFAULT_BOOK_SNAPSHOT_TIMEOUT_SECS;
     use nautilus_model::{
         data::TradeTick,
         enums::AggressorSide,
@@ -1444,6 +1587,7 @@ mod tests {
             Duration::from_secs(DEFAULT_BOOK_SNAPSHOT_TIMEOUT_SECS),
             None,
         );
+
         ws_client
             .connection_epoch
             .store(Arc::new(AtomicU64::new(99)));
@@ -1459,7 +1603,7 @@ mod tests {
 
         race_command_with_publication(
             Arc::clone(&ws_client.cmd_tx),
-            ws_client.connect(),
+            Box::pin(ws_client.connect()),
             move || {
                 assert!(published.is_active());
                 assert_eq!(published.connection_epoch(), 0);
@@ -1527,6 +1671,7 @@ mod tests {
             Duration::from_secs(DEFAULT_BOOK_SNAPSHOT_TIMEOUT_SECS),
             None,
         );
+
         let debug = format!("{client:?}");
         assert!(debug.contains(&format!("url: {origin:?}")));
         assert!(!debug.contains("SYN-"));
@@ -1551,6 +1696,7 @@ mod tests {
             Duration::from_secs(DEFAULT_BOOK_SNAPSHOT_TIMEOUT_SECS),
             None,
         );
+
         let topic = "order_book:0";
         for _ in 0..references {
             client.subscriptions.add_reference(topic);
@@ -1593,6 +1739,7 @@ mod tests {
             Duration::from_secs(DEFAULT_BOOK_SNAPSHOT_TIMEOUT_SECS),
             Some("http://user:proxy-secret@localhost".to_string()),
         );
+
         client.subscription_args.insert(
             "account_all:7".to_string(),
             SubscriptionArgs {
@@ -1622,6 +1769,7 @@ mod tests {
             Duration::from_secs(DEFAULT_BOOK_SNAPSHOT_TIMEOUT_SECS),
             None,
         );
+
         let id = InstrumentId::new(Symbol::from_str_unchecked("UNKNOWN-PERP"), *LIGHTER_VENUE);
 
         let error = ws_client.subscribe_trades(id).await.unwrap_err();
@@ -1639,6 +1787,7 @@ mod tests {
     #[rstest]
     fn cache_instrument_populates_lookup() {
         let registry = registry_with(0, "ETH", LighterProductType::Perp);
+
         let client = LighterWebSocketClient::new(
             Some("wss://example/test".to_string()),
             LighterEnvironment::Testnet,
@@ -1648,6 +1797,7 @@ mod tests {
             Duration::from_secs(DEFAULT_BOOK_SNAPSHOT_TIMEOUT_SECS),
             None,
         );
+
         let id = registry.instrument_id(0).expect("registered");
         let instrument = stub_instrument(id);
         client.cache_instrument(0, instrument.clone());
@@ -1704,16 +1854,20 @@ mod tests {
             Duration::from_secs(DEFAULT_BOOK_SNAPSHOT_TIMEOUT_SECS),
             None,
         );
+
         let (started_tx, started_rx) = tokio::sync::oneshot::channel();
         let (drop_tx, mut drop_rx) = tokio::sync::oneshot::channel();
         let (release_tx, release_rx) = std::sync::mpsc::channel();
 
-        client.task_handle.insert(get_runtime().spawn(async move {
-            let _notify = NotifyOnDrop { tx: Some(drop_tx) };
-            let _ = started_tx.send(());
-            let _ = release_rx.recv();
-            std::future::pending::<()>().await;
-        }));
+        client
+            .task_handle
+            .spawn(async move {
+                let _notify = NotifyOnDrop { tx: Some(drop_tx) };
+                let _ = started_tx.send(());
+                let _ = release_rx.recv();
+                std::future::pending::<()>().await;
+            })
+            .expect("handler task spawn");
 
         tokio::time::timeout(Duration::from_secs(2), started_rx)
             .await
@@ -1755,9 +1909,11 @@ mod tests {
             Duration::from_secs(DEFAULT_BOOK_SNAPSHOT_TIMEOUT_SECS),
             None,
         );
+
         client
             .task_handle
-            .insert(get_runtime().spawn(std::future::pending()));
+            .spawn(std::future::pending())
+            .expect("handler task spawn");
         let clone = client.clone();
 
         drop(clone);
@@ -1783,9 +1939,11 @@ mod tests {
             Duration::from_secs(DEFAULT_BOOK_SNAPSHOT_TIMEOUT_SECS),
             None,
         );
+
         client
             .task_handle
-            .insert(get_runtime().spawn(std::future::pending()));
+            .spawn(std::future::pending())
+            .expect("handler task spawn");
         let signal = Arc::clone(&client.signal);
         let retained = Arc::new(RetainedTaskSlot::new());
         let disconnect_future = client.disconnect_with_task_retention(Arc::clone(&retained));
@@ -1817,6 +1975,7 @@ mod tests {
             Duration::from_secs(DEFAULT_BOOK_SNAPSHOT_TIMEOUT_SECS),
             None,
         );
+
         client.drop_next_send_tx_result_for_test().await;
         let tx_info = serde_json::value::RawValue::from_string("{}".to_string()).unwrap();
 
@@ -1839,6 +1998,7 @@ mod tests {
             Duration::from_secs(DEFAULT_BOOK_SNAPSHOT_TIMEOUT_SECS),
             None,
         );
+
         let mut publication = client.cmd_tx.write().await;
         let (cmd_tx, mut cmd_rx) = tokio::sync::mpsc::unbounded_channel();
         let mut subscribe =
@@ -1888,6 +2048,71 @@ mod tests {
     #[case::deltas(false)]
     #[case::depth(true)]
     #[tokio::test]
+    async fn refused_book_consumer_is_cleared_before_resubscribe(#[case] depth: bool) {
+        let client = LighterWebSocketClient::new(
+            Some("wss://example/test".to_string()),
+            LighterEnvironment::Testnet,
+            registry_with(0, "ETH", LighterProductType::Perp),
+            TransportBackend::default(),
+            30,
+            Duration::from_secs(DEFAULT_BOOK_SNAPSHOT_TIMEOUT_SECS),
+            None,
+        );
+
+        let (cmd_tx, mut cmd_rx) = tokio::sync::mpsc::unbounded_channel();
+        *client.cmd_tx.write().await = cmd_tx;
+        let subscriber = client.clone();
+        let instrument_id = InstrumentId::from("ETH-PERP.LIGHTER");
+
+        let subscribe = tokio::spawn(async move {
+            if depth {
+                subscriber.subscribe_book_depth(instrument_id).await
+            } else {
+                subscriber.subscribe_book(instrument_id).await
+            }
+        });
+
+        let _registered = cmd_rx.recv().await.unwrap();
+
+        let Some(HandlerCommand::Subscribe {
+            response_tx: Some(response_tx),
+            ..
+        }) = cmd_rx.recv().await
+        else {
+            panic!("expected subscribe command with venue result sender");
+        };
+
+        response_tx.send(Err("refused".to_string())).unwrap();
+        let error = subscribe.await.unwrap().unwrap_err();
+        let cleared = cmd_rx.try_recv().unwrap();
+        let resubscribe = cmd_rx.try_recv().unwrap();
+
+        assert_eq!(error.to_string(), "client error: refused");
+        assert!(match cleared {
+            HandlerCommand::SetDepthSub {
+                market_index: 0,
+                subscribed: false,
+            } => depth,
+            HandlerCommand::SetBookDeltasSub {
+                market_index: 0,
+                subscribed: false,
+            } => !depth,
+            _ => false,
+        });
+        assert!(matches!(
+            resubscribe,
+            HandlerCommand::Subscribe {
+                channel: LighterWsChannel::OrderBook(0),
+                auth: None,
+                response_tx: None,
+            }
+        ));
+    }
+
+    #[rstest]
+    #[case::deltas(false)]
+    #[case::depth(true)]
+    #[tokio::test]
     async fn book_registration_rejects_previous_session(#[case] depth: bool) {
         let client = LighterWebSocketClient::new(
             Some("wss://example/test".to_string()),
@@ -1898,6 +2123,7 @@ mod tests {
             Duration::from_secs(DEFAULT_BOOK_SNAPSHOT_TIMEOUT_SECS),
             None,
         );
+
         let market_index = 7;
         let generation = 42;
         let channel = LighterWsChannel::OrderBook(market_index);
@@ -2017,10 +2243,12 @@ mod tests {
             Duration::from_secs(DEFAULT_BOOK_SNAPSHOT_TIMEOUT_SECS),
             None,
         );
+
         let (cmd_tx, mut cmd_rx) = tokio::sync::mpsc::unbounded_channel();
         *client.cmd_tx.write().await = cmd_tx;
 
         let subscribe_client = client.clone();
+
         let subscribe = get_runtime().spawn(async move {
             subscribe_client
                 .subscribe_market_stats(LighterMarketSelection::Market(0))
@@ -2028,6 +2256,7 @@ mod tests {
         });
 
         let command = cmd_rx.recv().await.expect("subscribe command");
+
         let HandlerCommand::Subscribe {
             response_tx: Some(response_tx),
             ..
@@ -2062,15 +2291,18 @@ mod tests {
             Duration::from_secs(DEFAULT_BOOK_SNAPSHOT_TIMEOUT_SECS),
             None,
         );
+
         let (cmd_tx, mut cmd_rx) = tokio::sync::mpsc::unbounded_channel();
         *client.cmd_tx.write().await = cmd_tx;
 
         let older_client = client.clone();
+
         let older = get_runtime().spawn(async move {
             older_client
                 .subscribe_market_stats(LighterMarketSelection::Market(0))
                 .await
         });
+
         let HandlerCommand::Subscribe {
             response_tx: Some(older_response),
             ..
@@ -2080,11 +2312,13 @@ mod tests {
         };
 
         let newer_client = client.clone();
+
         let newer = get_runtime().spawn(async move {
             newer_client
                 .subscribe_market_stats(LighterMarketSelection::Market(0))
                 .await
         });
+
         let HandlerCommand::Subscribe {
             response_tx: Some(newer_response),
             ..
@@ -2110,6 +2344,31 @@ mod tests {
             .expect("newer subscribe task")
             .expect_err("newer generation must fail");
         assert!(!client.subscription_args.contains_key("market_stats:0"));
+    }
+
+    #[tokio::test]
+    async fn subscribe_candles_rejects_binary_option_instrument() {
+        let client = LighterWebSocketClient::new(
+            Some("wss://example/test".to_string()),
+            LighterEnvironment::Mainnet,
+            Arc::new(MarketRegistry::new()),
+            TransportBackend::default(),
+            10,
+            Duration::from_secs(5),
+            None,
+        );
+
+        let bo_id = InstrumentId::from("BTC-UPDOWN-1H-18954-BO.LIGHTER");
+
+        let err = client
+            .subscribe_candles(bo_id, LighterCandleResolution::OneMinute)
+            .await
+            .unwrap_err();
+
+        assert!(
+            err.to_string().contains("binary option"),
+            "expected binary option candle rejection, was: {err}",
+        );
     }
 
     fn stub_instrument(id: InstrumentId) -> InstrumentAny {

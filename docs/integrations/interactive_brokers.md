@@ -412,6 +412,8 @@ and end range.
 
 The IB data client returns historical data and instrument definitions without writing them back to the catalog.
 When a request fails, `DataRequestFailed` carries the usable rows received.
+The client fails `request_trades` for a currency pair and `request_bars` for bars other than time bars with
+`DataRequestFailed`, without sending a request to IB.
 
 Trades without size, trades with zero size, and ticks that exceed the instrument's size precision are skipped.
 If ibapi reports a subscription buffer overflow (`SUBSCRIPTION_LAG_CODE`), the data client stops paging
@@ -800,6 +802,11 @@ On connect, the execution client loads and publishes the spread and leg instrume
 combo order, so startup reconciliation restores those orders even when the node does not load the spread
 itself. Startup fill reports hold each combo order's combo-level fills. Its leg executions are left out, and
 the leg positions reconcile from IB's position reports.
+
+During startup reconciliation, the adapter logs a warning and skips a completed order whose
+contract it cannot resolve. The adapter marks the mass status incomplete if the order completed
+within the lookback window or its completion time is unknown. An unresolved open order still
+causes an error, as does an unresolved contract in a standalone order status request.
 
 ### Price magnifier
 

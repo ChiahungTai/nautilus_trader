@@ -45,6 +45,8 @@ pub(crate) const BYBIT_RATE_LIMIT_STATUS_HEADER: &str = "X-Bapi-Limit-Status";
 pub(crate) const BYBIT_RATE_LIMIT_RESET_HEADER: &str = "X-Bapi-Limit-Reset-Timestamp";
 pub(crate) const BYBIT_HTTP_IP_COOLDOWN: Duration = Duration::from_secs(10 * 60);
 pub(crate) const BYBIT_OPTION_SUBSCRIPTION_LIMIT: usize = 2_000;
+pub(crate) const BYBIT_WITHDRAWAL_RECORDS_ENDPOINT: &str = "/v5/asset/withdraw/query-record";
+pub(crate) const BYBIT_WITHDRAWAL_RECORDS_WINDOW_MS: u64 = 60_000;
 
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
 struct TransportScope {
@@ -344,14 +346,14 @@ impl BybitRateLimiter {
         reset_timestamp_ms: Option<i64>,
     ) {
         if let Some(scope) = &self.account_scope {
-            let (route, configured_limit) = account_limit(endpoint, category);
+            let (route, configured_limit, period) = account_limit(endpoint, category);
             self.limits.observe(
                 &LimitKey::Account {
                     scope: scope.clone(),
                     route,
                 },
                 configured_limit,
-                Duration::from_secs(1),
+                period,
                 limit,
                 remaining,
                 reset_timestamp_ms,
@@ -391,11 +393,11 @@ impl BybitRateLimiter {
         weight: u32,
     ) -> Option<OwnedReservation> {
         let scope = self.account_scope.clone()?;
-        let (route, limit) = account_limit(endpoint, category);
+        let (route, limit, period) = account_limit(endpoint, category);
         Some(OwnedReservation {
             key: LimitKey::Account { scope, route },
             limit,
-            period: Duration::from_secs(1),
+            period,
             weight,
         })
     }
@@ -556,20 +558,31 @@ fn environment_scope(url: &str) -> String {
     }
 }
 
-fn account_limit(endpoint: &str, category: Option<BybitProductType>) -> (String, u32) {
+fn account_limit(endpoint: &str, category: Option<BybitProductType>) -> (String, u32, Duration) {
     let endpoint = endpoint.split('?').next().unwrap_or(endpoint);
     let category_name = category.map_or("all", BybitProductType::as_str);
     let key = format!("{endpoint}:{category_name}");
+
     let limit = match endpoint {
+        "/v5/asset/withdraw/query-record" => {
+            return (
+                key,
+                300,
+                Duration::from_millis(BYBIT_WITHDRAWAL_RECORDS_WINDOW_MS),
+            );
+        }
         "/v5/account/borrow" | "/v5/account/no-convert-repay" | "/v5/account/repay" => 1,
         "/v5/account/fee-rate"
         | "/v5/account/set-margin-mode"
         | "/v5/asset/withdraw/create"
-        | "/v5/asset/withdraw/query-record"
         | "/v5/user/escrow_sub_members"
         | "/v5/user/submembers"
         | "/v5/user/update-api"
         | "/v5/user/update-sub-api" => 5,
+        // One UID quota covers the transaction log, so every category filter shares one route
+        "/v5/account/transaction-log" => {
+            return (endpoint.to_string(), 25, Duration::from_secs(1));
+        }
         "/v5/account/info"
         | "/v5/account/wallet-balance"
         | "/v5/execution/list"
@@ -600,7 +613,8 @@ fn account_limit(endpoint: &str, category: Option<BybitProductType>) -> (String,
         | "/v5/user/sub-apikeys" => 10,
         _ => 10,
     };
-    (key, limit)
+
+    (key, limit, Duration::from_secs(1))
 }
 
 #[cfg(test)]
@@ -805,9 +819,11 @@ mod tests {
     #[case("/v5/account/no-convert-repay", None, 1)]
     #[case("/v5/account/repay", None, 1)]
     #[case("/v5/account/fee-rate", None, 5)]
+    #[case("/v5/account/transaction-log", None, 25)]
+    #[case("/v5/account/transaction-log", Some(BybitProductType::Linear), 25)]
+    #[case("/v5/account/transaction-log", Some(BybitProductType::Spot), 25)]
     #[case("/v5/account/set-margin-mode", None, 5)]
     #[case("/v5/asset/withdraw/create", None, 5)]
-    #[case("/v5/asset/withdraw/query-record", None, 5)]
     #[case("/v5/user/escrow_sub_members", None, 5)]
     #[case("/v5/user/submembers", None, 5)]
     #[case("/v5/user/update-api", None, 5)]
@@ -847,7 +863,131 @@ mod tests {
         #[case] category: Option<BybitProductType>,
         #[case] expected: u32,
     ) {
-        assert_eq!(account_limit(endpoint, category).1, expected);
+        let (_, limit, period) = account_limit(endpoint, category);
+        assert_eq!((limit, period), (expected, Duration::from_secs(1)));
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn withdrawal_records_quota_uses_a_minute_after_observing_headers() {
+        let endpoint = "/v5/asset/withdraw/query-record";
+        let limiter = BybitRateLimiter::for_http(
+            "https://withdrawal-records-quota.invalid",
+            Some("test-key"),
+            None,
+        );
+        let quota = limiter.account_reservation(endpoint, None, 1).unwrap();
+        assert_eq!(quota.limit, 300);
+
+        let start = tokio::time::Instant::now();
+        limiter.acquire_http(endpoint, None, 1, true).await.unwrap();
+        tokio::time::advance(Duration::from_secs(2)).await;
+        limiter.observe_account(endpoint, None, 300, 0, None);
+
+        limiter.acquire_http(endpoint, None, 1, true).await.unwrap();
+        assert_eq!(start.elapsed(), Duration::from_mins(1));
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn transaction_log_filters_share_one_quota() {
+        let endpoint = "/v5/account/transaction-log";
+        let base_url = "https://transaction-log-quota.invalid";
+        let limiter = BybitRateLimiter::for_http(base_url, Some("test-key"), None);
+        let filters = [
+            None,
+            Some(BybitProductType::Linear),
+            Some(BybitProductType::Spot),
+            Some(BybitProductType::Option),
+            Some(BybitProductType::Inverse),
+        ];
+        let start = tokio::time::Instant::now();
+
+        let requests =
+            (0..25).map(|i| limiter.acquire_http(endpoint, filters[i % filters.len()], 1, true));
+
+        for result in futures_util::future::join_all(requests).await {
+            result.unwrap();
+        }
+        assert_eq!(start.elapsed(), Duration::ZERO);
+
+        let other_key = BybitRateLimiter::for_http(base_url, Some("other-key"), None);
+        other_key
+            .acquire_http(endpoint, None, 1, true)
+            .await
+            .unwrap();
+        assert_eq!(start.elapsed(), Duration::ZERO);
+
+        let waiting = limiter.acquire_http(endpoint, Some(BybitProductType::Linear), 1, true);
+        tokio::pin!(waiting);
+        assert!(futures_util::poll!(&mut waiting).is_pending());
+        tokio::time::advance(Duration::from_millis(999)).await;
+        assert!(futures_util::poll!(&mut waiting).is_pending());
+        tokio::time::advance(Duration::from_millis(1)).await;
+        waiting.await.unwrap();
+        assert_eq!(start.elapsed(), Duration::from_secs(1));
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn transaction_log_headers_apply_to_every_filter() {
+        let endpoint = "/v5/account/transaction-log";
+        let limiter = BybitRateLimiter::for_http(
+            "https://transaction-log-headers.invalid",
+            Some("test-key"),
+            None,
+        );
+        let start = tokio::time::Instant::now();
+
+        limiter.observe_account(endpoint, Some(BybitProductType::Linear), 25, 0, None);
+        let unfiltered = limiter.acquire_http(endpoint, None, 1, true);
+        tokio::pin!(unfiltered);
+        assert!(futures_util::poll!(&mut unfiltered).is_pending());
+        tokio::time::advance(Duration::from_secs(1)).await;
+        unfiltered.await.unwrap();
+        assert_eq!(start.elapsed(), Duration::from_secs(1));
+
+        let reset_after = jiff::SignedDuration::from_secs(30);
+        let reset_timestamp_ms = (jiff::Timestamp::now() + reset_after).as_millisecond();
+        limiter.observe_account(endpoint, None, 25, 0, Some(reset_timestamp_ms));
+        let filtered = limiter.acquire_http(endpoint, Some(BybitProductType::Spot), 1, true);
+        tokio::pin!(filtered);
+        assert!(futures_util::poll!(&mut filtered).is_pending());
+        tokio::time::sleep(Duration::from_secs(1)).await;
+        assert!(futures_util::poll!(&mut filtered).is_pending());
+        tokio::time::timeout(reset_after.unsigned_abs(), filtered)
+            .await
+            .unwrap()
+            .unwrap();
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn order_routes_keep_category_quotas() {
+        let endpoint = "/v5/order/create";
+        let limiter = BybitRateLimiter::for_http(
+            "https://order-category-quota.invalid",
+            Some("test-key"),
+            None,
+        );
+        let start = tokio::time::Instant::now();
+
+        for _ in 0..10 {
+            limiter
+                .acquire_http(endpoint, Some(BybitProductType::Linear), 1, true)
+                .await
+                .unwrap();
+        }
+
+        for _ in 0..20 {
+            limiter
+                .acquire_http(endpoint, Some(BybitProductType::Spot), 1, true)
+                .await
+                .unwrap();
+        }
+        assert_eq!(start.elapsed(), Duration::ZERO);
+
+        let waiting = limiter.acquire_http(endpoint, Some(BybitProductType::Linear), 1, true);
+        tokio::pin!(waiting);
+        assert!(futures_util::poll!(&mut waiting).is_pending());
+        tokio::time::advance(Duration::from_secs(1)).await;
+        waiting.await.unwrap();
     }
 
     #[rstest::rstest]
@@ -1005,12 +1145,13 @@ mod tests {
         let second = websocket_connection_limiter("wss://connection-test.invalid/v5/private", None);
         assert!(Arc::ptr_eq(&first, &second));
         let key = websocket_connection_key();
-        first.await_keys_ready(Some(&[key])).await;
+        first.await_keys_ready(Some(&[key])).await.unwrap();
 
         let waiting = tokio::spawn(async move {
             second
                 .await_keys_ready(Some(&[websocket_connection_key()]))
-                .await;
+                .await
+                .unwrap();
         });
         tokio::task::yield_now().await;
         assert!(!waiting.is_finished());

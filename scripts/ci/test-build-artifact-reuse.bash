@@ -313,12 +313,14 @@ fi
 [[ "$(grep -Ec '^rustflags=--cfg madsim( |$)' "$CARGO_LOG")" -eq "$(wc -l < "$CARGO_LOG")" ]] ||
   fail "DST smoke tests did not prepend the madsim cfg to inherited RUSTFLAGS"
 expected_sim_packages='-p nautilus-common -p nautilus-core -p nautilus-event-store'
-expected_sim_packages+=' -p nautilus-network -p nautilus-execution -p nautilus-live -p nautilus-aperiodic'
-grep -Fq \
+expected_sim_packages+=' -p nautilus-network -p nautilus-execution -p nautilus-live -p nautilus-aperiodic -p nautilus-gridnews'
+standard_sim_command=$(grep -F \
   "rustflags=--cfg madsim -Dwarnings -C debuginfo=0 args=nextest run --locked $expected_sim_packages --lib --tests --features simulation" \
-  "$CARGO_LOG" || fail "Standard-precision DST tests did not compile the full package scope together"
+  "$CARGO_LOG") || fail "Standard-precision DST tests did not compile the full package scope together"
+[[ "$standard_sim_command" == *'package(nautilus-gridnews)'* ]] ||
+  fail "Standard-precision DST tests did not select GridNews"
 grep -Fq \
-  'rustflags=--cfg madsim -Dwarnings -C debuginfo=0 args=nextest run --locked -p nautilus-okx -p nautilus-coinapi -p nautilus-derive -p nautilus-finfeed -p nautilus-kalshi --lib --test integration --no-default-features --features simulation' \
+  'rustflags=--cfg madsim -Dwarnings -C debuginfo=0 args=nextest run --locked -p nautilus-okx -p nautilus-coinapi -p nautilus-derive -p nautilus-finfeed -p nautilus-kalshi -p nautilus-lighter --lib --test integration --no-default-features --features simulation' \
   "$CARGO_LOG" || fail "Adapter DST tests did not use a standard-precision simulation build"
 grep -Fq \
   'rustflags=--cfg madsim -Dwarnings -C debuginfo=0 args=nextest run --locked -p nautilus-common -p nautilus-execution --lib --tests --features simulation,high-precision' \
@@ -340,7 +342,7 @@ grep -Fq \
   "rustflags=--cfg madsim -Dwarnings -C debuginfo=0 args=clippy --locked $expected_sim_packages --lib --tests --features simulation --profile nextest -- -D warnings" \
   "$CARGO_LOG" || fail "Standard-precision DST clippy did not lint the full package scope together"
 grep -Fq \
-  'rustflags=--cfg madsim -Dwarnings -C debuginfo=0 args=clippy --locked -p nautilus-okx -p nautilus-coinapi -p nautilus-derive -p nautilus-finfeed -p nautilus-kalshi --lib --tests --no-default-features --features simulation --profile nextest -- -D warnings' \
+  'rustflags=--cfg madsim -Dwarnings -C debuginfo=0 args=clippy --locked -p nautilus-okx -p nautilus-coinapi -p nautilus-derive -p nautilus-finfeed -p nautilus-kalshi -p nautilus-lighter --lib --tests --no-default-features --features simulation --profile nextest -- -D warnings' \
   "$CARGO_LOG" || fail "Adapter DST clippy did not use a standard-precision simulation build"
 
 printf '%s\n' \
@@ -694,10 +696,12 @@ script_test_release="$CASE_ROOT/script-test.release"
   [[ "$first_dot" == . ]] || fail "The first dot was not visible while a later script waited"
 } < <(run_quiet_script_tests '' "$script_test_release")
 
-if script_test_output=$(run_quiet_script_tests .pre-commit-hooks/test_check_cargo_conventions.sh); then
+fail_script=.pre-commit-hooks/test_check_cargo_conventions.sh
+if script_test_output=$(run_quiet_script_tests "$fail_script"); then
   fail "Quiet script tests did not propagate failure"
 fi
-[[ "$script_test_output" == *"$script_test_heading"$'\n.\n'*'Mock script-test output: .pre-commit-hooks/test_check_cargo_conventions.sh'* ]] ||
+expected_dots=$(awk -v fail_script="$fail_script" '$0 == fail_script { exit } { printf "." }' "$script_test_log")
+[[ "$script_test_output" == *"$script_test_heading"$'\n'"$expected_dots"$'\n'*"Mock script-test output: $fail_script"* ]] ||
   fail "Quiet script tests did not finish the progress line before displaying a failure"
 
 run_pre_flight() {

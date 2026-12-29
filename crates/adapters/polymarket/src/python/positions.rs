@@ -30,19 +30,19 @@ use crate::{
 };
 
 /// Terminal result of a Polymarket split, merge, or redeem operation.
+#[pyo3_stub_gen::derive::gen_stub_pyclass(module = "nautilus_trader.adapters.polymarket")]
 #[pyclass(
     module = "nautilus_trader.adapters.polymarket",
     name = "PolymarketPositionOutcome",
     frozen
 )]
-#[pyo3_stub_gen::derive::gen_stub_pyclass(module = "nautilus_trader.adapters.polymarket")]
 #[derive(Clone, Debug)]
 pub struct PyPolymarketPositionOutcome {
     inner: PolymarketPositionOutcome,
 }
 
-#[pymethods]
 #[pyo3_stub_gen::derive::gen_stub_pymethods]
+#[pymethods]
 impl PyPolymarketPositionOutcome {
     /// Relayer terminal status: `confirmed`, `failed`, or `invalid`.
     #[getter]
@@ -100,19 +100,19 @@ impl PyPolymarketPositionOutcome {
 }
 
 /// Submitted position operation that can be polled to a terminal Relayer state.
+#[pyo3_stub_gen::derive::gen_stub_pyclass(module = "nautilus_trader.adapters.polymarket")]
 #[pyclass(
     module = "nautilus_trader.adapters.polymarket",
     name = "PolymarketPositionTransaction"
 )]
-#[pyo3_stub_gen::derive::gen_stub_pyclass(module = "nautilus_trader.adapters.polymarket")]
 #[derive(Debug)]
 pub struct PyPolymarketPositionTransaction {
     transaction_id: String,
     inner: Option<PolymarketPositionTransaction>,
 }
 
-#[pymethods]
 #[pyo3_stub_gen::derive::gen_stub_pymethods]
+#[pymethods]
 impl PyPolymarketPositionTransaction {
     /// Relayer transaction identifier returned at submit time.
     #[getter]
@@ -156,18 +156,18 @@ impl From<PolymarketPositionTransaction> for PyPolymarketPositionTransaction {
 }
 
 /// Deposit Wallet client for split, merge, and redeem position operations.
+#[pyo3_stub_gen::derive::gen_stub_pyclass(module = "nautilus_trader.adapters.polymarket")]
 #[pyclass(
     module = "nautilus_trader.adapters.polymarket",
     name = "PolymarketPositionClient"
 )]
-#[pyo3_stub_gen::derive::gen_stub_pyclass(module = "nautilus_trader.adapters.polymarket")]
 #[derive(Debug)]
 pub struct PyPolymarketPositionClient {
     inner: Arc<PolymarketPositionClient>,
 }
 
-#[pymethods]
 #[pyo3_stub_gen::derive::gen_stub_pymethods]
+#[pymethods]
 impl PyPolymarketPositionClient {
     #[new]
     #[pyo3(signature = (
@@ -243,12 +243,17 @@ impl PyPolymarketPositionClient {
         })
     }
 
-    /// Approves `ExchangeV3` trading from the Deposit Wallet holding the assets.
+    /// Requests bounded `ExchangeV3` trading approvals from the Deposit Wallet holding the assets.
     ///
-    /// `collateral_limit` is an explicit pUSD limit covering BUY spend plus fees. The same batch
-    /// enables `ExchangeV3` to transfer V2 positions for SELL orders. It does not redeem positions.
-    /// The Relayer requires unlimited `ExchangeV3` approvals and rejects this bounded request.
-    /// V2 trading from a Deposit Wallet therefore requires existing approvals.
+    /// `collateral_limit` is a positive pUSD amount for BUY spend and fees. The same batch requests
+    /// `ExchangeV3` operator approval on `PositionManager` for SELL orders. The batch contains
+    /// only approval calls. Redeeming positions requires a separate submission.
+    ///
+    /// The Relayer rejects this bounded request. Starting with the December 29, 2026 cutover,
+    /// CLOB BUYs require the full `uint256` maximum even when a partial allowance covers the order
+    /// and fees. Use [Polymarket's wallet flow](https://docs.polymarket.com/trading/wallets-auth#set-up-trading-approvals)
+    /// to authorize that grant explicitly. It lets `ExchangeV3` spend the wallet's pUSD without an
+    /// allowance cap. Router permissions for position operations require a separate grant.
     ///
     /// # Errors
     ///

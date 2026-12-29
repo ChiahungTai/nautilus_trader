@@ -108,8 +108,8 @@ Derive instruments use the native venue symbol with the venue suffix `.DERIVE`:
 - Perpetual: `ETH-PERP.DERIVE`, `BTC-PERP.DERIVE`.
 - Option: `ETH-20260626-3000-C.DERIVE` (currency, expiry, strike, kind).
 
-The first hyphen-separated segment of the symbol is the underlying currency. The provider
-fetches every page of `public/get_all_instruments` for each product type and configured currency.
+The first hyphen-separated segment of the symbol is the underlying currency. Instrument discovery
+paginates `public/get_all_instruments` by product type and filters by `currencies` when set.
 Subscribing to a new currency triggers a lazy REST fetch when `auto_load_missing_instruments`
 is enabled (the default).
 
@@ -149,7 +149,7 @@ Configure the environment with the `DeriveEnvironment` enum on either client con
 | Mainnet     | `DeriveEnvironment::Mainnet` | `https://api.derive.xyz/v3`         | `wss://api.derive.xyz/v3/ws`         |
 | Testnet     | `DeriveEnvironment::Testnet` | `https://testnet.api.derive.xyz/v3` | `wss://testnet.api.derive.xyz/v3/ws` |
 
-:::important
+:::warning
 Testnet uses Ethereum Sepolia with its own session keys and balances. **Mainnet and testnet API
 keys are not interchangeable.**
 :::
@@ -333,7 +333,7 @@ and prioritize ongoing maintenance.
 | Capability                     | Supported | Notes                                                                   |
 | ------------------------------ | --------- | ----------------------------------------------------------------------- |
 | Request instrument (REST)      | ✓         | `public/get_instrument`; loads one instrument into the local cache.     |
-| Request all instruments (REST) | ✓         | Paginated `public/get_all_instruments` for each currency.               |
+| Request all instruments (REST) | ✓         | Paginated `public/get_all_instruments`, optionally scoped by currency.  |
 | Instrument subscription        | -         | *Not supported.* Configure `currencies` for periodic REST refresh.      |
 | Order book deltas (L2_MBP)     | ✓         | Channel: `orderbook.{instrument}.{group}.{depth}`.                      |
 | Order book depth (L2_MBP)      | ✓         | Same order book channel with `depth=10`.                                |
@@ -358,8 +358,9 @@ and prioritize ongoing maintenance.
 
 ### Quotes
 
-`request_quotes` fetches the current ticker. If the request includes a start or end time, the
-snapshot timestamp must fall within those bounds to return a quote.
+`request_quotes` fetches the current ticker. The response is empty if the snapshot timestamp is
+before `start` or after `end`, when set. The adapter emits `DataEvent::RequestFailed` if the
+ticker cannot be fetched or parsed, or if shutdown cancels an accepted request.
 
 WebSocket tickers report complete snapshots for perpetuals, options, and spot. If either side has
 zero price or size, the adapter clears that instrument's internal quote state and emits no
@@ -384,7 +385,7 @@ The quantity fields map as follows for perpetuals, options, and spot:
 | `amount_step`    | `size_increment`         | Order quantity increment.                               |
 | `maximum_amount` | `max_quantity`           | Maximum order quantity.                                 |
 
-:::important
+:::warning
 Derive can fill taker orders below `minimum_amount`, while orders that would rest on the book
 can be rejected with `11012: Invalid amount`. **Derive decides whether a sub-minimum order is valid.**
 :::
@@ -522,7 +523,7 @@ The adapter supports ordinary `private/order` requests: `LIMIT` and `MARKET` ord
 Nautilus-native stop and if-touched order types listed below. Unsupported Nautilus order
 types are denied locally with `OrderDenied` before submission, so they cannot fill at the venue.
 
-:::important
+:::warning
 **Market orders require a cached quote before submission.** Without one, the adapter emits
 `OrderDenied` and never signs.
 :::
@@ -530,8 +531,18 @@ types are denied locally with `OrderDenied` before submission, so they cannot fi
 The adapter prices a market order from the cached quote at submission; pricing makes no venue
 request. It applies `market_order_slippage_bps` above the ask for a buy or below the bid for a
 sell, then rounds the limit price up for a buy or down for a sell to the instrument's price
-increment. An order that waits for matching quota signs this bound from submission. If the bound
-is not positive, the adapter emits `OrderRejected` and sends nothing.
+increment. A sell bound below one increment signs at one increment. An order that waits for
+matching quota signs this bound from submission. If the bound is not positive, the adapter emits
+`OrderRejected` and sends nothing.
+
+For an option priced at 200 price increments or less, such as 20 USDC at a 0.1 increment, the
+default 50 bps bound is at most one increment beyond the touch. If the best price moves further
+before the order matches, Derive rejects it with `11009`, and a close on stop leaves the position
+open. The cached quote refreshes once per ticker interval, 1000 ms by default, and keeps its last
+two-sided value while either side of the book is empty. To close options on a thin book, raise
+`market_order_slippage_bps` or submit a reduce-only `IOC` limit order. A ticker interval of 100 ms
+shortens the lag only while both sides are quoted, and only when the first ticker feed for the
+instrument requests it (see [Shared ticker subscription](#shared-ticker-subscription)).
 
 A ticker with an empty side does not remove the last published quote from the cache (see
 [Quotes](#quotes)). A market order on that side still signs its bound from that quote. While the
@@ -554,8 +565,10 @@ averages are available, and the earliest native creation timestamp as the accept
 ### Startup reconciliation
 
 Set execution-client `load_ids` to restrict reconciliation to specific instrument IDs. `None` or an empty
-list includes every instrument. Bulk-load their currencies through data-client `currencies`, and set
-`reconciliation_instrument_ids` to the same set so continuous checks do not treat omitted positions as flat.
+list includes every Derive instrument. Bulk-load their currencies through data-client `currencies`.
+Continuous reconciliation preserves excluded positions when the snapshot omits them and skips
+targeted status queries for this client's orders on excluded instruments.
+`reconciliation_instrument_ids` can apply a further filter at the engine level.
 
 1. **Load the portfolio.** The execution client publishes account state and loads the instrument definitions
    required by the in-scope native portfolio and this client's cached active orders, including owned orders
@@ -631,19 +644,25 @@ reports and commands until the native state is reconciled and the node restarts.
 
 #### Snapshot coverage
 
+- **Active orders.** Every mass-status request reads both resting orders and pending trigger orders. The request
+  fails if either read fails, or if an included active order cannot be parsed or mapped, even when only order
+  history returns that order.
 - **Bounded startup and on-demand snapshots.** The adapter retains valid reports and marks coverage incomplete
-  if history fails, rows or metadata are missing, or an uncached companion remains unavailable after fallback.
-  Failed history skips companion lookups.
+  if order history, fill, or position retrieval fails, historical rows or metadata are missing, or an uncached
+  companion remains unavailable after fallback. Failed order history skips companion lookups. Fill history that
+  the adapter cannot decode still fails the request.
 - **Reconnect snapshots and unbounded mass-status requests.** The request fails if a source fails, records are
   lost, or a fill has no matching order report. It stops at the first fill companion unavailable after fallback
   and retains the venue error as the cause. It accepts retained historical rows with inferred precision.
 - **Uncached replacement chains at startup.** Recovery requires complete order, fill, and position sources, with
   native fills matching each previous leg and the cumulative filled quantity. Otherwise the request fails.
 - **Identity and companion errors.** Contradictory identities or invalid replacement ancestry fail requests,
-  including bounded snapshots. With history available, unavailable cached companions or lookup errors other than
-  `11006` also fail requests.
+  including bounded snapshots. Conflicting order history rows only make a bounded snapshot incomplete, unless
+  order history also returns an active order. With history available, unavailable cached companions or lookup
+  errors other than `11006` also fail requests.
 - **Pagination changes.** If the venue changes a private history's record or page count during pagination,
-  the adapter discards the scan and restarts it at most twice. Further count changes fail the request.
+  the adapter discards the scan and restarts it at most twice. Further count changes fail that scan. Only a
+  bounded startup or on-demand snapshot can continue after its order history scan fails.
 
 ### Margin model selection
 
@@ -832,10 +851,11 @@ exec_config = DeriveExecutionClientConfig(
 
 With this option enabled:
 
-- **Startup**: the client enables wallet-wide COD, waits up to 30 seconds for account confirmation, and
-  authenticates a fresh execution connection before becoming ready. Setup or login failure closes the
-  connections and fails startup without disabling the wallet setting. Allow the node's connection timeout
-  for confirmation and normal startup; its default is 60 seconds.
+- **Startup**: the client enables wallet-wide COD and waits up to
+  `cancel_on_disconnect_confirmation_timeout_secs` (30 seconds by default) for confirmation.
+  It then authenticates a fresh execution connection before becoming ready. Setup or login failure
+  closes the connections and fails startup. The wallet setting persists if Derive applied it.
+  Set the node connection timeout, which defaults to 60 seconds, to cover confirmation and regular startup.
 - **Orders**: eligible submissions and replacements carry `mmp: true`. Signature expiry must be at most
   900 seconds; the default is 600. IOC, FOK, market, and trigger orders keep their existing MMP flags.
   MMP tags also apply any existing MMP thresholds and freeze rules; the adapter does not configure or reset MMP.
@@ -969,8 +989,8 @@ and a replace submits no new order. The adapter reports `Expired` when it receiv
 expired status. Market orders never rest.
 [Derive time in force](https://docs.derive.xyz/trading/order-types#time-in-force)
 
-For passive IOC and FOK limits with no liquidity within the limit price, Derive returns
-`11009: Zero liquidity for market or IOC/FOK order`. The order follows the event sequence
+For a market order, or a passive IOC or FOK limit, with no liquidity within its limit price, Derive
+returns `11009: Zero liquidity for market or IOC/FOK order`. The order follows the event sequence
 `OrderInitialized` -> `OrderSubmitted` -> `OrderRejected`. It ends in `Rejected` with zero filled
 quantity and the venue's rejection reason. [Derive error codes](https://docs.derive.xyz/error-codes)
 
@@ -1004,12 +1024,16 @@ lists remain supported.
 
 ### Order rejection semantics
 
-State-changing writes (`submit_order`, `modify_order`, `cancel_order`) are sent once over the
-WebSocket and **are not replayed**. The WebSocket request outcome determines whether the
-adapter emits a rejection or waits for reconciliation.
+The adapter sends each state-changing write (`submit_order`, `modify_order`, `cancel_order`) at most
+once over the WebSocket.
 
 If the private WebSocket session is unavailable, the adapter can reject commands before sending them
 with `WebSocket execution session is unavailable`.
+
+If a timeout, reconnect, or disconnect ends a queued request before the adapter starts to write it, the
+adapter can prove it stayed local. It emits `OrderRejected` for a tracked submit after `OrderSubmitted`, `OrderModifyDenied`
+for a pending modification, or `OrderCancelDenied` for a per-order cancel, including cancels in explicit batches.
+A modify or cancel denial settles the command and leaves the order subject to venue updates.
 
 #### Definitive failures
 
@@ -1055,7 +1079,8 @@ narrow:
 - A successful response whose venue order ID cannot be represented. The adapter retains the known command
   identity and pending replacement state for reconciliation. If that ID remains unrepresentable, status and
   fill reports cannot track the venue order. Inspect venue state using the logged command identity.
-- Request timeouts, dropped responses on reconnect, and transport errors.
+- Timeouts, reconnects, disconnects, and transport errors after the adapter starts to write a request, when
+  delivery stays unconfirmed.
 
 This distinction protects both sides of the order lifecycle. A false terminal rejection can make the engine
 treat a live order as rejected. A false ambiguous outcome can leave an unplaced order hanging in `Submitted`
@@ -1145,8 +1170,7 @@ definitive local throttling error before enqueueing the write. Instrument credit
 HTTP order methods and direct WebSocket signed-order methods accept already-signed bodies.
 Callers must account for pacing delays within those signatures' validity periods.
 
-Venue throttling remains a definitive rejection. Transport failures, timeouts, and ambiguous write outcomes
-require reconciliation. The adapter does not blindly retry signed writes.
+Venue throttling is a definitive rejection. Writes with unconfirmed delivery require reconciliation.
 
 ## WebSocket recovery
 
@@ -1186,7 +1210,7 @@ frame as a dead connection. The selected transport can report a missed Pong soon
   cache refresh. The initial private subscription deadline includes waiting for session recovery. After the
   subscribed account refresh, startup requires an authenticated session on the current socket within
   `ws_timeout_secs`. Heartbeat detection and reconnect backoff use separate timing.
-- **State-changing requests.** The adapter sends them once and never replays them. See
+- **State-changing requests.** The adapter sends them at most once. See
   [Order rejection semantics](#order-rejection-semantics).
 - **Execution session recovery.** After three retryable failures on one connection or a recovery request
   timeout, the execution client replaces the socket and keeps retrying. The delay between attempts to replace the
@@ -1335,10 +1359,10 @@ shape. Derive rejects subscriptions to the legacy `ticker` channel.
 
 Null or empty required mark/index prices reject the whole WebSocket ticker frame, including its
 quote, funding rate, and greeks. Missing required fields also reject the frame. The adapter logs a
-warning. On REST, a malformed `public/get_ticker` response fails the request. Quote requests emit no
-response, and option-chain reference prices are unavailable. Subsequent valid updates and requests
-continue normally. Zero (`0` or `"0"`) remains valid, and null optional fields produce no
-corresponding event.
+warning. On REST, a malformed `public/get_ticker` response completes a quote request with
+`DataEvent::RequestFailed` and makes the option-chain reference price unavailable. Subsequent valid
+updates and requests continue normally. Zero (`0` or `"0"`) remains valid, and null optional fields
+produce no corresponding event.
 
 #### Instrument class restrictions
 
@@ -1349,6 +1373,22 @@ as null for non-perpetuals. `option_pricing` is absent or null for non-options. 
 class before subscribing to derivative-specific feeds.
 
 ## Configuration
+
+### Endpoint selection and deadlines
+
+Explicit REST and WebSocket URLs override the defaults for the selected environment. Execution rejects
+overrides that name the other Derive environment's official host. Use matching deployments for both
+transports when supplying custom gateways. REST gateway query parameters are preserved on RPC requests.
+
+Set `proxy_url` to a full HTTP or HTTPS proxy URL to use it for both transports. When unset,
+REST honors the system proxy settings and WebSocket connects directly.
+
+- Set positive values for HTTP, WebSocket, and cancel-on-disconnect confirmation deadlines.
+- `http_timeout_secs` bounds the transport request. Retryable REST reads also have a 60-second
+  attempt deadline that includes pacing, and a 180-second total retry budget.
+- `max_retries=0` sends at most one read attempt. Set a positive initial delay and a maximum
+  at least as large. `Retry-After` can exceed the configured backoff maximum. If the server delay
+  exceeds the remaining retry budget, the client returns the original error.
 
 ### Data client configuration options
 
@@ -1362,10 +1402,14 @@ Class/struct: `DeriveDataClientConfig`.
 | `environment`                      | `Mainnet` | Network selector (`MAINNET` or `TESTNET` in Python).                                        |
 | `http_timeout_secs`                | `10`      | REST request timeout in seconds.                                                            |
 | `ws_timeout_secs`                  | `None`    | Per-operation WebSocket timeout (login, subscribe, read, write) in seconds. Unset uses 10s. |
+| `ws_connect_timeout_secs`          | `15`      | WebSocket handshake timeout per connection attempt, in seconds.                             |
+| `max_retries`                      | `3`       | Retries for idempotent REST reads.                                                          |
+| `retry_delay_initial_ms`           | `100`     | Initial REST retry delay in milliseconds.                                                   |
+| `retry_delay_max_ms`               | `5,000`   | Maximum REST retry backoff in milliseconds.                                                 |
 | `book_snapshot_timeout_secs`       | `10`      | Snapshot wait in seconds; `0` disables deadlines.                                           |
 | `book_stale_threshold_secs`        | `120`     | Seconds without an advancing snapshot before recovery; `0` disables this timer.             |
 | `update_instruments_interval_mins` | `60`      | Interval (minutes) between instrument refreshes. `0` disables periodic refresh.             |
-| `currencies`                       | `[]`      | Currencies to bulk-load on connect. Empty means lazy-load on demand.                        |
+| `currencies`                       | `[]`      | Currencies to bulk-load on connect and refresh. Empty lazy-loads on demand.                 |
 | `include_expired`                  | `false`   | Merge live and expired option listings from `public/get_all_instruments`.                   |
 | `auto_load_missing_instruments`    | `true`    | Lazy-load an unknown instrument before sending a subscribe request.                         |
 | `transport_backend`                | `Sockudo` | WebSocket transport backend (`Sockudo` or `Tungstenite`).                                   |
@@ -1373,9 +1417,10 @@ Class/struct: `DeriveDataClientConfig`.
 The data client refreshes instrument definitions for configured currencies after each refresh interval
 and publishes new or changed definitions. Subscribe to the funding rate stream for current rates.
 A failed refresh leaves cached definitions available and retries at the next interval. Empty `currencies`
-disables periodic refresh.
+disables periodic refresh. An explicit `request_instruments` with empty `currencies` fetches
+every listed spot, perpetual, and option instrument. Blank currency entries are invalid.
 
-:::important
+:::warning
 **`auto_load_missing_instruments` covers subscribe commands only.** Before requesting quotes,
 trades, bars, or funding rates, bulk-load the instrument's currency or subscribe first.
 :::
@@ -1401,42 +1446,40 @@ Class/struct: `DeriveExecutionClientConfig`.
 
 #### Connectivity and retries
 
-| Option                   | Default   | Description                                                                                 |
-| ------------------------ | --------- | ------------------------------------------------------------------------------------------- |
-| `base_url_rest`          | `None`    | Override for the REST base URL.                                                             |
-| `base_url_ws`            | `None`    | Override for the WebSocket base URL.                                                        |
-| `proxy_url`              | `None`    | Optional proxy URL for HTTP and WebSocket transports.                                       |
-| `environment`            | `Mainnet` | Network selector (`MAINNET` or `TESTNET` in Python).                                        |
-| `http_timeout_secs`      | `10`      | REST request timeout in seconds.                                                            |
-| `ws_timeout_secs`        | `None`    | Per-operation WebSocket timeout (login, subscribe, read, write) in seconds. Unset uses 10s. |
-| `transport_backend`      | `Sockudo` | WebSocket transport backend (`Sockudo` or `Tungstenite`).                                   |
-| `max_retries`            | `3`       | Retry attempts for idempotent REST reads. Order writes are sent once and never replayed.    |
-| `retry_delay_initial_ms` | `100`     | Initial retry delay in milliseconds.                                                        |
-| `retry_delay_max_ms`     | `5,000`   | Maximum backoff delay in milliseconds.                                                      |
+| Option                    | Default   | Description                                                                                 |
+| ------------------------- | --------- | ------------------------------------------------------------------------------------------- |
+| `base_url_rest`           | `None`    | Override for the REST base URL.                                                             |
+| `base_url_ws`             | `None`    | Override for the WebSocket base URL.                                                        |
+| `proxy_url`               | `None`    | Optional proxy URL for HTTP and WebSocket transports.                                       |
+| `environment`             | `Mainnet` | Network selector (`MAINNET` or `TESTNET` in Python).                                        |
+| `http_timeout_secs`       | `10`      | REST request timeout in seconds.                                                            |
+| `ws_timeout_secs`         | `None`    | Per-operation WebSocket timeout (login, subscribe, read, write) in seconds. Unset uses 10s. |
+| `ws_connect_timeout_secs` | `15`      | WebSocket handshake timeout per connection attempt, in seconds.                             |
+| `transport_backend`       | `Sockudo` | WebSocket transport backend (`Sockudo` or `Tungstenite`).                                   |
+| `max_retries`             | `3`       | Retry attempts for idempotent REST reads. Order writes are sent at most once.               |
+| `retry_delay_initial_ms`  | `100`     | Initial REST retry delay in milliseconds.                                                   |
+| `retry_delay_max_ms`      | `5,000`   | Maximum REST retry backoff in milliseconds.                                                 |
 
 The adapter always enables `nautilus-network/transport-sockudo`. Set `transport_backend`
 to `Tungstenite` to select the alternative backend.
 
-For HTTP reads, `Retry-After` sets a minimum delay that can exceed `retry_delay_max_ms`.
-If that delay does not fit within the remaining 180-second retry budget, the client returns the
-original error without retrying.
-
 #### Order signing and pricing
 
-:::important
-`max_fee_per_contract` is required and must be greater than zero. Execution-client construction
-fails before creating venue clients when the field is missing or non-positive.
+:::warning
+`max_fee_per_contract` is required. Use a positive value with at most 12 fractional digits.
+The execution client rejects an invalid fee cap during construction.
 :::
 
-| Option                      | Default  | Description                                                                         |
-| --------------------------- | -------- | ----------------------------------------------------------------------------------- |
-| `max_fee_per_contract`      | Required | Positive per-contract USDC fee cap signed into each order.                          |
-| `domain_separator`          | `None`   | Optional EIP-712 domain separator override.                                         |
-| `action_typehash`           | `None`   | Optional EIP-712 action typehash override.                                          |
-| `trade_module_address`      | `None`   | Optional Trade module contract address override.                                    |
-| `signature_expiry_secs`     | `600`    | Order/replace TTL; see [signature expiry](#signature-expiry). Triggers use 31 days. |
-| `market_order_slippage_bps` | `50`     | Slippage bound for market-order limit prices.                                       |
-| `cancel_on_disconnect`      | `False`  | Protect resting limit orders; see [cancel on disconnect](#cancel-on-disconnect).    |
+| Option                                           | Default  | Description                                                                         |
+| ------------------------------------------------ | -------- | ----------------------------------------------------------------------------------- |
+| `max_fee_per_contract`                           | Required | Positive per-contract USDC fee cap signed into each order.                          |
+| `domain_separator`                               | `None`   | Optional EIP-712 domain separator override.                                         |
+| `action_typehash`                                | `None`   | Optional EIP-712 action typehash override.                                          |
+| `trade_module_address`                           | `None`   | Optional Trade module contract address override.                                    |
+| `signature_expiry_secs`                          | `600`    | Order/replace TTL; see [signature expiry](#signature-expiry). Triggers use 31 days. |
+| `market_order_slippage_bps`                      | `50`     | Slippage bound for market-order limit prices. Use [0, 10000) basis points.          |
+| `cancel_on_disconnect`                           | `False`  | Protect resting limit orders; see [cancel on disconnect](#cancel-on-disconnect).    |
+| `cancel_on_disconnect_confirmation_timeout_secs` | `30`     | REST confirmation deadline after enabling cancel-on-disconnect, in seconds.         |
 
 Set `max_fee_per_contract` for the intended instruments and order sizes. For a crossing order,
 the cap must exceed the resting-order fee bound plus the flat taker fee divided by fill size.
@@ -1449,7 +1492,7 @@ Calculate the cap for the instrument, price, and size using
 
 #### Matching request limits
 
-Both limits default to **1 request per second** when unset. Set negotiated values independently:
+Both limits default to **1 request per second** when unset. Set positive negotiated values independently:
 the wallet allowance uses fixed windows, and instrument credit refills continuously. Clients for
 the same wallet on the same API host share the first explicit settings. Verify live request budgets
 before raising the wallet allowance. Instrument budgets are not discoverable with `public/getRateLimits`.
@@ -1461,8 +1504,8 @@ before raising the wallet allowance. Instrument budgets are not discoverable wit
 
 #### Credential environment variables
 
-The `wallet_address`, `session_key`, and `subaccount_id` fall back to environment variables when
-unset:
+Explicit credentials take precedence per field. An unset field falls back to its environment
+variable for the selected network. An explicit blank wallet address or session key fails validation.
 
 | Field            | Mainnet variable             | Testnet variable                     |
 | ---------------- | ---------------------------- | ------------------------------------ |
@@ -1548,9 +1591,6 @@ let config = DeriveExecutionClientConfig {
 
 ## Known limitations
 
-- `request_instruments` requires at least one configured currency in `DeriveDataClientConfig::currencies`. The
-  adapter filters `public/get_all_instruments` by each configured currency and does not enumerate the currency
-  universe.
 - The venue does not push instrument status, instrument close, or candle subscriptions. The instrument
   definition carries `is_active` and the scheduled activation/deactivation timestamps, and bars are REST-only.
 - The book snapshot REST endpoint and historical book deltas / historical quote endpoints

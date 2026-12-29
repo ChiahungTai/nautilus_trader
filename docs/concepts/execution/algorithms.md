@@ -1,26 +1,82 @@
 # Execution Algorithms
 
 An `ExecutionAlgorithm` receives primary orders selected by `exec_algorithm_id` and can split them
-into smaller spawned orders. NautilusTrader supports custom algorithms and includes a native Rust
-TWAP implementation. Use this page to configure TWAP, write an algorithm, and manage spawned
-orders.
+into smaller spawned orders. Use this page to configure the native Rust TWAP and SPLIT
+algorithms, write a custom algorithm, and manage spawned orders.
 
 For the component and routing model, see [Execution](index.md#execution-flow).
+
+## Lifecycle
+
+The trader starts actors, execution algorithms, then strategies. Strategies can submit orders to
+algorithms from `on_start`. During normal shutdown, algorithms stay available through the last
+strategy's `on_stop`, including when a managed market exit delays that callback. The trader then
+stops algorithms and finally actors.
+
+### Live restarts
+
+After a live process restart, [startup reconciliation](reconciliation_startup.md) can recover orders and
+fills from venue reports. It cannot reconstruct unsent slices or timers. SPLIT does not resubmit
+remaining slices, and TWAP does not resume its schedule.
+
+To request cancellation of the orders that still work at the venue, set
+`StrategyConfig.cancel_algo_orders_on_start` to `true` (default `false`). On each start, before the
+`on_start` hook runs, the strategy selects its own orders that have an `exec_algorithm_id`.
+
+- **Prerequisites**: Register the strategy with its original `strategy_id` and restore the same
+  persistent cache. Orders recreated from venue reports alone lack `exec_algorithm_id`, so the
+  strategy does not select them. Keep startup reconciliation enabled to refresh the cached states
+  first. If a client returns no mass status, startup continues with the cached states.
+- **Selected states**: `ACCEPTED`, `TRIGGERED`, `PENDING_UPDATE`, and `PARTIALLY_FILLED`.
+- **In-flight orders**: The strategy skips `SUBMITTED` and `PENDING_CANCEL` orders. Check them against
+  the venue. A restored `PENDING_CANCEL` order can still be working, and `cancel_order` does not send
+  another request for it. Cancel it directly at the venue.
+- **Local orders**: The strategy skips `INITIALIZED`, `EMULATED`, and `RELEASED` orders. The
+  `OrderEmulator` reloads cached emulated orders at startup and can still release them to the algorithm.
+- **Request only**: Startup does not wait for the venue to confirm cancellation. Orders can still
+  fill, and the venue can reject a request. If the strategy cannot send a request, it logs an error and
+  continues with the remaining orders. The option does not close positions.
+- **Running algorithms**: The option does not stop an algorithm. If the algorithm still runs when the
+  strategy starts, it can submit more orders, including the canceled quantity.
+
+:::warning[Check the venue after a failed start]
+If trader startup fails after the strategy requests cancellation, the node disconnects its clients before
+it handles the requests. The orders can stay open at the venue while the cache holds them as
+`PENDING_CANCEL`, so the next start skips them.
+:::
+
+If the strategy must not overlap the prior orders, hold its new submissions until the venue confirms
+that those orders are closed. The strategy receives venue outcomes through its order event handlers. If
+the in-flight check times out, the strategy receives `OrderCancelRejected` by default. The order returns
+to its previous status, and the strategy must request cancellation again. Under `ResolveLocally`, the
+timeout [closes the order locally](policies.md#terminal-reconciliation-provenance) without venue
+confirmation.
+
+### Inactive algorithms
+
+A registered algorithm that isn't running skips its execution hooks and reports denials as follows.
+
+- **Submit** emits `OrderDenied` if the order is absent from the cache or has status `INITIALIZED`
+  or `RELEASED`. The same rule applies to each order in a list.
+- **Modify** emits `OrderModifyDenied`.
+- **Cancel** emits `OrderCancelDenied` and leaves the order uncanceled.
 
 ## TWAP (time-weighted average price)
 
 TWAP spreads a primary order across regular intervals to reduce the market impact of submitting
-the full quantity at once. To register the native algorithm with an initialized `BacktestEngine`:
+the full quantity at once. To register the native algorithm with an initialized
+`BacktestEngine` or `LiveNode`:
 
 ```python
 from nautilus_trader.model import ExecAlgorithmId
 from nautilus_trader.config import ExecutionAlgorithmConfig
+from nautilus_trader.trading import TwapAlgorithm
 
-engine.add_native_exec_algorithm(
-    "TwapAlgorithm",
-    ExecutionAlgorithmConfig(exec_algorithm_id=ExecAlgorithmId("TWAP")),
-)
+config = ExecutionAlgorithmConfig(exec_algorithm_id=ExecAlgorithmId("TWAP"))
+engine.add_exec_algorithm(TwapAlgorithm(config))
 ```
+
+On `BacktestNode`, pass the run config ID first: `node.add_exec_algorithm(run_config_id, algorithm)`.
 
 Orders routed to TWAP require these string-valued `exec_algorithm_params`:
 
@@ -52,7 +108,85 @@ For quote-quantity orders, TWAP rounds each slice to the decimal places of the s
 instead of down to the increment. It skips the remainder merge and the size grid and maximum
 quantity denials, because those instrument limits apply to base quantities.
 
+### Shutdown
+
+If a primary order still has unsent slices and hasn't closed when the trader shuts down, native TWAP
+reports a shutdown error with the primary order ID and remaining quantity. Shutdown doesn't accelerate
+the schedule or wait for venue fills.
+
+## SPLIT (quantity-capped order splitting)
+
+SPLIT submits standalone `MARKET` and `LIMIT` orders in quantity-capped slices through the
+normal risk and execution routes. It dispatches the slices immediately, with the original
+order as the final slice. An order that fits submits unchanged unless its quantity needs
+more decimal places to represent its exact value. The strategy uses the instrument's size precision
+for such a quantity before caching and publishing the initial order. If SPLIT receives a cached
+order that still needs this correction, it publishes an `OrderUpdated` event before submission.
+
+SPLIT uses the instrument's `max_quantity` by default. Set the string-valued
+`exec_algorithm_params["max_child_qty"]` to a positive quantity in instrument units to lower that
+cap or supply a cap when the instrument has no maximum. Each slice must fit the effective cap
+and satisfy the instrument's size precision, increment, and minimum quantity. For orders that
+need multiple slices, SPLIT also applies the instrument's notional bounds at the limit price or the
+available market reference price. Reduce-only orders are exempt from the minimum notional. When SPLIT
+divides a Derive limit order that can rest, it uses the venue's resting minimum quantity.
+
+SPLIT redistributes a remainder below the applicable minimum across slices when a legal split
+exists. If these limits leave no legal split, SPLIT denies the order before submitting any slice.
+
+SPLIT limits each order to 4,096 slices, including the primary, to bound the number of callbacks
+queued during dispatch. If an order requires more slices, SPLIT denies it before submitting any slice.
+
+To register SPLIT from Python under its default `SPLIT` ID:
+
+```python
+from nautilus_trader.config import ExecutionAlgorithmConfig
+from nautilus_trader.trading import SplitAlgorithm
+
+engine.add_exec_algorithm(SplitAlgorithm(ExecutionAlgorithmConfig()))
+```
+
+In Rust, register SPLIT on an initialized `BacktestEngine` or `LiveNode`. Set the same algorithm ID
+when creating the order in your registered strategy. With an effective cap of 1,000, this order
+produces two 1,000-unit spawned orders and a 500-unit primary:
+
+```rust
+use nautilus_model::{enums::OrderSide, identifiers::ExecAlgorithmId, types::Quantity};
+use nautilus_trading::{SplitAlgorithm, SplitAlgorithmConfig, Strategy};
+
+let split_id = ExecAlgorithmId::new("SPLIT");
+engine.add_exec_algorithm(SplitAlgorithm::new(SplitAlgorithmConfig {
+    exec_algorithm_id: Some(split_id),
+    ..Default::default()
+}))?;
+
+let order = order_factory
+    .market()
+    .instrument_id(instrument_id)
+    .order_side(OrderSide::Buy)
+    .quantity(Quantity::from("2500"))
+    .exec_algorithm_id(split_id)
+    .exec_algorithm_params([("max_child_qty".into(), "1000".into())].into())
+    .call();
+strategy.submit_order_with(order).call()?;
+```
+
+SPLIT denies invalid slice quantities before dispatch. It rejects quote-denominated orders, contingent
+orders, and order lists. A fill-or-kill order must fit in one slice. A limit order's display
+quantity must fit every slice. Route native stops directly by omitting the algorithm ID. An
+emulated stop can use SPLIT after the emulator releases it as a market or limit order.
+
+The primary keeps its client order ID. Use `orders_for_exec_spawn(primary_id)` to track the
+group. Each order can be modified, canceled, or filled independently, so a filled primary can
+still have open spawned orders. With `manage_gtd_expiry` enabled, the strategy manages each
+GTD slice's expiry independently. If a child failure restores quantity to a still-local primary during
+dispatch, SPLIT denies the remainder. Child orders already handed off follow their usual
+lifecycle.
+
 ## Custom execution algorithms
+
+Rust algorithms can implement `ExecutionAlgorithm::check_shutdown` to report unfinished work.
+The default implementation returns success.
 
 To define a Python execution algorithm, subclass `ExecutionAlgorithm` and implement
 `on_order(...)`:
@@ -142,7 +276,9 @@ For example, the first order spawned from `O-20230404-001-000` has the ID
 When hyphens are disabled (`use_hyphens_in_client_order_ids=False`), the algorithm derives a
 32-character UUID from the full primary order ID and the spawn sequence. The same inputs produce
 the same child ID. The UUID contains only hexadecimal characters, which meets OKX's client order
-ID requirements.
+ID requirements. For venues with tight ID length limits, set
+`use_hyphens_in_client_order_ids: Some(false)` in the Rust algorithm config to avoid
+appending a suffix to a long primary ID.
 
 When the setting is omitted or `None`, the algorithm uses hyphens if the primary order ID contains
 one.

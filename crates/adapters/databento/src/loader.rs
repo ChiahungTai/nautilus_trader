@@ -15,6 +15,7 @@
 
 use std::{
     env,
+    marker::PhantomData,
     path::{Path, PathBuf},
 };
 
@@ -23,9 +24,8 @@ use anyhow::Context;
 use databento::dbn::{self, InstrumentDefMsg, InstrumentDefRec};
 use dbn::{
     Publisher,
-    decode::{DbnMetadata, DecodeStream, dbn::Decoder},
+    decode::{DbnMetadata, DecodeRecordRef, dbn::Decoder},
 };
-use fallible_streaming_iterator::FallibleStreamingIterator;
 use indexmap::IndexMap;
 use nautilus_model::{
     data::{Bar, Data, InstrumentStatus, OrderBookDelta, OrderBookDepth, QuoteTick, TradeTick},
@@ -268,40 +268,35 @@ impl DatabentoDataLoader {
         decode_config: Option<&'a DatabentoDecodeConfig>,
     ) -> anyhow::Result<impl Iterator<Item = anyhow::Result<InstrumentAny>> + 'a> {
         let decoder = Decoder::from_zstd_file(filepath)?;
-        let mut dbn_stream = decoder.decode_stream::<InstrumentDefMsg>();
+        let mut stream = RecordStream::<_, InstrumentDefMsg>::new(decoder);
 
         Ok(std::iter::from_fn(move || {
             loop {
-                let advance = dbn_stream
-                    .advance()
-                    .map_err(|e| anyhow::anyhow!("Stream advance error: {e}"));
-                if let Err(e) = advance {
-                    return Some(Err(e));
-                }
+                let record = match stream.next_record() {
+                    Ok(record) => record?,
+                    Err(e) => return Some(Err(anyhow::anyhow!("Stream advance error: {e}"))),
+                };
+                let Some(msg) = record.get::<InstrumentDefMsg>() else {
+                    return Some(Err(anyhow::anyhow!("Failed to decode InstrumentDefMsg")));
+                };
 
-                let rec = dbn_stream.get()?;
-                if skip_glbx_outright_without_multiplier(rec) {
+                if skip_glbx_outright_without_multiplier(msg) {
                     continue;
                 }
 
                 let result: anyhow::Result<Option<InstrumentAny>> = (|| {
-                    let record = dbn::RecordRef::from(rec);
-                    let msg = record
-                        .get::<InstrumentDefMsg>()
-                        .ok_or_else(|| anyhow::anyhow!("Failed to decode InstrumentDefMsg"))?;
-
-                    let raw_symbol = rec
+                    let raw_symbol = msg
                         .raw_symbol()
                         .map_err(|e| anyhow::anyhow!("Error decoding `raw_symbol`: {e}"))?;
                     let symbol = nautilus_symbol(raw_symbol, self.share_class_space);
 
-                    let publisher = rec
+                    let publisher = msg
                         .hd
                         .publisher()
                         .map_err(|e| anyhow::anyhow!("Invalid `publisher` for record: {e}"))?;
                     let venue = match publisher {
                         Publisher::GlbxMdp3Glbx if use_exchange_as_venue => {
-                            let exchange = rec.exchange().map_err(|e| {
+                            let exchange = msg.exchange().map_err(|e| {
                                 anyhow::anyhow!("Missing `exchange` for record: {e}")
                             })?;
                             let venue = Venue::from_code(exchange).map_err(|e| {
@@ -332,7 +327,7 @@ impl DatabentoDataLoader {
                     let ts_init = msg.ts_recv.into();
 
                     let instrument = decode_instrument_def_msg(
-                        rec,
+                        msg,
                         instrument_id,
                         Some(ts_init),
                         decode_config,
@@ -383,18 +378,17 @@ impl DatabentoDataLoader {
         } else {
             None
         };
-        let mut dbn_stream = decoder.decode_stream::<T>();
+        let mut stream = RecordStream::<_, T>::new(decoder);
         let fixed_instrument_id = instrument_id.is_some();
         let mut fixed_price_precision = price_precision;
 
         Ok(std::iter::from_fn(move || {
             let result: anyhow::Result<Option<(Option<Data>, Option<Data>)>> = (|| {
-                dbn_stream
-                    .advance()
+                let record = stream
+                    .next_record()
                     .map_err(|e| anyhow::anyhow!("Stream advance error: {e}"))?;
 
-                if let Some(rec) = dbn_stream.get() {
-                    let record = dbn::RecordRef::from(rec);
+                if let Some(record) = record {
                     let instrument_id = self
                         .resolve_record_instrument_id(&record, instrument_id, &mut metadata_cache)
                         .context("failed to decode instrument id")?;
@@ -501,7 +495,7 @@ impl DatabentoDataLoader {
         } else {
             None
         };
-        let mut dbn_stream = decoder.decode_stream::<dbn::MboMsg>();
+        let mut stream = RecordStream::<_, dbn::MboMsg>::new(decoder);
         let fixed_instrument_id = instrument_id.is_some();
         let mut fixed_price_precision = price_precision;
         let mut delta_buffer = MboDeltaBuffer::default();
@@ -519,14 +513,13 @@ impl DatabentoDataLoader {
                 }
 
                 let result: anyhow::Result<bool> = (|| {
-                    dbn_stream
-                        .advance()
+                    let record = stream
+                        .next_record()
                         .map_err(|e| anyhow::anyhow!("Stream advance error: {e}"))?;
 
-                    let Some(rec) = dbn_stream.get() else {
+                    let Some(record) = record else {
                         return Ok(false);
                     };
-                    let record = dbn::RecordRef::from(rec);
                     let instrument_id = self
                         .resolve_record_instrument_id(&record, instrument_id, &mut metadata_cache)
                         .context("failed to decode instrument id")?;
@@ -818,16 +811,16 @@ impl DatabentoDataLoader {
         } else {
             None
         };
-        let mut dbn_stream = decoder.decode_stream::<T>();
+        let mut stream = RecordStream::<_, T>::new(decoder);
 
         Ok(std::iter::from_fn(move || {
-            if let Err(e) = dbn_stream.advance() {
-                return Some(Err(e.into()));
-            }
+            let record = match stream.next_record() {
+                Ok(record) => record,
+                Err(e) => return Some(Err(e.into())),
+            };
 
-            match dbn_stream.get() {
-                Some(rec) => {
-                    let record = dbn::RecordRef::from(rec);
+            match record {
+                Some(record) => {
                     let instrument_id = match self.resolve_record_instrument_id(
                         &record,
                         instrument_id,
@@ -873,18 +866,18 @@ impl DatabentoDataLoader {
         } else {
             None
         };
-        let mut dbn_stream = decoder.decode_stream::<T>();
+        let mut stream = RecordStream::<_, T>::new(decoder);
         let fixed_instrument_id = instrument_id.is_some();
         let mut fixed_price_precision = price_precision;
 
         Ok(std::iter::from_fn(move || {
-            if let Err(e) = dbn_stream.advance() {
-                return Some(Err(e.into()));
-            }
+            let record = match stream.next_record() {
+                Ok(record) => record,
+                Err(e) => return Some(Err(e.into())),
+            };
 
-            match dbn_stream.get() {
-                Some(rec) => {
-                    let record = dbn::RecordRef::from(rec);
+            match record {
+                Some(record) => {
                     let instrument_id = match self.resolve_record_instrument_id(
                         &record,
                         instrument_id,
@@ -943,7 +936,7 @@ impl DatabentoDataLoader {
         } else {
             None
         };
-        let mut dbn_stream = decoder.decode_stream::<T>();
+        let mut stream = RecordStream::<_, T>::new(decoder);
         let fixed_instrument_id = instrument_id.is_some();
         let mut fixed_price_precision = price_precision;
 
@@ -951,12 +944,10 @@ impl DatabentoDataLoader {
         // the stream; precheck before precision resolution.
         Ok(std::iter::from_fn(move || {
             loop {
-                if let Err(e) = dbn_stream.advance() {
-                    return Some(Err(e.into()));
-                }
-
-                let rec = dbn_stream.get()?;
-                let record = dbn::RecordRef::from(rec);
+                let record = match stream.next_record() {
+                    Ok(record) => record?,
+                    Err(e) => return Some(Err(e.into())),
+                };
                 let msg = match record.get::<dbn::StatMsg>() {
                     Some(m) => m,
                     None => return Some(Err(anyhow::anyhow!("Invalid `StatMsg`"))),
@@ -1071,6 +1062,45 @@ fn apply_default_venue_dataset_mappings(venue_dataset_map: &mut IndexMap<Venue, 
     }
 }
 
+// Yields the decoder's own record references, which keep the `ts_out` suffix that a typed record
+// omits. Ends after the first error.
+struct RecordStream<D, T> {
+    decoder: D,
+    finished: bool,
+    record_type: PhantomData<T>,
+}
+
+impl<D, T> RecordStream<D, T>
+where
+    D: DecodeRecordRef,
+    T: dbn::v3::HasRType,
+{
+    fn new(decoder: D) -> Self {
+        Self {
+            decoder,
+            finished: false,
+            record_type: PhantomData,
+        }
+    }
+
+    fn next_record(&mut self) -> dbn::Result<Option<dbn::RecordRef<'_>>> {
+        if self.finished {
+            return Ok(None);
+        }
+
+        // Set until a record of type `T` decodes, so an error or end of input stays terminal
+        self.finished = true;
+
+        let Some(record) = self.decoder.decode_record_ref()? else {
+            return Ok(None);
+        };
+        record.try_get::<T>()?;
+        self.finished = false;
+
+        Ok(Some(record))
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use std::{
@@ -1082,9 +1112,15 @@ mod tests {
         sync::atomic::{AtomicU64, Ordering},
     };
 
-    use databento::dbn::{decode::DecodeRecord, encode::EncodeRecord};
+    use databento::dbn::{
+        decode::DecodeRecord,
+        encode::{DbnEncodable, EncodeRecord},
+    };
+    use nautilus_core::UnixNanos;
     use nautilus_model::{
-        enums::BookAction,
+        data::BarType,
+        enums::{AggressorSide, BookAction},
+        identifiers::TradeId,
         types::{Price, Quantity},
     };
     use rstest::{fixture, rstest};
@@ -1151,8 +1187,6 @@ mod tests {
         let publishers_filepath = Path::new(env!("CARGO_MANIFEST_DIR")).join("publishers.json");
         DatabentoDataLoader::new(Some(publishers_filepath)).unwrap()
     }
-
-    // TODO: Improve the below assertions that we've actually read the records we expected
 
     #[rstest]
     fn test_set_dataset_venue_mapping(mut loader: DatabentoDataLoader) {
@@ -1345,6 +1379,35 @@ mod tests {
     }
 
     #[rstest]
+    fn test_load_order_book_deltas_splits_iceberg_refill(loader: DatabentoDataLoader) {
+        let instrument_id = InstrumentId::from("ESM4.GLBX");
+        let last = dbn::flags::LAST;
+        let records = vec![
+            mbo_record(b'A' as c_char, last, 1),
+            mbo_record(b'F' as c_char, 0, 2),
+            mbo_record(b'M' as c_char, 0, 3),
+            mbo_record(b'N' as c_char, last, 4),
+        ];
+        let path = write_mbo_records(&records);
+
+        let deltas = loader
+            .load_order_book_deltas(&path, Some(instrument_id), Some(2))
+            .unwrap();
+        std::fs::remove_file(path).unwrap();
+
+        let summary: Vec<_> = deltas.iter().map(|d| (d.action, d.flags)).collect();
+
+        assert_eq!(
+            summary,
+            vec![
+                (BookAction::Add, last),
+                (BookAction::Delete, 0),
+                (BookAction::Add, last)
+            ]
+        );
+    }
+
+    #[rstest]
     fn test_read_order_book_deltas_drains_before_terminal_error(loader: DatabentoDataLoader) {
         let instrument_id = InstrumentId::from("ESM4.GLBX");
         let path = write_mbo_records(&[mbo_record(b'C' as c_char, 0, 1)]);
@@ -1480,21 +1543,6 @@ mod tests {
     }
 
     #[rstest]
-    fn test_load_tbbo_trades(loader: DatabentoDataLoader) {
-        let path = test_data_path().join("test_data.tbbo.dbn.zst");
-        let instrument_id = InstrumentId::from("ESM4.GLBX");
-
-        let trades = loader
-            .load_tbbo_trades(&path, Some(instrument_id), None)
-            .unwrap();
-
-        assert_eq!(trades.len(), 2);
-        assert_eq!(trades[0].instrument_id, instrument_id);
-        assert_eq!(trades[0].price, Price::from("3720.25"));
-        assert_eq!(trades[0].size, Quantity::from("5"));
-    }
-
-    #[rstest]
     fn test_load_tcbbo_trades_rejects_cbbo_fixture(loader: DatabentoDataLoader) {
         let path = test_data_path().join("test_data.cbbo-1s.dbn.zst");
         let instrument_id = InstrumentId::from("ESM4.GLBX");
@@ -1505,28 +1553,123 @@ mod tests {
     }
 
     #[rstest]
-    fn test_load_trades(loader: DatabentoDataLoader) {
-        let path = test_data_path().join("test_data.trades.dbn.zst");
+    #[case::tbbo("test_data.tbbo.dbn.zst", DatabentoDataLoader::load_tbbo_trades)]
+    #[case::trades("test_data.trades.dbn.zst", DatabentoDataLoader::load_trades)]
+    fn test_load_trades(
+        loader: DatabentoDataLoader,
+        #[case] filename: &str,
+        #[case] load: impl FnOnce(
+            &DatabentoDataLoader,
+            &Path,
+            Option<InstrumentId>,
+            Option<u8>,
+        ) -> anyhow::Result<Vec<TradeTick>>,
+    ) {
+        let path = test_data_path().join(filename);
         let instrument_id = InstrumentId::from("ESM4.GLBX");
-        let trades = loader
-            .load_trades(&path, Some(instrument_id), None)
-            .unwrap();
+        let trades = load(&loader, &path, Some(instrument_id), None).unwrap();
+        let price = Price::from("3720.25");
 
-        assert_eq!(trades.len(), 2);
+        let expected = [
+            (5, "1170380", 1_609_160_400_099_150_057),
+            (21, "1170414", 1_609_160_400_108_142_648),
+        ]
+        .map(|(size, trade_id, timestamp)| {
+            let size = Quantity::from(size);
+            let trade_id = TradeId::new(trade_id);
+            let timestamp = UnixNanos::from(timestamp);
+
+            TradeTick::new(
+                instrument_id,
+                price,
+                size,
+                AggressorSide::Sell,
+                trade_id,
+                timestamp,
+                timestamp,
+            )
+        });
+
+        assert_eq!(trades, expected);
+
+        for trade in &trades {
+            assert_eq!(trade.price.precision, 2);
+            assert_eq!(trade.size.precision, 0);
+        }
     }
 
     #[rstest]
-    // #[case(test_data_path().join("test_data.ohlcv-1d.dbn.zst"))]  // TODO: Empty file (0 records)
-    #[case(test_data_path().join("test_data.ohlcv-1h.dbn.zst"))]
-    #[case(test_data_path().join("test_data.ohlcv-1m.dbn.zst"))]
-    #[case(test_data_path().join("test_data.ohlcv-1s.dbn.zst"))]
-    fn test_load_bars(loader: DatabentoDataLoader, #[case] path: PathBuf) {
+    #[case::hour(
+        "test_data.ohlcv-1h.dbn.zst",
+        "ESM4.GLBX-1-HOUR-LAST-EXTERNAL",
+        [
+            (["372025.00", "372350.00", "372025.00", "372225.00"], 9_385, 1_609_164_000_000_000_000),
+            (["372225.00", "372450.00", "371600.00", "371950.00"], 112_698, 1_609_167_600_000_000_000),
+        ],
+    )]
+    #[case::minute(
+        "test_data.ohlcv-1m.dbn.zst",
+        "ESM4.GLBX-1-MINUTE-LAST-EXTERNAL",
+        [
+            (["372025.00", "372150.00", "372025.00", "372100.00"], 353, 1_609_160_460_000_000_000),
+            (["372100.00", "372150.00", "372100.00", "372150.00"], 152, 1_609_160_520_000_000_000),
+        ],
+    )]
+    #[case::second(
+        "test_data.ohlcv-1s.dbn.zst",
+        "ESM4.GLBX-1-SECOND-LAST-EXTERNAL",
+        [
+            (["372025.00", "372050.00", "372025.00", "372050.00"], 57, 1_609_160_401_000_000_000),
+            (["372050.00", "372050.00", "372050.00", "372050.00"], 13, 1_609_160_402_000_000_000),
+        ],
+    )]
+    fn test_load_bars(
+        loader: DatabentoDataLoader,
+        #[case] filename: &str,
+        #[case] bar_type: &str,
+        #[case] records: [([&str; 4], u64, u64); 2],
+    ) {
+        let path = test_data_path().join(filename);
+        let bar_type = BarType::from(bar_type);
+        let instrument_id = bar_type.instrument_id();
+        let bars = loader
+            .load_bars(&path, Some(instrument_id), None, None)
+            .unwrap();
+
+        let expected = records.map(|(ohlc, volume, timestamp)| {
+            let [open, high, low, close] = ohlc.map(Price::from);
+            let volume = Quantity::from(volume);
+            let timestamp = UnixNanos::from(timestamp);
+
+            Bar::new(
+                bar_type, open, high, low, close, volume, timestamp, timestamp,
+            )
+        });
+
+        assert_eq!(bars, expected);
+
+        for bar in &bars {
+            let precisions = [
+                bar.open.precision,
+                bar.high.precision,
+                bar.low.precision,
+                bar.close.precision,
+            ];
+
+            assert_eq!(precisions, [2; 4]);
+            assert_eq!(bar.volume.precision, 0);
+        }
+    }
+
+    #[rstest]
+    fn test_load_bars_empty_daily_file(loader: DatabentoDataLoader) {
+        let path = test_data_path().join("test_data.ohlcv-1d.dbn.zst");
         let instrument_id = InstrumentId::from("ESM4.GLBX");
         let bars = loader
             .load_bars(&path, Some(instrument_id), None, None)
             .unwrap();
 
-        assert_eq!(bars.len(), 2);
+        assert!(bars.is_empty());
     }
 
     #[rstest]
@@ -1865,5 +2008,137 @@ mod tests {
             .resolve_record_instrument_id(&dbn::RecordRef::from(&record), None, &mut metadata)
             .unwrap();
         assert_eq!(next_day, inferred);
+    }
+
+    #[rstest]
+    fn test_loader_reads_records_with_ts_out(mut loader: DatabentoDataLoader) {
+        fn rewrite_with_ts_out<T>(fixture: &str) -> tempfile::NamedTempFile
+        where
+            T: dbn::v3::HasRType + dbn::RecordMut + Clone,
+            dbn::WithTsOut<T>: DbnEncodable,
+        {
+            let path = test_data_path().join(fixture);
+            let decoder = Decoder::from_zstd_file(path).unwrap();
+            let mut metadata = decoder.metadata().clone();
+            metadata.ts_out = true;
+            let records = decoder.decode_records::<T>().unwrap();
+            let mut replay = tempfile::NamedTempFile::new().unwrap();
+            let mut encoder = dbn::encode::dbn::Encoder::with_zstd(&mut replay, &metadata).unwrap();
+            for record in records {
+                encoder
+                    .encode_record(&dbn::WithTsOut::new(record, 1_609_160_400_000_000_001))
+                    .unwrap();
+            }
+            encoder.flush().unwrap();
+            drop(encoder);
+            replay
+        }
+
+        let instrument_id = Some(InstrumentId::from("ESM4.GLBX"));
+        let definitions = "test_data.definition.equity.dbn.zst";
+        let mbo = "test_data.mbo.dbn.zst";
+        let trades = "test_data.trades.dbn.zst";
+        let status = "test_data.status.dbn.zst";
+        let imbalance = "test_data.imbalance.dbn.zst";
+        let statistics = "test_data.statistics.dbn.zst";
+        let options = "test_data.definition.option.dbn.zst";
+
+        let mut load = |paths: [&Path; 7]| {
+            let instruments = loader
+                .load_instruments(paths[0], false, false, None)
+                .unwrap();
+            let deltas = loader
+                .load_order_book_deltas(paths[1], instrument_id, None)
+                .unwrap();
+            let trades = loader.load_trades(paths[2], instrument_id, None).unwrap();
+            let statuses = loader
+                .load_status_records::<dbn::StatusMsg>(paths[3], instrument_id)
+                .unwrap()
+                .collect::<anyhow::Result<Vec<_>>>()
+                .unwrap();
+            let imbalances = loader
+                .read_imbalance_records::<dbn::ImbalanceMsg>(paths[4], instrument_id, None)
+                .unwrap()
+                .collect::<anyhow::Result<Vec<_>>>()
+                .unwrap();
+            let statistics = loader
+                .read_statistics_records::<dbn::StatMsg>(paths[5], instrument_id, None)
+                .unwrap()
+                .collect::<anyhow::Result<Vec<_>>>()
+                .unwrap();
+            let options = loader
+                .load_instruments(paths[6], false, false, None)
+                .unwrap();
+            (
+                instruments,
+                deltas,
+                trades,
+                statuses,
+                imbalances,
+                statistics,
+                options,
+            )
+        };
+
+        let replays = [
+            rewrite_with_ts_out::<InstrumentDefMsg>(definitions),
+            rewrite_with_ts_out::<dbn::MboMsg>(mbo),
+            rewrite_with_ts_out::<dbn::TradeMsg>(trades),
+            rewrite_with_ts_out::<dbn::StatusMsg>(status),
+            rewrite_with_ts_out::<dbn::ImbalanceMsg>(imbalance),
+            rewrite_with_ts_out::<dbn::StatMsg>(statistics),
+            rewrite_with_ts_out::<InstrumentDefMsg>(options),
+        ];
+        let actual = load(std::array::from_fn(|i| replays[i].path()));
+        let originals = [
+            definitions,
+            mbo,
+            trades,
+            status,
+            imbalance,
+            statistics,
+            options,
+        ]
+        .map(|fixture| test_data_path().join(fixture));
+        let expected = load(std::array::from_fn(|i| originals[i].as_path()));
+
+        assert!(!expected.0.is_empty());
+        assert!(!expected.1.is_empty());
+        assert!(!expected.2.is_empty());
+        assert!(!expected.3.is_empty());
+        assert!(!expected.4.is_empty());
+        assert!(!expected.5.is_empty());
+        assert!(!expected.6.is_empty());
+        assert_eq!(format!("{actual:?}"), format!("{expected:?}"));
+    }
+
+    #[rstest]
+    fn test_read_records_ends_after_record_type_mismatch(loader: DatabentoDataLoader) {
+        let path = test_data_path().join("test_data.trades.dbn.zst");
+        let decoder = Decoder::from_zstd_file(path).unwrap();
+        let metadata = decoder.metadata().clone();
+        let trades = decoder.decode_records::<dbn::TradeMsg>().unwrap();
+        let mut file = tempfile::NamedTempFile::new().unwrap();
+        let mut encoder = dbn::encode::dbn::Encoder::with_zstd(&mut file, &metadata).unwrap();
+        encoder
+            .encode_record(&mbo_record(b'C' as c_char, 0, 1))
+            .unwrap();
+        encoder.encode_record(&trades[0]).unwrap();
+        encoder.flush().unwrap();
+        drop(encoder);
+
+        let mut records = loader
+            .read_records::<dbn::TradeMsg>(
+                file.path(),
+                Some(InstrumentId::from("ESM4.GLBX")),
+                None,
+                true,
+                None,
+            )
+            .unwrap();
+        let error = records.next().unwrap().unwrap_err();
+
+        assert!(error.to_string().contains("incorrect rtype"), "{error}");
+        assert!(records.next().is_none());
     }
 }

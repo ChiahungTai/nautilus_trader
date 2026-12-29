@@ -41,13 +41,13 @@ use nautilus_common::{
     messages::{
         DataEvent,
         data::{
-            BarsResponse, DataResponse, FundingRatesResponse, InstrumentResponse,
-            InstrumentsResponse, OptionChainReferencePriceResponse, QuotesResponse, RequestBars,
-            RequestFundingRates, RequestInstrument, RequestInstruments,
-            RequestOptionChainReferencePrice, RequestQuotes, RequestTrades, SubscribeBookDeltas,
-            SubscribeBookDepth, SubscribeFundingRates, SubscribeIndexPrices, SubscribeMarkPrices,
-            SubscribeOptionGreeks, SubscribeQuotes, SubscribeTrades, TradesResponse,
-            UnsubscribeBookDeltas, UnsubscribeBookDepth, UnsubscribeFundingRates,
+            BarsResponse, DataRequestFailed, DataResponse, FundingRatesResponse,
+            InstrumentResponse, InstrumentsResponse, OptionChainReferencePriceResponse,
+            QuotesResponse, RequestBars, RequestFundingRates, RequestInstrument,
+            RequestInstruments, RequestOptionChainReferencePrice, RequestQuotes, RequestTrades,
+            SubscribeBookDeltas, SubscribeBookDepth, SubscribeFundingRates, SubscribeIndexPrices,
+            SubscribeMarkPrices, SubscribeOptionGreeks, SubscribeQuotes, SubscribeTrades,
+            TradesResponse, UnsubscribeBookDeltas, UnsubscribeBookDepth, UnsubscribeFundingRates,
             UnsubscribeIndexPrices, UnsubscribeMarkPrices, UnsubscribeOptionGreeks,
             UnsubscribeQuotes, UnsubscribeTrades,
         },
@@ -85,6 +85,7 @@ use crate::{
             DeriveInstrumentType, DeriveOrderbookDepth, DeriveOrderbookGroup, DeriveTickerInterval,
         },
         parse::{format_instrument_id, format_venue_symbol, parse_derive_instrument_any},
+        retry::http_retry_config,
     },
     config::DeriveDataClientConfig,
     http::{DeriveHttpClient, query::PaginationCursor},
@@ -113,7 +114,7 @@ pub struct DeriveDataClient {
     http_client: DeriveHttpClient,
     provider: DeriveInstrumentProvider,
     ws_client: DeriveWebSocketClient,
-    is_connected: Arc<AtomicBool>,
+    session_established: Arc<AtomicBool>,
     cancellation_token: CancellationToken,
     session_tasks: TaskGroup,
     pending_tasks: TaskGroup,
@@ -154,11 +155,17 @@ impl DeriveDataClient {
             .as_ref()
             .map(|value| value.expose_secret().to_owned());
 
+        let retry_config = http_retry_config(
+            config.max_retries,
+            config.retry_delay_initial_ms,
+            config.retry_delay_max_ms,
+        );
+
         let http_client = DeriveHttpClient::new(
             config.rest_url(),
             Some(config.http_timeout_secs),
             proxy_url.clone(),
-            None,
+            Some(retry_config),
         )?;
 
         let provider = DeriveInstrumentProvider::with_expired(
@@ -191,6 +198,8 @@ impl DeriveDataClient {
             ws_client.set_request_timeout(Duration::from_secs(secs));
         }
 
+        ws_client.set_connect_timeout(Duration::from_secs(config.ws_connect_timeout_secs));
+
         let session_tasks = TaskGroup::new();
         let pending_tasks = TaskGroup::new();
 
@@ -200,7 +209,7 @@ impl DeriveDataClient {
             http_client,
             provider,
             ws_client,
-            is_connected: Arc::new(AtomicBool::new(false)),
+            session_established: Arc::new(AtomicBool::new(false)),
             cancellation_token: CancellationToken::new(),
             session_tasks,
             pending_tasks,
@@ -286,7 +295,7 @@ impl DeriveDataClient {
             tokio::join!(self.join_session_tasks(), self.join_pending_tasks());
         self.clear_subscription_state();
         self.channel_subscriptions.clear_transitions();
-        self.is_connected.store(false, Ordering::Release);
+        self.session_established.store(false, Ordering::Release);
 
         if let Err(e) = session_result {
             self.shutdown_errors.push(e.to_string());
@@ -327,7 +336,7 @@ impl DeriveDataClient {
         };
 
         let cancellation = self.cancellation_token.clone();
-        let is_connected = Arc::clone(&self.is_connected);
+        let session_established = Arc::clone(&self.session_established);
 
         self.session_tasks.spawn(async move {
             loop {
@@ -341,7 +350,7 @@ impl DeriveDataClient {
                         match maybe_msg {
                             Some(msg) => {
                                 if matches!(&msg, DeriveWsMessage::SessionRecoveryFailed(_)) {
-                                    is_connected.store(false, Ordering::Release);
+                                    session_established.store(false, Ordering::Release);
                                 }
                                 Self::handle_ws_message(msg, &ctx);
                             }
@@ -354,7 +363,7 @@ impl DeriveDataClient {
                 }
             }
 
-            is_connected.store(false, Ordering::Release);
+            session_established.store(false, Ordering::Release);
 
             if !cancellation.is_cancelled() {
                 log::warn!("Derive data WebSocket stream ended unexpectedly");
@@ -445,7 +454,7 @@ impl DeriveDataClient {
                     let result = tokio::select! {
                         biased;
                         () = cancellation.cancelled() => return,
-                        result = fetch_instrument_definitions(&http_client, currency, include_expired) => result,
+                        result = fetch_instrument_definitions(&http_client, Some(currency), include_expired) => result,
                     };
 
                     match result {
@@ -836,9 +845,14 @@ impl DeriveDataClient {
         }
 
         let currency = currency_from_instrument_id(&instrument_id)?;
-        let definitions = fetch_instrument_definitions(&http_client, currency, include_expired)
-            .await
-            .with_context(|| format!("failed to lazy-load Derive instruments for {currency}"))?;
+
+        let definitions =
+            fetch_instrument_definitions(&http_client, Some(currency), include_expired)
+                .await
+                .with_context(|| {
+                    format!("failed to lazy-load Derive instruments for {currency}")
+                })?;
+
         let loaded = parse_instrument_definitions(definitions);
         let found = loaded
             .iter()
@@ -998,7 +1012,7 @@ impl DataClient for DeriveDataClient {
         self.abort_session_tasks();
         self.abort_pending_tasks();
         self.book_sync.clear();
-        self.is_connected.store(false, Ordering::Relaxed);
+        self.session_established.store(false, Ordering::Relaxed);
         Ok(())
     }
 
@@ -1008,7 +1022,7 @@ impl DataClient for DeriveDataClient {
 
         self.abort_session_tasks();
         self.abort_pending_tasks();
-        self.is_connected.store(false, Ordering::Relaxed);
+        self.session_established.store(false, Ordering::Relaxed);
 
         // Leave the cancellation token cancelled; connect() refreshes it
         // (and tears down the inner WS client) on the next lifecycle start.
@@ -1028,7 +1042,7 @@ impl DataClient for DeriveDataClient {
     }
 
     fn is_connected(&self) -> bool {
-        self.is_connected.load(Ordering::SeqCst)
+        self.session_established.load(Ordering::SeqCst)
     }
 
     fn is_disconnected(&self) -> bool {
@@ -1101,7 +1115,7 @@ impl DataClient for DeriveDataClient {
             return Err(e);
         }
 
-        self.is_connected.store(true, Ordering::Release);
+        self.session_established.store(true, Ordering::Release);
         setup_guard.disarm();
         log::info!(
             "Connected Derive data client ({:?})",
@@ -1447,6 +1461,8 @@ impl DataClient for DeriveDataClient {
         let price_precision = instrument.price_precision();
         let size_precision = instrument.size_precision();
 
+        let tasks = self.pending_tasks.spawner()?;
+        let cancelled = tasks.cancellation_token();
         let http_client = self.http_client.clone();
         let sender = self.data_sender.clone();
         let clock = self.clock;
@@ -1456,40 +1472,31 @@ impl DataClient for DeriveDataClient {
         let start_nanos = datetime_to_unix_nanos(request.start);
         let end_nanos = datetime_to_unix_nanos(request.end);
 
-        self.spawn_task(format!("request_quotes {instrument_id}"), async move {
-            let ticker = match http_client.get_ticker(&venue_symbol).await {
-                Ok(ticker) => ticker,
-                Err(e) => {
-                    log::error!("Failed to fetch Derive ticker for {instrument_id}: {e:?}");
-                    return Ok(());
-                }
-            };
+        let fetch_quotes = async move {
+            let ticker = http_client.get_ticker(&venue_symbol).await.map_err(|e| {
+                anyhow::anyhow!(
+                    "Failed to fetch Derive ticker for {instrument_id}: {}",
+                    e.redacted_message()
+                )
+            })?;
 
-            let ts_init = clock.get_time_ns();
-
-            let quotes = match parse_ticker_quote_from_rest(
+            let quote = parse_ticker_quote_from_rest(
                 &ticker,
                 price_precision,
                 size_precision,
-                ts_init,
-            ) {
-                Ok(quote) => {
-                    // Drop the snapshot when bounded callers ask for a past window.
-                    let within_start = start_nanos.is_none_or(|nanos| quote.ts_event >= nanos);
-                    let within_end = end_nanos.is_none_or(|nanos| quote.ts_event <= nanos);
-                    if within_start && within_end {
-                        vec![quote]
-                    } else {
-                        Vec::new()
-                    }
-                }
-                Err(e) => {
-                    log::warn!("Failed to parse Derive ticker for {instrument_id}: {e}");
-                    Vec::new()
-                }
+                clock.get_time_ns(),
+            )
+            .with_context(|| format!("Failed to parse Derive ticker for {instrument_id}"))?;
+
+            let within_start = start_nanos.is_none_or(|nanos| quote.ts_event >= nanos);
+            let within_end = end_nanos.is_none_or(|nanos| quote.ts_event <= nanos);
+            let quotes = if within_start && within_end {
+                vec![quote]
+            } else {
+                Vec::new()
             };
 
-            let response = DataResponse::Quotes(QuotesResponse::new(
+            Ok(DataResponse::Quotes(QuotesResponse::new(
                 request_id,
                 client_id,
                 instrument_id,
@@ -1498,14 +1505,29 @@ impl DataClient for DeriveDataClient {
                 end_nanos,
                 clock.get_time_ns(),
                 params,
-            ));
+            )))
+        };
 
-            if let Err(e) = sender.send(DataEvent::Response(response)) {
-                log::error!("Failed to send Derive quotes response: {e}");
+        tasks.spawn(async move {
+            let result = tokio::select! {
+                biased;
+                () = cancelled.cancelled() => Err(anyhow::anyhow!("Derive quote request for {instrument_id} cancelled")),
+                result = fetch_quotes => result,
+            };
+
+            let event = match result {
+                Ok(response) => DataEvent::Response(response),
+                Err(e) => DataEvent::RequestFailed(DataRequestFailed {
+                    request_id,
+                    reason: format!("{e:#}"),
+                    response: None,
+                }),
+            };
+
+            if let Err(e) = sender.send(event) {
+                log::error!("Failed to complete Derive quote request {request_id}: {e}");
             }
-
-            Ok(())
-        });
+        })?;
 
         Ok(())
     }
@@ -1694,7 +1716,6 @@ impl DataClient for DeriveDataClient {
 
             let ts_init = clock.get_time_ns();
             let mut updates = Vec::with_capacity(result.funding_rate_history.len());
-
             for record in &result.funding_rate_history {
                 match parse_funding_rate_history_record(record, instrument_id, None, ts_init) {
                     Ok(update) => {
@@ -1776,13 +1797,21 @@ impl DataClient for DeriveDataClient {
         let start_nanos = datetime_to_unix_nanos(start);
         let end_nanos = datetime_to_unix_nanos(end);
 
-        // The venue requires both bounds in UNIX seconds. Default end to now
-        // and start to one window of `limit` buckets (or 1000) before end.
+        // The venue requires both bounds in UNIX seconds. Default end to now and
+        // start to `limit` buckets (or 1000) before end, bounded by the epoch.
         let request_time = clock.get_time_ns();
         let now_secs = (request_time.as_u64() / NANOSECONDS_IN_SECOND) as i64;
         let end_ts = end.map_or(now_secs, |dt| dt.as_second());
-        let default_span = i64::from(period) * limit.unwrap_or(DERIVE_CANDLES_DEFAULT_LIMIT) as i64;
-        let start_ts = start.map_or(end_ts - default_span, |dt| dt.as_second());
+
+        let start_ts = start.map_or_else(
+            || {
+                let buckets = i64::try_from(limit.unwrap_or(DERIVE_CANDLES_DEFAULT_LIMIT))
+                    .unwrap_or(i64::MAX);
+                let span = i64::from(period).saturating_mul(buckets);
+                end_ts.saturating_sub(span).max(0)
+            },
+            |dt| dt.as_second(),
+        );
 
         self.spawn_task("request_bars", async move {
             // Venue caps each call at 5000 candles; walk backwards by shrinking
@@ -1806,11 +1835,13 @@ impl DataClient for DeriveDataClient {
                     }
                 };
 
-                if records.is_empty() {
-                    break;
-                }
-
                 records.sort_by_key(|r| r.timestamp_bucket);
+
+                let Some(first) = records.first() else {
+                    break;
+                };
+
+                let earliest = first.timestamp_bucket;
 
                 let has_new = records
                     .iter()
@@ -1822,52 +1853,39 @@ impl DataClient for DeriveDataClient {
 
                 let ts_init = clock.get_time_ns();
                 let mut page_bars = Vec::with_capacity(records.len());
-                let mut earliest_ts: Option<i64> = None;
-
                 for record in &records {
                     let bucket = record.timestamp_bucket;
-                    if earliest_ts.is_none_or(|ts| bucket < ts) {
-                        earliest_ts = Some(bucket);
-                    }
-
                     if seen_timestamps.contains(&bucket) {
                         continue;
                     }
 
-                    match parse_candle_record(
+                    let bar = match parse_candle_record(
                         record,
                         bar_type,
                         price_precision,
                         size_precision,
                         ts_init,
                     ) {
-                        Ok(bar) => {
-                            seen_timestamps.insert(bucket);
-
-                            if bar.ts_event <= request_time {
-                                page_bars.push(bar);
-                            }
+                        Ok(bar) => bar,
+                        Err(e) => {
+                            log::warn!(
+                                "Failed to parse Derive candle for {bar_type} at {bucket}: {e}",
+                            );
+                            continue;
                         }
-                        Err(e) => log::warn!(
-                            "Failed to parse Derive candle for {bar_type} at {bucket}: {e}",
-                        ),
+                    };
+
+                    seen_timestamps.insert(bucket);
+
+                    if bar.ts_event <= request_time {
+                        page_bars.push(bar);
                     }
                 }
 
                 total_bars += page_bars.len();
                 pages.push(page_bars);
 
-                if let Some(cap) = limit
-                    && total_bars >= cap
-                {
-                    break;
-                }
-
-                let Some(earliest) = earliest_ts else {
-                    break;
-                };
-
-                if earliest <= start_ts {
+                if limit.is_some_and(|cap| total_bars >= cap) || earliest <= start_ts {
                     break;
                 }
 
@@ -1989,13 +2007,12 @@ impl DataClient for DeriveDataClient {
     }
 
     fn request_instruments(&self, request: RequestInstruments) -> anyhow::Result<()> {
-        let currencies = self.provider.currencies().to_vec();
-        if currencies.is_empty() {
-            anyhow::bail!(
-                "Derive request_instruments requires at least one configured currency \
-                 (DeriveDataClientConfig::currencies)"
-            );
-        }
+        let currencies = self.provider.currencies();
+        let currencies = if currencies.is_empty() {
+            vec![None]
+        } else {
+            currencies.iter().cloned().map(Some).collect()
+        };
 
         let http_client = self.http_client.clone();
         let include_expired = self.config.include_expired;
@@ -2017,14 +2034,29 @@ impl DataClient for DeriveDataClient {
             let _refresh_guard = instrument_refresh_lock.lock().await;
 
             let mut all_instruments = Vec::new();
+            let mut fetch_error = None;
 
             for currency in currencies {
-                match fetch_instrument_definitions(&http_client, &currency, include_expired).await {
-                    Ok(definitions) => {
+                let result = fetch_instrument_definitions(
+                    &http_client,
+                    currency.as_deref(),
+                    include_expired,
+                )
+                .await;
+
+                match (currency, result) {
+                    (_, Ok(definitions)) => {
                         all_instruments.extend(parse_instrument_definitions(definitions));
                     }
-                    Err(e) => {
-                        log::error!("Failed to fetch Derive instruments for {currency}: {e:?}");
+                    (Some(currency), Err(e)) => {
+                        log::error!(
+                            "Failed to fetch Derive instruments for {currency}: {}",
+                            e.redacted_message()
+                        );
+                    }
+                    (None, Err(e)) => {
+                        fetch_error = Some(e);
+                        break;
                     }
                 }
             }
@@ -2032,6 +2064,23 @@ impl DataClient for DeriveDataClient {
             let _guard = subscription_lock.lock();
 
             if cancellation.is_cancelled() {
+                return Ok(());
+            }
+
+            if let Some(e) = fetch_error {
+                let failure = DataRequestFailed {
+                    request_id,
+                    reason: format!(
+                        "Failed to fetch Derive instruments for all currencies: {}",
+                        e.redacted_message()
+                    ),
+                    response: None,
+                };
+
+                if let Err(e) = sender.send(DataEvent::RequestFailed(failure)) {
+                    log::error!("Failed to send Derive instruments request failure: {e}");
+                }
+
                 return Ok(());
             }
 
@@ -2097,7 +2146,6 @@ impl DataClient for DeriveDataClient {
             };
 
             let ts_init = clock.get_time_ns();
-
             let instrument = match parse_derive_instrument_any(&definition, ts_init) {
                 Ok(Some(instrument)) => instrument,
                 Ok(None) => {
@@ -2396,13 +2444,7 @@ impl SubscriptionLifecycle {
             return false;
         };
 
-        self.dispatch.deactivate(owner, removed.channel_empty);
-        if removed.channel_empty
-            && let Some(channel) = &removed.channel
-        {
-            self.dispatch.book_sync.remove(channel);
-        }
-
+        self.dispatch.deactivate(owner, &removed);
         true
     }
 
@@ -2410,13 +2452,7 @@ impl SubscriptionLifecycle {
         let _guard = self.lock.lock();
         let mut state = self.registry.state.lock();
         let removed = state.remove(owner)?;
-        self.dispatch.deactivate(owner, removed.channel_empty);
-        if removed.channel_empty
-            && let Some(channel) = &removed.channel
-        {
-            self.dispatch.book_sync.remove(channel);
-        }
-
+        self.dispatch.deactivate(owner, &removed);
         Some(removed)
     }
 
@@ -2457,7 +2493,7 @@ impl SubscriptionDispatchState {
         }
     }
 
-    fn deactivate(&self, owner: ChannelOwner, channel_empty: bool) {
+    fn deactivate(&self, owner: ChannelOwner, removed: &RemovedSubscription) {
         match owner {
             ChannelOwner::BookDeltas(instrument_id) => {
                 self.active_book_delta_channels.remove(&instrument_id);
@@ -2474,13 +2510,19 @@ impl SubscriptionDispatchState {
                     self.quote_cache.lock().remove(&instrument_id);
                 }
 
-                if channel_empty {
+                if removed.channel_empty {
                     self.active_ticker_channels.remove(&instrument_id);
                 }
             }
             ChannelOwner::Trades(instrument_id) => {
                 self.active_trade_subs.remove(&instrument_id);
             }
+        }
+
+        if removed.channel_empty
+            && let Some(channel) = &removed.channel
+        {
+            self.book_sync.remove(channel);
         }
     }
 
@@ -3052,11 +3094,7 @@ fn truncated_payload_snippet(raw: &str) -> String {
         return raw.to_string();
     }
 
-    let mut end = MAX_LEN;
-    while end > 0 && !raw.is_char_boundary(end) {
-        end -= 1;
-    }
-
+    let end = raw.floor_char_boundary(MAX_LEN);
     format!("{}...(truncated)", &raw[..end])
 }
 
@@ -3242,7 +3280,7 @@ mod tests {
         let client =
             DeriveDataClient::new(*DERIVE_CLIENT_ID, DeriveDataClientConfig::default()).unwrap();
         let (tx, rx) = tokio::sync::mpsc::unbounded_channel();
-        client.is_connected.store(true, Ordering::Release);
+        client.session_established.store(true, Ordering::Release);
         client.spawn_stream_task(rx).unwrap();
         assert!(client.is_connected());
         drop(tx);
@@ -3265,10 +3303,10 @@ mod tests {
     #[rstest]
     fn test_truncated_payload_snippet_truncates_long_ascii_payload() {
         let big = json!({"msg": "x".repeat(1024)}).to_string();
-        let snippet = truncated_payload_snippet(&big);
-        assert!(snippet.ends_with("...(truncated)"));
-        // Body before the suffix capped near the 512-byte target.
-        assert!(snippet.len() <= 512 + "...(truncated)".len());
+        assert_eq!(
+            truncated_payload_snippet(&big),
+            format!("{}...(truncated)", &big[..512]),
+        );
     }
 
     #[rstest]
@@ -3288,10 +3326,10 @@ mod tests {
             "test premise: 512 must be mid-codepoint",
         );
 
-        let snippet = truncated_payload_snippet(&raw);
-        assert!(snippet.ends_with("...(truncated)"));
-        let body_len = snippet.len() - "...(truncated)".len();
-        assert!(body_len <= 512);
+        assert_eq!(
+            truncated_payload_snippet(&raw),
+            format!("{}...(truncated)", &raw[..511]),
+        );
     }
 
     fn subscription_payload(channel: &str, data: &Value) -> WsSubscriptionPayload {
@@ -3482,6 +3520,7 @@ mod tests {
             UnixNanos::from(1),
             UnixNanos::from(1),
         );
+
         ctx.quote_cache.lock().insert(instrument_id, cached_quote);
         install_ticker(&ctx, instrument_id, channel);
         ctx.active_quote_subs.insert(instrument_id);
@@ -3627,6 +3666,7 @@ mod tests {
                 UnixNanos::from(1),
                 UnixNanos::from(1),
             );
+
             quote_cache.insert(instrument_id, seed);
             let mut published = 0;
             let mut suppressed = 0;
@@ -3711,6 +3751,7 @@ mod tests {
             UnixNanos::from(1),
             UnixNanos::from(1),
         );
+
         ctx.quote_cache.lock().insert(instrument_id, cached_quote);
         install_ticker(&ctx, instrument_id, channel);
         ctx.active_quote_subs.insert(instrument_id);
@@ -3739,7 +3780,7 @@ mod tests {
 
         let client = DeriveDataClient::new(*DERIVE_CLIENT_ID, config).unwrap();
         let (ws_tx, ws_rx) = tokio::sync::mpsc::unbounded_channel();
-        client.is_connected.store(true, Ordering::Release);
+        client.session_established.store(true, Ordering::Release);
         client.spawn_stream_task(ws_rx).unwrap();
 
         ws_tx
@@ -4769,7 +4810,7 @@ mod tests {
         client.active_index_subs.insert(instrument_id);
         client.active_funding_subs.insert(instrument_id);
         client.active_greeks_subs.insert(instrument_id);
-        client.is_connected.store(true, Ordering::Relaxed);
+        client.session_established.store(true, Ordering::Relaxed);
         let (started_tx, started_rx) = tokio::sync::oneshot::channel();
         let (drop_tx, mut drop_rx) = tokio::sync::oneshot::channel::<()>();
         client

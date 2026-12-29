@@ -8,7 +8,7 @@ The [design principles](design_principles.md#queued-callback-dispatch-requiremen
 For the behavior that authors of these components rely on, see
 [Callback Queueing](../concepts/callback_queueing.md).
 
-:::info Delivery by runtime
+:::info[Delivery by runtime]
 A backtest queues canonical callbacks during `BacktestEngine.run()` and `end()`. Between streaming
 batches, signals reach their subscribers before publication returns. Live nodes queue canonical
 callbacks while their event loop runs.
@@ -110,7 +110,7 @@ Safe boundary: drain callbacks
   |
   +-- S1(A) runs                                          root R
   |     |
-  |     +-- publish B --> queue S3(B) after S2(A)          root R
+  |     +-- publish B --> queue S3(B) after S2(A)         root R
   |     |                (no recursive S3 invocation)
   |     |
   |     +-- send C -----> command transport retains C     root R
@@ -152,7 +152,7 @@ budget. Sending from a foreign thread or an unrelated task does not inherit R au
 
 ## Implementation limits
 
-| Area                                                  | Implemented                                                                       | Limit                                                                   |
+| Area                                                  | Mechanism                                                                         | Limit                                                                   |
 | ----------------------------------------------------- | --------------------------------------------------------------------------------- | ----------------------------------------------------------------------- |
 | Actor delivery                                        | Ordered-delivery primitives. [Queue-capable routes](#private-dispatch-primitives) | Queued during backtest runs, backtest finalization, and live node runs  |
 | [Root propagation](#callback-roots-and-budgets)       | Causal roots through retained work and command/event channels                     | Owner-thread ancestry. Independent scheduled firings                    |
@@ -165,7 +165,7 @@ budget. Sending from a foreign thread or an unrelated task does not inherit R au
 
 ## Ordering and reentrancy
 
-:::tip What is reentrancy?
+:::tip[What is reentrancy?]
 Reentrancy occurs when code is entered again before an earlier call to that code returns. For example, a
 message-bus subscriber publishes another message, causing nested delivery before the original publication
 finishes. This can happen on one thread. It does not require parallel execution.
@@ -386,7 +386,7 @@ and releases, and the sequences that its tests must assert.
 | Backtest normal stop            | Settles due work, stops trader, settles stop-generated commands, then stops engines     | Trader and engine borrows end before callback delivery                               | Exact stop-generated command and callback sequence                                                          |
 | Backtest failure and teardown   | Abort cleanup and guarded callback clearing                                             | Owned synchronous work releases before captures are cleared                          | Fatal-abort discard and rejection while external roots remain                                               |
 | Live startup                    | Settles before each mass status and after each step, then the first running-loop drain  | Connection and mass-status futures retain borrows until completion or cancellation   | Instruments precede execution connection. Native and Python callbacks run after enclosing borrows end       |
-| Live event settlement           | Bounded running-loop passes with yield and stop checks                                  | Synchronous event-handler borrows end before the next drain                          | Exact callback sequence, batch continuation, stop eligibility, and unchanged channel-only scheduling        |
+| Live event settlement           | Bounded running-loop passes with yield and stop checks                                  | Synchronous event-handler borrows end before the next drain                          | Exact callback sequence, batch continuation, stop eligibility, and no added yield for channel-only work     |
 | Live report requests            | Serializes report families. Commands use shared client access. Instrument updates defer | Shared client borrows span loop iterations and end before deferred instruments flush | Hold a report pending while exercising the real callback route. Prove access safety and subsequent progress |
 | Live normal stop                | Residual deadline and final buffered dispatch. Standalone runner retains channels       | Report futures drop before deferred-instrument flush and client disconnection        | Pending-report completion, timeout, and shutdown cancellation preserve ordering                             |
 | Live fatal failure and disposal | Node shutdown handles failure. Disposal clears without delivery                         | Kernel disposal precedes retained-runner release and guarded clearing                | Stop-generated work is discarded. External roots still reject clearing                                      |
@@ -529,11 +529,11 @@ event loop.
   no event loop to deliver queued callbacks.
 - **Python**: The Python `LiveNode` has no standalone start.
 
+Standalone `AsyncRunner::run` uses the thread's delivery selection, which defaults to synchronous.
+Its loop also drains pending callbacks when the caller selects queued delivery.
+
 During a run, queued delivery applies to all canonical publications on the node's thread, including
-publications from other host tasks while `run_async` is suspended. Publishing a callback alone does
-not wake the node. During normal operation, the node drains it on a later loop iteration after a
-channel event, timer, or other selected input wakes the loop. An idle running node checks for stop
-every 100 ms. Shutdown disables that timer.
+publications from other host tasks while `run_async` is suspended.
 
 The run restores the previous selection on return, unwind, or drop. After abandonment or a startup
 abort with pending callbacks, dispose of the node before publishing again on the same thread.
@@ -555,7 +555,7 @@ and normal shutdown processes buffered events afterward. The `start`/`stop` path
 whereas `run_with_mode` owns receivers locally. The terminal cleanup owner is `LiveNode::dispose`,
 not normal stop or the end of the running loop.
 
-:::info Terminal ownership cleanup
+:::info[Terminal ownership cleanup]
 `LiveNode::dispose` performs callback cleanup in this order:
 
 1. Dispose the kernel. Ensure no engine or component borrow remains before releasing the runner.
@@ -589,7 +589,7 @@ Boundary changes require exact sequence assertions for:
 - Live startup reconciliation: a callback admitted before a mass status runs before its first
   correction, and the callbacks of each step run before the next step publishes.
 - Same-timestamp timers and callback-generated commands before the next timer or time advance.
-- Continuation across bounded passes, live stop eligibility, and unchanged channel-only scheduling.
+- Continuation across bounded passes, live stop eligibility, and no added yield for channel-only work.
 - Normal stop-generated work versus fatal-abort discard, plus cleanup rejection while roots remain.
 - Rejection of queued delivery with standalone live startup before callback admission, while
   preserving synchronous standalone behavior and handle-driven shutdown of a running node.
@@ -674,7 +674,17 @@ Live data and execution event channels also preserve roots through mixed channel
 Backtests call the boundary drain after startup data-command batches, command and execution-event settlement,
 and timer handlers. Each callback pass processes a bounded number of slots. Settlement continues while
 callbacks or synchronous commands are pending before simulated time advances. Retained roots alone do not keep
-settlement running. Startup continues to leave trading commands queued until normal settlement.
+settlement running. Startup leaves trading commands queued until normal settlement.
+
+Each `drain_command_queues` iteration skips its final callback drain only when the queue is empty
+and the drain would succeed without latching a failure. This boundary also delivers callbacks
+queued by venue modules before command settlement.
+
+In streaming backtests, worker-backed catalog replies for single-instrument quote and trade requests settle
+under the originating data command's callback context. The backtest holds simulated time until the
+catalog segment completes. Settlement has a 120-second wall-clock deadline per data command. A timeout
+fails the run and requires an engine reset before replay can resume. The read-only worker releases its
+resources when the in-flight catalog call returns.
 
 Backtests also run the [completed-operation turns](#completed-operation-boundaries).
 
@@ -699,10 +709,10 @@ callback cleanup. A normal end (`end_impl`) drains residual work before clearing
 ### Live running loops
 
 Live running loops drain one bounded callback batch before selecting the next event and yield when callbacks
-are pending. Pending callbacks resume without another channel message. Stop signals stay eligible between
-batches. If stop wins, the trader stops before the next pass. Pending deliveries still perform
-required maintenance, and hooks that require a running component skip the event. Between batches,
-`LiveNode` polls ready timers, reports, and channels in their usual priority order.
+are pending. When a batch leaves callbacks pending, the loop can resume draining without another channel
+message. Stop signals stay eligible between batches. If stop wins, the trader stops before the next pass.
+Pending deliveries still perform required maintenance, and hooks that require a running component skip
+the event. Between batches, `LiveNode` polls ready timers, reports, and channels in their usual priority order.
 
 On callback failure:
 
@@ -718,16 +728,16 @@ A strategy whose stop waits for a market exit needs queued deliveries to complet
 node does not wait for one:
 
 - **Failure before shutdown**: The trader stop starts no market exit and stops each strategy at once.
-- **Failure during a market exit**: The node stops the strategies again before it disconnects the
+- **Failure during a market exit**: The node forces pending strategies to stop before disconnecting
   clients.
-- **Failure during disconnection or the final pass**: The node stops the strategies after the final
-  pass, with the clients disconnected.
+- **Failure during disconnection or the final pass**: The trader has already finished its stop
+  sequence. The node doesn't repeat it.
 
 The stop does not complete an interrupted market exit or confirm its cancel and close requests, so
 orders and positions can remain open at the venue.
 
-A loop drain that exits on a non-latching `Active` error does not trigger this stop. A strategy whose
-stop waits for a market exit can then stay running when the node has stopped.
+If a loop drain exits on a non-latching `Active` error, the node still finishes trader shutdown
+before disconnecting clients. It reports any managed stops still pending at that point.
 
 Reconciliation event processing runs one bounded pass after each event, once the event's submission
 confirmation and fill-deduplication bookkeeping finish. A reconciliation batch is one loop operation:
@@ -796,7 +806,8 @@ route, moves a boundary, or selects queued delivery in another runtime must keep
 
 Public trading messages and their direct `dispatch()` path carry no callback context across threads. The
 synchronous queue owns its contexts privately. Live command channels use the envelopes described below.
-Runtime drains alone prove neither live lifecycle integration nor backend parity.
+When a change adds a route or boundary, runtime drains alone prove neither live lifecycle integration
+nor backend parity.
 
 ### Shared enforcement points
 
@@ -836,9 +847,10 @@ they can overtake a pending delivery.
   A driver must not run a complete handler first and then replay the hooks it recorded:
   - **Historical responses**: Run any typed payload hook first, then recheck the request before recording
     completion. Run `on_data_response` for each still-current envelope, recheck the request scope before
-    the optional terminal callback, then drain ready groups. A response of several instruments is one
-    payload step: it calls `on_instrument` for each instrument without a recheck between the calls, as
-    the synchronous handler does.
+    the optional terminal callback, then drain ready groups. Ready groups wait while held warmup bars
+    await a queued replay, and notify after it. A response of several instruments is one payload step:
+    it calls `on_instrument` for each instrument without a recheck between the calls, as the
+    synchronous handler does.
   - **Order events**: Run the specific hook before preparing `on_order_event`. The specific hook can make
     the aggregate hook ineligible.
 - **Facade and lifecycle exclusion**: A Python facade method and a registry lifecycle call must hold the
@@ -895,8 +907,8 @@ finish or discard pending work before resuming synchronous publication. Otherwis
 can overtake work queued before the change. `clear_callbacks` does not reset the selection.
 
 A runtime that selects queued delivery needs native and Python ownership support at its boundaries.
-The primitives and runtime drains alone prove neither runtime ownership safety nor native, direct,
-and dynamic callback parity.
+When a change adds a runtime or route, the primitives and runtime drains alone prove neither runtime
+ownership safety nor native, direct, and dynamic callback parity.
 
 ### Publication and admission
 
@@ -953,7 +965,7 @@ An empty queue does not imply that all retained roots have released. Ownership a
 not a reason to keep draining. The boundary drain preserves the first fatal error and leaves queued
 captures owned until explicit teardown.
 
-:::warning Release enclosing borrows before draining
+:::warning[Release enclosing borrows before draining]
 Guard destruction only releases access. It does not drain callbacks. The caller must also end enclosing
 engine, cache, and other untracked borrows before draining.
 :::
@@ -1040,16 +1052,18 @@ the slot before it copies the event. Delivery then depends on the route:
   1. **Request callback**: For a terminal envelope, call the callback if the request state is still
      current. The driver keeps the callback until its delivery ends.
   1. **Groups**: While the request state is still current, deliver each completion group that became
-     ready: `on_data_response`, then its callback under the same check.
+     ready: `on_data_response`, then its callback under the same check. While held warmup bars await
+     a queued replay, queue this step behind the replay instead.
 
   A queued response finds its request by ID at delivery. If a reset clears the request and a later request
   or group reuses its ID before the drain, the response reaches the later one. In both delivery modes,
-  `request_join` and `request_group` deliver a group that is already complete before they return. A group
+  `request_join` and `request_group` deliver a group that is already complete before they return.
+  While held warmup bars await a queued replay, the group notifies after that replay instead. A group
   that a response hook creates waits until that response ends.
 - **Unsupported payloads**: If the driver of the destination backend cannot carry the payload type,
   admission logs an error and drops the event.
 
-:::warning Preparation still publishes
+:::warning[Preparation still publishes]
 Contingent-order handling, the restore of an expired GTD order, and the GTD expiry of a strategy timer
 cancel or modify orders during preparation. Those calls publish to the strategy's own order event topic
 under checked access. While that topic has a synchronous subscriber, the publication reenters the strategy
@@ -1335,7 +1349,8 @@ A command drain processes the batch collected at entry, in order. Commands enque
 sender by its handlers remain queued for a subsequent drain. Trading handlers can also capture deferred
 children: these run depth-first, in capture order, before the next command in the collected batch. Each
 child captures the root active at capture time, including a temporary nested context, rather than using
-the parent's context after its handler returns. Direct endpoint routing stays unchanged.
+the parent's context after its handler returns. Every command, including a child, goes to the direct
+endpoint it carries.
 
 A latched callback failure stops a command drain before the next command in its collected batch. Deferred
 children still run, because they complete their command. Commands that were not dispatched stay queued,
@@ -1357,7 +1372,7 @@ next drain before that command. Command entries do not consume the callback reta
 command payloads and queue capacity are excluded from known callback storage. Each root allocation is
 charged once.
 
-:::warning Command transport is not callback budgeting
+:::warning[Command transport is not callback budgeting]
 These limits do not bound command-queue memory or loops that generate only commands.
 :::
 
@@ -1419,13 +1434,37 @@ thread-local context registry capacity, and cleanup-queue storage remain outside
 
 The private limits are:
 
-- **Retained units**: At most 65,536. Each callback slot counts once, including reserved, cancelled, and in-flight slots.
+- **Retained units**: At most 65,536. Each admitted slot counts once, including reserved, ready, cancelled, and in-flight slots.
 - **Known storage**: At most 128 MiB per dispatcher thread.
 - **Callback chain**: At most 1,048,576 completed deliveries per root.
 
 These limits are defensive safety fuses, not workload-sizing recommendations. They stop excessive retention or
 callback chains. They do not establish a sustainable event rate or safe process-memory budget. The limits are
 internal and expose no user configuration.
+
+The dispatcher can cache one idle slot and one root allocation. Both count toward known storage.
+Only admitted slots count toward the retained-unit limit. To admit new work, the dispatcher can
+evict the idle slot and the cached root if no other work retains it. A new chain can reuse the
+root allocation when no other work retains it, with a fresh delivery budget.
+
+```mermaid
+flowchart TD
+    Reserve[Reserve callback] --> Root[Select an active, cached, or new root]
+    Root -->|Cache a new eligible root| IdleRoot[Cached root allocation]
+    IdleRoot -->|Reuse with a fresh budget| Root
+    Root --> Slot[Reserve a slot in the ordered queue]
+    IdleSlot[Cached empty slot] -->|Reuse when eligible| Slot
+    Slot -->|Commit boxed capture or cancel| Drain[Drain at a safe boundary]
+    Drain -->|Completed or cancelled| Retire[Retire slot]
+    Retire -->|Sole owner and no idle slot| IdleSlot
+```
+
+Admission can reuse storage when the queue is empty, the dispatcher is outside a drain, no root is
+active, and the cached root, if any, has no other owners.
+
+The first admission under queued delivery reserves queue capacity for the full retained-unit limit.
+A successful clear releases pending captures and the cache. It retains the preallocated buffer
+and its known storage charge for reuse on that thread.
 
 ### Included storage
 
@@ -1448,7 +1487,7 @@ Other shared storage, such as request metadata, can count toward more than one c
 names, topics, and identifiers expose string slices, so their charges cover lengths and exclude
 inaccessible spare capacity. Charges remain held while delivery is in flight.
 
-:::warning Not a total-process memory cap
+:::warning[Not a total-process memory cap]
 This accounting is not a bound on total process memory. It excludes:
 
 - Allocator bookkeeping.
@@ -1456,6 +1495,7 @@ This accounting is not a bound on total process memory. It excludes:
 - Intern-pool storage and registered actor allocations.
 - Opaque custom-data payloads.
 - Python object graphs and dynamic-module storage.
+
 :::
 
 Callers must supply the known heap charge for their capture type. The generic reservation cannot inspect
@@ -1464,8 +1504,8 @@ arbitrary owned fields.
 ## Backend compatibility
 
 Private allocation guards reject overlapping checked access. **Unchecked access and enclosing
-engine/cache borrows remain outside those guards.** The contract does not guarantee parity between
-native, Python, and dynamic backends.
+engine/cache borrows remain outside those guards.** Beyond the requirements below, the contract does
+not guarantee parity between native, Python, and dynamic backends.
 
 Direct and dynamic backends must preserve the same callback ordering, exclusive component access,
 and lifecycle eligibility requirements. Facade effects remain synchronous. The

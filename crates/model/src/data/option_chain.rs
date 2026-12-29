@@ -28,14 +28,15 @@ use nautilus_core::{
 };
 use rust_decimal::{Decimal, prelude::ToPrimitive};
 use serde::{Deserialize, Serialize};
+use strum::{Display as StrumDisplay, EnumIter, EnumString};
 
 use super::HasTsInit;
 use crate::{
     data::{
-        QuoteTick,
+        BarType, QuoteTick, TradeTick,
         greeks::{HasGreeks, OptionGreekValues},
     },
-    enums::GreeksConvention,
+    enums::{GreeksConvention, PriceType},
     identifiers::{InstrumentId, OptionSeriesId},
     types::Price,
 };
@@ -77,6 +78,7 @@ impl StrikeSearchProfile {
             "strike search profile increments must be positive"
         );
         let mut seen = HashSet::with_capacity(increments.len());
+
         for increment in &increments {
             anyhow::ensure!(
                 seen.insert(increment.normalize()),
@@ -148,6 +150,46 @@ impl<'de> Deserialize<'de> for StrikeSearchProfile {
 /// wildcard arm so new selection modes can be added without changing those matches.
 /// Use [`Self::resolve`] for model-level selection, or reject unsupported modes
 /// explicitly when implementing a custom selector.
+///
+/// A downstream caller can construct ranges and use a wildcard for other modes.
+///
+/// ```
+/// use nautilus_model::{data::StrikeRange, types::Price};
+///
+/// let ranges = [
+///     StrikeRange::Fixed(vec![Price::from("95.00"), Price::from("100.00")]),
+///     StrikeRange::AtmRelative {
+///         strikes_above: 2,
+///         strikes_below: 1,
+///     },
+///     StrikeRange::AtmPercent { pct: 0.05 },
+///     StrikeRange::Delta {
+///         target: 0.25,
+///         tolerance: 0.05,
+///     },
+/// ];
+/// let descriptions = ranges.map(|range| match range {
+///     StrikeRange::Fixed(strikes) => format!("{} fixed strikes", strikes.len()),
+///     StrikeRange::AtmRelative {
+///         strikes_above,
+///         strikes_below,
+///     } => {
+///         format!("{strikes_above} above ATM, {strikes_below} below")
+///     }
+///     StrikeRange::AtmPercent { pct } => format!("{:.0}% around ATM", pct * 100.0),
+///     StrikeRange::Delta { target, tolerance } => format!("delta {target} +/- {tolerance}"),
+///     _ => "other strike range".to_owned(),
+/// });
+/// assert_eq!(
+///     descriptions,
+///     [
+///         "2 fixed strikes",
+///         "2 above ATM, 1 below",
+///         "5% around ATM",
+///         "delta 0.25 +/- 0.05",
+///     ],
+/// );
+/// ```
 ///
 /// An exhaustive match outside this crate does not compile:
 ///
@@ -246,6 +288,7 @@ impl StrikeRange {
                 let Some(atm) = atm_price else {
                     return vec![]; // Defer until ATM is known
                 };
+
                 // Find index of closest strike to ATM
                 let atm_idx = match all_strikes.binary_search(&atm) {
                     Ok(idx) => idx,
@@ -266,6 +309,7 @@ impl StrikeRange {
                         }
                     }
                 };
+
                 let start = atm_idx.saturating_sub(*strikes_below);
                 let end = atm_idx
                     .saturating_add(*strikes_above)
@@ -277,10 +321,12 @@ impl StrikeRange {
                 let Some(atm) = atm_price else {
                     return vec![]; // Defer until ATM is known
                 };
+
                 let atm_decimal = atm.as_decimal();
                 if atm_decimal.is_zero() {
                     return all_strikes.to_vec();
                 }
+
                 all_strikes
                     .iter()
                     .filter(|s| {
@@ -343,6 +389,7 @@ impl HasTsInit for OptionGreeks {
 
 impl Deref for OptionGreeks {
     type Target = OptionGreekValues;
+
     fn deref(&self) -> &Self::Target {
         &self.greeks
     }
@@ -389,7 +436,59 @@ impl Display for OptionGreeks {
 
 impl Serializable for OptionGreeks {}
 
-/// Combined quote and Greeks data for a single strike in an option chain.
+/// Market data to collect for each option leg.
+///
+/// The engine can attach venue Greeks in each mode when they are available.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, EnumIter, EnumString, StrumDisplay)]
+#[strum(ascii_case_insensitive, serialize_all = "SCREAMING_SNAKE_CASE")]
+#[cfg_attr(
+    feature = "python",
+    pyo3_stub_gen::derive::gen_stub_pyclass_enum(module = "nautilus_trader.model")
+)]
+#[cfg_attr(
+    feature = "python",
+    pyo3::pyclass(
+        frozen,
+        eq,
+        eq_int,
+        module = "nautilus_trader.model",
+        from_py_object,
+        rename_all = "SCREAMING_SNAKE_CASE",
+    )
+)]
+pub enum OptionChainLegSource {
+    /// Collects quotes.
+    #[default]
+    Quotes,
+    /// Collects trades.
+    Trades,
+    /// Collects quotes and trades as separate observations.
+    QuotesAndTrades,
+}
+
+crate::enum_strum_serde!(OptionChainLegSource);
+
+/// Source of the moving at-the-money price for an option chain subscription.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(
+    feature = "python",
+    pyo3_stub_gen::derive::gen_stub_pyclass_complex_enum(module = "nautilus_trader.model")
+)]
+#[cfg_attr(
+    feature = "python",
+    pyo3::pyclass(module = "nautilus_trader.model", from_py_object)
+)]
+pub enum OptionChainReference {
+    /// The selected price from the instrument's market data.
+    Price {
+        instrument_id: InstrumentId,
+        price_type: PriceType,
+    },
+    /// The close of each completed bar of the selected type.
+    Bar { bar_type: BarType },
+}
+
+/// Observed market data for a single strike in an option chain.
 #[derive(Clone, Debug)]
 #[cfg_attr(
     feature = "python",
@@ -400,8 +499,10 @@ impl Serializable for OptionGreeks {}
     pyo3_stub_gen::derive::gen_stub_pyclass(module = "nautilus_trader.model")
 )]
 pub struct OptionStrikeData {
-    /// The latest quote for this strike.
-    pub quote: QuoteTick,
+    /// The latest quote for this strike, if available.
+    pub quote: Option<QuoteTick>,
+    /// The latest trade for this strike, if available.
+    pub trade: Option<TradeTick>,
     /// Exchange-provided Greeks (if available).
     pub greeks: Option<OptionGreeks>,
 }
@@ -427,7 +528,7 @@ pub struct OptionChainSlice {
     pub puts: BTreeMap<Price, OptionStrikeData>,
     /// Source event time as a UNIX timestamp (nanoseconds).
     ///
-    /// For engine-produced slices, this is the maximum `ts_event` of quotes and Greeks
+    /// For engine-produced slices, this is the maximum `ts_event` of observations
     /// accepted by the subscription.
     pub ts_event: UnixNanos,
     /// UNIX timestamp (nanoseconds) when the instance was initialized.
@@ -496,7 +597,7 @@ impl OptionChainSlice {
     /// Returns the call quote for a given strike price.
     #[must_use]
     pub fn get_call_quote(&self, strike: &Price) -> Option<&QuoteTick> {
-        self.calls.get(strike).map(|d| &d.quote)
+        self.calls.get(strike).and_then(|d| d.quote.as_ref())
     }
 
     /// Returns the call Greeks for a given strike price.
@@ -508,7 +609,7 @@ impl OptionChainSlice {
     /// Returns the put quote for a given strike price.
     #[must_use]
     pub fn get_put_quote(&self, strike: &Price) -> Option<&QuoteTick> {
-        self.puts.get(strike).map(|d| &d.quote)
+        self.puts.get(strike).and_then(|d| d.quote.as_ref())
     }
 
     /// Returns the put Greeks for a given strike price.
@@ -568,41 +669,113 @@ mod tests {
     }
 
     #[rstest]
-    fn test_strike_range_fixed() {
-        let range = StrikeRange::Fixed(vec![Price::from("50000"), Price::from("55000")]);
+    #[case(OptionChainLegSource::Quotes, "QUOTES")]
+    #[case(OptionChainLegSource::Trades, "TRADES")]
+    #[case(OptionChainLegSource::QuotesAndTrades, "QUOTES_AND_TRADES")]
+    fn test_option_chain_leg_source_wire_format(
+        #[case] source: OptionChainLegSource,
+        #[case] name: &str,
+    ) {
+        let encoded = serde_json::to_value(source).unwrap();
+        assert_eq!(encoded, serde_json::json!(name));
         assert_eq!(
-            range,
-            StrikeRange::Fixed(vec![Price::from("50000"), Price::from("55000")])
+            serde_json::from_value::<OptionChainLegSource>(encoded).unwrap(),
+            source
+        );
+        assert_eq!(
+            name.to_ascii_lowercase()
+                .parse::<OptionChainLegSource>()
+                .unwrap(),
+            source
         );
     }
 
     #[rstest]
-    fn test_strike_range_atm_relative() {
-        let range = StrikeRange::AtmRelative {
-            strikes_above: 5,
-            strikes_below: 5,
-        };
+    #[case::fixed(
+        StrikeRange::Fixed(vec![Price::from("95.00"), Price::from("110.00")]),
+        serde_json::json!({"Fixed": ["95.00", "110.00"]}),
+    )]
+    #[case::atm_relative(
+        StrikeRange::AtmRelative { strikes_above: 2, strikes_below: 1 },
+        serde_json::json!({"AtmRelative": {"strikes_above": 2, "strikes_below": 1}}),
+    )]
+    #[case::atm_percent(
+        StrikeRange::atm_percent(0.05).unwrap(),
+        serde_json::json!({"AtmPercent": {"pct": 0.05}}),
+    )]
+    #[case::delta(
+        StrikeRange::delta(0.25, 0.05).unwrap(),
+        serde_json::json!({"Delta": {"target": 0.25, "tolerance": 0.05}}),
+    )]
+    fn test_strike_range_wire_format(
+        #[case] range: StrikeRange,
+        #[case] expected: serde_json::Value,
+    ) {
+        let expected_msgpack = rmp_serde::to_vec_named(&expected).unwrap();
 
-        if let StrikeRange::AtmRelative {
-            strikes_above,
-            strikes_below,
-        } = range
-        {
-            assert_eq!(strikes_above, 5);
-            assert_eq!(strikes_below, 5);
-        } else {
-            panic!("Expected AtmRelative variant");
-        }
+        assert_eq!(serde_json::to_value(&range).unwrap(), expected);
+        assert_eq!(rmp_serde::to_vec_named(&range).unwrap(), expected_msgpack);
+        assert_eq!(
+            serde_json::from_value::<StrikeRange>(expected).unwrap(),
+            range
+        );
+        assert_eq!(
+            rmp_serde::from_slice::<StrikeRange>(&expected_msgpack).unwrap(),
+            range
+        );
     }
 
     #[rstest]
-    fn test_strike_range_atm_percent() {
-        let range = StrikeRange::AtmPercent { pct: 0.1 };
-        if let StrikeRange::AtmPercent { pct } = range {
-            assert!((pct - 0.1).abs() < f64::EPSILON);
-        } else {
-            panic!("Expected AtmPercent variant");
-        }
+    #[case(f64::NAN, "invalid f64 for 'pct', was NaN")]
+    #[case(f64::INFINITY, "invalid f64 for 'pct', was inf")]
+    #[case(f64::NEG_INFINITY, "invalid f64 for 'pct', was -inf")]
+    #[case(-1e-16, "invalid f64 for 'pct' negative, was -0.0000000000000001")]
+    fn test_strike_range_rejects_invalid_atm_percent(#[case] pct: f64, #[case] expected: &str) {
+        let error = StrikeRange::atm_percent(pct).unwrap_err();
+
+        assert_eq!(error.to_string(), expected);
+    }
+
+    #[rstest]
+    #[case(f64::NAN)]
+    #[case(f64::INFINITY)]
+    #[case(f64::NEG_INFINITY)]
+    #[case(0.0_f64.next_down())]
+    #[case(1.0_f64.next_up())]
+    fn test_strike_range_rejects_invalid_delta(#[case] value: f64) {
+        let target = StrikeRange::delta(value, 0.05).unwrap_err();
+        let tolerance = StrikeRange::delta(0.25, value).unwrap_err();
+
+        assert_eq!(target.to_string(), "target must be finite and in [0, 1]");
+        assert_eq!(
+            tolerance.to_string(),
+            "tolerance must be finite and in [0, 1]"
+        );
+    }
+
+    #[rstest]
+    #[case(-0.0)]
+    #[case(f64::MIN_POSITIVE)]
+    #[case(1.0)]
+    fn test_strike_range_accepts_numeric_boundaries(#[case] value: f64) {
+        let percent = StrikeRange::atm_percent(value).unwrap();
+        let delta = StrikeRange::delta(value, value).unwrap();
+
+        assert_eq!(percent, StrikeRange::AtmPercent { pct: value });
+        assert_eq!(
+            delta,
+            StrikeRange::Delta {
+                target: value,
+                tolerance: value
+            }
+        );
+    }
+
+    #[rstest]
+    fn test_strike_range_accepts_large_finite_atm_percent() {
+        let range = StrikeRange::atm_percent(f64::MAX).unwrap();
+
+        assert_eq!(range, StrikeRange::AtmPercent { pct: f64::MAX });
     }
 
     #[rstest]
@@ -619,6 +792,7 @@ mod tests {
             ts_event: UnixNanos::default(),
             ts_init: UnixNanos::default(),
         };
+
         assert_eq!(greeks.delta, 0.0);
         assert_eq!(greeks.gamma, 0.0);
         assert_eq!(greeks.vega, 0.0);
@@ -653,6 +827,7 @@ mod tests {
             ts_event: UnixNanos::default(),
             ts_init: UnixNanos::default(),
         };
+
         let display = format!("{greeks}");
         assert!(display.contains("OptionGreeks"));
         assert!(display.contains("PRICE_ADJUSTED"));
@@ -679,6 +854,7 @@ mod tests {
             ts_event: UnixNanos::from(1_u64),
             ts_init: UnixNanos::from(2_u64),
         };
+
         let data = crate::data::Data::OptionGreeks(greeks);
 
         let json = serde_json::to_string(&data).unwrap();
@@ -713,7 +889,8 @@ mod tests {
         calls.insert(
             strike,
             OptionStrikeData {
-                quote: make_quote(call_id),
+                quote: Some(make_quote(call_id)),
+                trade: None,
                 greeks: Some(OptionGreeks {
                     instrument_id: call_id,
                     greeks: OptionGreekValues {
@@ -729,7 +906,8 @@ mod tests {
         puts.insert(
             strike,
             OptionStrikeData {
-                quote: make_quote(put_id),
+                quote: Some(make_quote(put_id)),
+                trade: None,
                 greeks: None,
             },
         );
@@ -813,6 +991,7 @@ mod tests {
             Price::from("55000"),
             Price::from("60000"),
         ]);
+
         let available = [
             Price::from("45000"),
             Price::from("50000"),
@@ -828,18 +1007,17 @@ mod tests {
     fn test_strike_range_resolve_atm_relative() {
         let range = StrikeRange::AtmRelative {
             strikes_above: 2,
-            strikes_below: 2,
+            strikes_below: 1,
         };
+
         let strikes: Vec<Price> = [45000, 47000, 50000, 53000, 55000, 57000]
             .iter()
             .map(|s| Price::from(&s.to_string()))
             .collect();
         let atm = Some(Price::from("50000"));
         let result = range.resolve(atm, &strikes);
-        // ATM at index 2, below=2 → start=0, above=2 → end=5
-        assert_eq!(result.len(), 5);
-        assert_eq!(result[0], Price::from("45000"));
-        assert_eq!(result[4], Price::from("55000"));
+
+        assert_eq!(result, strikes[1..5]);
     }
 
     #[rstest]
@@ -854,6 +1032,7 @@ mod tests {
             strikes_above: 0,
             strikes_below: 0,
         };
+
         let strikes = [
             Price::from("48000"),
             Price::from("50000"),
@@ -871,6 +1050,7 @@ mod tests {
             strikes_above: 0,
             strikes_below: 0,
         };
+
         let atm = Price::from("9007199253.999000000");
         let collapsed = Price::from("9007199253.999000001");
         let strikes = [atm, collapsed];
@@ -888,6 +1068,7 @@ mod tests {
             strikes_above: usize::MAX,
             strikes_below: usize::MAX,
         };
+
         let strikes: Vec<Price> = [45000, 50000, 55000]
             .iter()
             .map(|s| Price::from(&s.to_string()))
@@ -905,6 +1086,7 @@ mod tests {
             strikes_above: 2,
             strikes_below: 2,
         };
+
         let strikes = vec![Price::from("50000"), Price::from("55000")];
         let result = range.resolve(None, &strikes);
         // No ATM → return empty (deferred until ATM known)
@@ -920,13 +1102,8 @@ mod tests {
             .collect();
         let atm = Some(Price::from("50000"));
         let result = range.resolve(atm, &strikes);
-        // 10% of 50000 = 5000, so [45000..55000] inclusive (<=)
-        assert_eq!(result.len(), 5); // 45000, 48000, 50000, 52000, 55000
-        assert!(result.contains(&Price::from("45000")));
-        assert!(result.contains(&Price::from("48000")));
-        assert!(result.contains(&Price::from("50000")));
-        assert!(result.contains(&Price::from("52000")));
-        assert!(result.contains(&Price::from("55000")));
+
+        assert_eq!(result, strikes[..5]);
     }
 
     #[rstest]
@@ -952,29 +1129,25 @@ mod tests {
     }
 
     #[rstest]
-    fn test_strike_range_resolve_delta_falls_back_to_atm_relative() {
-        // The model-level resolve has no Greeks, so Delta delegates to an
-        // AtmRelative window of DEFAULT_DELTA_FALLBACK_STRIKES either side of ATM.
-        let strikes: Vec<Price> = (0..=20)
+    #[case::centered(21, 10, 5..16)]
+    #[case::off_center_short_chain(6, 2, 0..6)]
+    fn test_strike_range_resolve_delta_falls_back_to_atm_relative(
+        #[case] strike_count: usize,
+        #[case] atm_index: usize,
+        #[case] expected: std::ops::Range<usize>,
+    ) {
+        let strikes: Vec<Price> = (0..strike_count)
             .map(|i| Price::from(&(40000 + i * 1000).to_string()))
             .collect();
-        let atm = Some(Price::from("50000")); // index 10
+
         let delta = StrikeRange::Delta {
             target: 0.25,
             tolerance: 0.05,
         };
-        let expected = StrikeRange::AtmRelative {
-            strikes_above: DEFAULT_DELTA_FALLBACK_STRIKES,
-            strikes_below: DEFAULT_DELTA_FALLBACK_STRIKES,
-        }
-        .resolve(atm, &strikes);
 
-        let result = delta.resolve(atm, &strikes);
-        assert_eq!(result, expected);
-        assert_eq!(result.len(), 2 * DEFAULT_DELTA_FALLBACK_STRIKES + 1);
-        assert!(result.contains(&Price::from("50000")));
-        assert!(!result.contains(&Price::from("40000")));
-        assert!(!result.contains(&Price::from("60000")));
+        let result = delta.resolve(Some(strikes[atm_index]), &strikes);
+
+        assert_eq!(result, strikes[expected]);
     }
 
     #[rstest]
@@ -983,6 +1156,7 @@ mod tests {
             target: 0.25,
             tolerance: 0.05,
         };
+
         let strikes = vec![Price::from("50000"), Price::from("55000")];
         // No ATM -> deferred (empty), matching ATM-relative behavior.
         assert!(delta.resolve(None, &strikes).is_empty());

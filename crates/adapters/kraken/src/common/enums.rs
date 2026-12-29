@@ -37,6 +37,10 @@ use strum::{AsRefStr, Display, EnumString, FromRepr};
 )]
 #[cfg_attr(
     feature = "python",
+    pyo3_stub_gen::derive::gen_stub_pyclass_enum(module = "nautilus_trader.adapters.kraken")
+)]
+#[cfg_attr(
+    feature = "python",
     pyo3::pyclass(
         module = "nautilus_trader.adapters.kraken",
         eq,
@@ -46,10 +50,6 @@ use strum::{AsRefStr, Display, EnumString, FromRepr};
         from_py_object,
         rename_all = "SCREAMING_SNAKE_CASE",
     )
-)]
-#[cfg_attr(
-    feature = "python",
-    pyo3_stub_gen::derive::gen_stub_pyclass_enum(module = "nautilus_trader.adapters.kraken")
 )]
 #[serde(rename_all = "lowercase")]
 #[strum(ascii_case_insensitive, serialize_all = "lowercase")]
@@ -77,6 +77,10 @@ pub enum KrakenEnvironment {
 )]
 #[cfg_attr(
     feature = "python",
+    pyo3_stub_gen::derive::gen_stub_pyclass_enum(module = "nautilus_trader.adapters.kraken")
+)]
+#[cfg_attr(
+    feature = "python",
     pyo3::pyclass(
         module = "nautilus_trader.adapters.kraken",
         eq,
@@ -86,10 +90,6 @@ pub enum KrakenEnvironment {
         from_py_object,
         rename_all = "SCREAMING_SNAKE_CASE",
     )
-)]
-#[cfg_attr(
-    feature = "python",
-    pyo3_stub_gen::derive::gen_stub_pyclass_enum(module = "nautilus_trader.adapters.kraken")
 )]
 #[serde(rename_all = "lowercase")]
 #[strum(ascii_case_insensitive, serialize_all = "lowercase")]
@@ -407,6 +407,9 @@ pub enum KrakenFuturesOrderType {
     #[serde(rename = "stop_loss")]
     #[strum(serialize = "stop_loss")]
     StopLoss,
+    #[serde(rename = "trailing_stop")]
+    #[strum(serialize = "trailing_stop")]
+    TrailingStop,
     #[serde(rename = "unknown")]
     Unknown,
 }
@@ -729,6 +732,8 @@ pub enum KrakenSendStatus {
     ClientOrderIdTooLong,
     /// The venue does not accept the client order ID.
     ClientOrderIdInvalid,
+    /// The order to cancel was completely filled.
+    Filled,
 }
 
 /// Kraken futures trigger side for conditional orders.
@@ -903,6 +908,8 @@ impl From<KrakenFuturesOrderType> for OrderType {
             KrakenFuturesOrderType::Stop | KrakenFuturesOrderType::StopLower => Self::StopMarket,
             KrakenFuturesOrderType::TakeProfit => Self::MarketIfTouched,
             KrakenFuturesOrderType::StopLoss => Self::StopMarket,
+            // Reported at its current trigger, as reconciliation rebuilds a Spot trailing stop
+            KrakenFuturesOrderType::TrailingStop => Self::StopMarket,
             KrakenFuturesOrderType::Unknown => {
                 log::warn!(
                     "KrakenFuturesOrderType::Unknown received from venue, defaulting to Market"
@@ -1108,6 +1115,7 @@ mod tests {
     #[case("\"stop\"", KrakenFuturesOrderType::StopLower)]
     #[case("\"take_profit\"", KrakenFuturesOrderType::TakeProfit)]
     #[case("\"stop_loss\"", KrakenFuturesOrderType::StopLoss)]
+    #[case("\"trailing_stop\"", KrakenFuturesOrderType::TrailingStop)]
     #[case("\"unknown\"", KrakenFuturesOrderType::Unknown)]
     fn test_futures_order_type_deserialization(
         #[case] raw: &str,

@@ -17,6 +17,7 @@
 
 use std::{
     collections::VecDeque,
+    pin::Pin,
     sync::{
         Arc,
         atomic::{AtomicU64, Ordering},
@@ -24,30 +25,41 @@ use std::{
     time::Duration,
 };
 
+use anyhow::Context;
 use dashmap::DashMap;
-use nautilus_core::string::secret::{REDACTED, SecretString};
+use futures_util::future::OptionFuture;
+use nautilus_core::{
+    AtomicMap,
+    string::secret::{REDACTED, SecretString},
+};
 use nautilus_live::book::snapshot::SnapshotGate;
+use nautilus_model::{identifiers::InstrumentId, instruments::InstrumentAny};
 use nautilus_network::{
     error::SendError,
     retry::{RetryManager, create_websocket_retry_manager},
-    websocket::{AuthTracker, SubscriptionState, WebSocketClient},
+    websocket::{AuthTracker, SubscriptionState, WebSocketClient, split_topic},
 };
+use parking_lot::Mutex;
 use serde::Serialize;
 use serde_json::Value;
 use tokio_tungstenite::tungstenite::Message;
 use tokio_util::sync::CancellationToken;
+use ustr::Ustr;
 
 use super::{
-    enums::BybitWsOperation,
+    enums::{BybitWsOperation, BybitWsPublicChannel},
     error::{BybitWsError, BybitWsResult, create_bybit_timeout_error, should_retry_bybit_error},
     messages::{
         BybitSubscription, BybitWebSocketError, BybitWsFrame, BybitWsMessage, BybitWsResponse,
         BybitWsSubscriptionMsg,
     },
+    option_subscriptions::{OptionSubscriptionSession, OptionSubscriptions},
     parse::parse_bybit_ws_frame,
 };
 use crate::common::{
     enums::{BybitProductType, BybitWsOrderRequestOp},
+    instruments::{cash_order_price, validate_option_price_in_cache},
+    parse::parse_price,
     rate_limit::{
         BYBIT_RATE_LIMIT_HEADER, BYBIT_RATE_LIMIT_RESET_HEADER, BYBIT_RATE_LIMIT_STATUS_HEADER,
         BybitRateLimiter,
@@ -63,6 +75,7 @@ pub struct BybitWsOrderCommand {
     pub(crate) weight: u32,
     pub(crate) referer: Option<String>,
     pub(crate) args: Vec<Value>,
+    pub(crate) option_price_instrument: Option<InstrumentId>,
 }
 
 #[derive(Debug, Serialize)]
@@ -117,6 +130,10 @@ pub enum HandlerCommand {
     Unsubscribe {
         topics: Vec<String>,
     },
+    /// Sends the next queued operation for each listed option topic with no request in flight.
+    SendOptionSubscriptions {
+        topics: Vec<String>,
+    },
     /// Replaces a book subscription on the current connection, opening `gate` once both writes
     /// complete.
     ResubscribeBook {
@@ -133,16 +150,24 @@ pub enum HandlerCommand {
     },
 }
 
+type SubscriptionSend =
+    Pin<Box<dyn Future<Output = (u64, std::vec::IntoIter<String>)> + Send + Sync>>;
+
 pub(super) struct BybitWsFeedHandler {
     cancellation_token: CancellationToken,
-    inner: Option<WebSocketClient>,
+    inner: Option<Arc<WebSocketClient>>,
     cmd_rx: tokio::sync::mpsc::UnboundedReceiver<HandlerCommand>,
-    raw_rx: tokio::sync::mpsc::UnboundedReceiver<Message>,
+    raw_rx: tokio::sync::mpsc::UnboundedReceiver<(u64, Message)>,
     out_tx: tokio::sync::mpsc::UnboundedSender<BybitWsMessage>,
     auth_tracker: AuthTracker,
     auth_timeout: Duration,
     auth_deadline: Option<tokio::time::Instant>,
     subscriptions: SubscriptionState,
+    public_epoch: Option<u64>,
+    queued_at_handoff: VecDeque<HandlerCommand>,
+    sending: Option<SubscriptionSend>,
+    option_session: Option<OptionSubscriptionSession>,
+    order_instruments: Arc<AtomicMap<Ustr, InstrumentAny>>,
     rate_limiter: BybitRateLimiter,
     recv_window_ms: Arc<AtomicU64>,
     pending_rates: DashMap<String, PendingRate>,
@@ -159,14 +184,20 @@ impl BybitWsFeedHandler {
     pub(super) fn new(
         cancellation_token: CancellationToken,
         cmd_rx: tokio::sync::mpsc::UnboundedReceiver<HandlerCommand>,
-        raw_rx: tokio::sync::mpsc::UnboundedReceiver<Message>,
+        raw_rx: tokio::sync::mpsc::UnboundedReceiver<(u64, Message)>,
         out_tx: tokio::sync::mpsc::UnboundedSender<BybitWsMessage>,
         auth_tracker: AuthTracker,
         auth_timeout: Duration,
         subscriptions: SubscriptionState,
+        requires_auth: bool,
+        option_subscriptions: Option<Arc<Mutex<OptionSubscriptions>>>,
+        order_instruments: Arc<AtomicMap<Ustr, InstrumentAny>>,
         rate_limiter: BybitRateLimiter,
         recv_window_ms: Arc<AtomicU64>,
     ) -> Self {
+        let option_session = option_subscriptions
+            .map(|requests| OptionSubscriptionSession::new(requests, subscriptions.clone()));
+
         Self {
             cancellation_token,
             inner: None,
@@ -177,6 +208,11 @@ impl BybitWsFeedHandler {
             auth_timeout,
             auth_deadline: None,
             subscriptions,
+            public_epoch: (!requires_auth && option_session.is_none()).then_some(0),
+            queued_at_handoff: VecDeque::new(),
+            sending: None,
+            option_session,
+            order_instruments,
             rate_limiter,
             recv_window_ms,
             pending_rates: DashMap::new(),
@@ -189,9 +225,101 @@ impl BybitWsFeedHandler {
         self.cancellation_token.is_cancelled()
     }
 
-    /// Sends a WebSocket message with retry logic.
-    async fn send_with_retry(&self, payload: String) -> Result<(), BybitWsError> {
-        self.send_secret_with_retry(payload.into(), None).await
+    pub(super) fn capture_public_commands(&mut self) {
+        // An unrelated sender can reserve a slot before publishing its command.
+        // Capture actual commands so a count cannot swallow a later replay.
+        for _ in 0..self.cmd_rx.len() {
+            let Ok(command) = self.cmd_rx.try_recv() else {
+                break;
+            };
+
+            self.queued_at_handoff.push_back(command);
+        }
+    }
+
+    fn is_replayed_topic(&self, payload: &str) -> bool {
+        let Ok(request) = serde_json::from_str::<BybitSubscription>(payload) else {
+            return false;
+        };
+
+        let [topic] = request.args.as_slice() else {
+            return false;
+        };
+
+        let (channel, Some(_)) = split_topic(topic, self.subscriptions.delimiter()) else {
+            return false;
+        };
+
+        matches!(
+            channel.parse(),
+            Ok(BybitWsPublicChannel::PublicTrade
+                | BybitWsPublicChannel::Kline
+                | BybitWsPublicChannel::Tickers)
+        )
+    }
+
+    async fn send_subscriptions(&mut self, mut topics: std::vec::IntoIter<String>, queued: bool) {
+        while let Some(payload) = topics.next() {
+            log::debug!("Processing subscription command: topic={payload}");
+
+            if let Some(epoch) = self.public_epoch
+                && self.is_replayed_topic(&payload)
+            {
+                if queued {
+                    continue;
+                }
+
+                if let Some(client) = &self.inner {
+                    self.sending = Some(Self::subscription_send(
+                        Arc::clone(client),
+                        epoch,
+                        payload,
+                        topics,
+                    ));
+                    return;
+                }
+
+                log::error!("Cannot send subscription without a WebSocket client");
+                return;
+            }
+
+            if let Err(e) = self
+                .send_secret_with_retry(payload.clone().into(), None)
+                .await
+            {
+                log::error!("Failed to send subscription command: topic={payload}, error={e}");
+            }
+        }
+    }
+
+    fn subscription_send(
+        client: Arc<WebSocketClient>,
+        epoch: u64,
+        payload: String,
+        remaining: std::vec::IntoIter<String>,
+    ) -> SubscriptionSend {
+        Box::pin(async move {
+            while client.connection_epoch() == epoch && client.is_active() {
+                match client
+                    .send_text_on_connection(payload.clone(), None, epoch)
+                    .await
+                {
+                    Ok(()) | Err(SendError::ConnectionChanged) => break,
+                    // A full control allowance rejects the request before enqueue
+                    Err(SendError::BufferFull) => {
+                        tokio::time::sleep(Duration::from_millis(10)).await;
+                    }
+                    Err(e) => {
+                        log::error!(
+                            "Failed to send subscription command: topic={payload}, error={e}"
+                        );
+                        break;
+                    }
+                }
+            }
+
+            (epoch, remaining)
+        })
     }
 
     async fn send_secret_with_retry(
@@ -295,6 +423,9 @@ impl BybitWsFeedHandler {
             return Ok(false);
         }
 
+        self.validate_option_prices(command)
+            .map_err(|e| OrderSendFailure::NotSent(BybitWsError::ClientError(format!("{e:#}"))))?;
+
         let connection_epoch = client.connection_epoch();
         let recv_window_ms = self.recv_window_ms.load(Ordering::Acquire);
         let request = BybitWsSignedOrderRequest {
@@ -321,6 +452,51 @@ impl BybitWsFeedHandler {
             client.send_text_on_connection(payload, None, connection_epoch),
         )
         .await
+    }
+
+    fn validate_option_prices(&self, command: &BybitWsOrderCommand) -> anyhow::Result<()> {
+        let Some(instrument_id) = command.option_price_instrument else {
+            return Ok(());
+        };
+
+        let args = command
+            .args
+            .first()
+            .context("missing Bybit option order args")?;
+
+        let orders: &[Value] = if matches!(
+            command.op,
+            BybitWsOrderRequestOp::CreateBatch | BybitWsOrderRequestOp::AmendBatch
+        ) {
+            args["request"]
+                .as_array()
+                .context("missing Bybit option order batch")?
+        } else {
+            std::slice::from_ref(args)
+        };
+
+        let is_create = matches!(
+            command.op,
+            BybitWsOrderRequestOp::Create | BybitWsOrderRequestOp::CreateBatch
+        );
+        let mut instruments = None;
+
+        for order in orders {
+            let order_iv = if is_create {
+                order["orderIv"].as_str()
+            } else {
+                None
+            };
+
+            if let Some(price) = cash_order_price(order.get("price"), order_iv) {
+                let price = price.as_str().context("invalid Bybit option order price")?;
+                let price = parse_price(price, "price")?;
+                let cache = instruments.get_or_insert_with(|| self.order_instruments.load());
+                validate_option_price_in_cache(cache, instrument_id, price)?;
+            }
+        }
+
+        Ok(())
     }
 
     async fn write_order(
@@ -412,12 +588,25 @@ impl BybitWsFeedHandler {
                 continue;
             }
 
+            let option_ack_deadline = self
+                .option_session
+                .as_ref()
+                .and_then(OptionSubscriptionSession::ack_deadline);
             tokio::select! {
-                Some(cmd) = self.cmd_rx.recv() => {
+                Some((epoch, topics)) = OptionFuture::from(self.sending.as_mut()), if self.sending.is_some() => {
+                    self.sending = None;
+                    self.send_subscriptions(topics, Some(epoch) != self.public_epoch).await;
+                }
+                Some((cmd, queued)) = async {
+                    match self.queued_at_handoff.pop_front() {
+                        Some(cmd) => Some((cmd, true)),
+                        None => self.cmd_rx.recv().await.map(|cmd| (cmd, false)),
+                    }
+                }, if self.sending.is_none() => {
                     match cmd {
                         HandlerCommand::SetClient(client) => {
                             log::debug!("WebSocketClient received by handler");
-                            self.inner = Some(client);
+                            self.inner = Some(Arc::new(client));
                         }
                         HandlerCommand::Disconnect => {
                             log::debug!("Disconnect command received");
@@ -429,19 +618,14 @@ impl BybitWsFeedHandler {
                         HandlerCommand::Authenticate { payload } => {
                             log::debug!("Authenticate command received");
 
-                            let epoch = self.inner.as_ref().map(WebSocketClient::connection_epoch);
+                            let epoch = self.inner.as_deref().map(WebSocketClient::connection_epoch);
                             if let Err(e) = self.send_secret_with_retry(payload, epoch).await {
                                 log::error!("Failed to send authentication after retries: {e}");
                             }
                             self.auth_deadline = Some(tokio::time::Instant::now() + self.auth_timeout);
                         }
-                        HandlerCommand::Subscribe { topics } => {
-                            for topic in topics {
-                                log::debug!("Subscribing to topic: topic={topic}");
-                                if let Err(e) = self.send_with_retry(topic.clone()).await {
-                                    log::error!("Failed to send subscription after retries: topic={topic}, error={e}");
-                                }
-                            }
+                        HandlerCommand::Subscribe { topics } | HandlerCommand::Unsubscribe { topics } => {
+                            self.send_subscriptions(topics.into_iter(), queued).await;
                         }
                         HandlerCommand::SubscribeBook { payload, gate, completion } => {
                             let result = self.write_book_subscription(payload).await;
@@ -451,11 +635,10 @@ impl BybitWsFeedHandler {
                             }
                             let _ = completion.send(result);
                         }
-                        HandlerCommand::Unsubscribe { topics } => {
-                            for topic in topics {
-                                log::debug!("Unsubscribing from topic: topic={topic}");
-                                if let Err(e) = self.send_with_retry(topic.clone()).await {
-                                    log::error!("Failed to send unsubscription after retries: topic={topic}, error={e}");
+                        HandlerCommand::SendOptionSubscriptions { topics } => {
+                            if let Some((session, ws_client)) = self.option_session() {
+                                for topic in topics {
+                                    session.send_queued(ws_client, &topic).await;
                                 }
                             }
                         }
@@ -492,6 +675,16 @@ impl BybitWsFeedHandler {
                     self.auth_tracker.fail("Authentication timed out");
                 }
 
+                () = async {
+                    if let Some(deadline) = option_ack_deadline {
+                        tokio::time::sleep_until(deadline).await;
+                    }
+                }, if option_ack_deadline.is_some() => {
+                    if let Some((session, ws_client)) = self.option_session() {
+                        session.check_ack_deadline(ws_client);
+                    }
+                }
+
                 () = tokio::time::sleep(std::time::Duration::from_millis(100)) => {
                     if self.is_stopped() {
                         log::debug!("Stop signal received during idle period");
@@ -500,8 +693,8 @@ impl BybitWsFeedHandler {
                 }
 
                 msg = self.raw_rx.recv() => {
-                    let msg = match msg {
-                        Some(msg) => msg,
+                    let (epoch, msg) = match msg {
+                        Some(frame) => frame,
                         None => {
                             log::debug!("WebSocket stream closed");
                             return None;
@@ -519,7 +712,7 @@ impl BybitWsFeedHandler {
                         continue;
                     }
 
-                    let frame = match Self::parse_raw_frame(msg) {
+                    let (frame, reply_topic) = match Self::parse_raw_frame(msg, self.option_session.is_some()) {
                         Some(frame) => frame,
                         None => continue,
                     };
@@ -531,7 +724,22 @@ impl BybitWsFeedHandler {
 
                     match frame {
                         BybitWsFrame::Subscription(ref sub_msg) => {
-                            self.handle_subscription_ack(sub_msg);
+                            if let Some((session, ws_client)) = self.option_session() {
+                                session.handle_legacy_ack(
+                                    ws_client, epoch,
+                                    &sub_msg.op,
+                                    sub_msg.req_id.as_deref(),
+                                    reply_topic.as_deref(),
+                                    sub_msg.success,
+                                ).await;
+                            } else if self.option_session.is_none() {
+                                self.handle_subscription_ack(sub_msg);
+                            }
+                        }
+                        BybitWsFrame::SubscriptionOption(response) => {
+                            if let Some((session, ws_client)) = self.option_session() {
+                                session.handle_ack(ws_client, epoch, &response).await;
+                            }
                         }
                         BybitWsFrame::Auth(auth_response) => {
                             self.auth_deadline = None;
@@ -569,7 +777,17 @@ impl BybitWsFeedHandler {
                                 if *op == BybitWsOperation::Subscribe
                                     || *op == BybitWsOperation::Unsubscribe
                                 {
-                                    self.handle_subscription_error(resp);
+                                    if let Some((session, ws_client)) = self.option_session() {
+                                        let ret_msg = resp.ret_msg.as_deref().unwrap_or_default();
+                                        let success = *op == BybitWsOperation::Subscribe
+                                            && is_already_subscribed_error(ret_msg);
+                                        session.handle_legacy_ack(
+                                            ws_client, epoch, op, resp.req_id.as_deref(),
+                                            reply_topic.as_deref(), success,
+                                        ).await;
+                                    } else if self.option_session.is_none() {
+                                        self.handle_subscription_error(resp);
+                                    }
                                 } else {
                                     let error = BybitWebSocketError::from_response(resp);
                                     return Some(BybitWsMessage::Error(error));
@@ -617,6 +835,20 @@ impl BybitWsFeedHandler {
                             return Some(BybitWsMessage::AccountPosition(msg));
                         }
                         BybitWsFrame::Reconnected => {
+                            if let Some(current) = &mut self.public_epoch {
+                                // A later writer can already be active while book frames still
+                                // need the reset that precedes them in the receive queue.
+                                if epoch <= *current || self.inner.as_ref().is_some_and(|client| client.connection_epoch() < epoch) {
+                                    continue;
+                                }
+                                *current = epoch;
+                            }
+                            if let Some(session) = &mut self.option_session
+                                && (self.inner.as_ref().is_some_and(|client| client.connection_epoch() != epoch)
+                                    || !session.advance_epoch(epoch))
+                            {
+                                continue;
+                            }
                             self.auth_deadline = None;
                             self.auth_tracker.invalidate();
                             return Some(BybitWsMessage::Reconnected);
@@ -669,6 +901,10 @@ impl BybitWsFeedHandler {
             remaining,
             reset_timestamp_ms,
         );
+    }
+
+    fn option_session(&mut self) -> Option<(&mut OptionSubscriptionSession, &WebSocketClient)> {
+        self.option_session.as_mut().zip(self.inner.as_deref())
     }
 
     fn handle_subscription_ack(&self, sub_msg: &BybitWsSubscriptionMsg) {
@@ -756,12 +992,15 @@ impl BybitWsFeedHandler {
         }
     }
 
-    fn parse_raw_frame(msg: Message) -> Option<BybitWsFrame> {
+    fn parse_raw_frame(
+        msg: Message,
+        option_session: bool,
+    ) -> Option<(BybitWsFrame, Option<String>)> {
         match msg {
             Message::Text(text) => {
                 if text == nautilus_network::RECONNECTED {
                     log::debug!("Received WebSocket reconnected signal");
-                    return Some(BybitWsFrame::Reconnected);
+                    return Some((BybitWsFrame::Reconnected, None));
                 }
 
                 if text.trim().eq_ignore_ascii_case("pong") {
@@ -778,15 +1017,16 @@ impl BybitWsFeedHandler {
                     }
                 };
 
-                if value
-                    .get("op")
-                    .and_then(serde_json::Value::as_str)
-                    .is_some_and(|op| op == BybitWsOperation::Pong.as_ref())
-                {
+                let op = value.get("op").and_then(Value::as_str);
+                if op == Some(BybitWsOperation::Pong.as_ref()) {
                     return None;
                 }
 
-                Some(parse_bybit_ws_frame(value))
+                let Ok(reply_topic) = option_reply_topic(&value, op, option_session) else {
+                    return Some((BybitWsFrame::Unknown(value), None));
+                };
+
+                Some((parse_bybit_ws_frame(value), reply_topic))
             }
             Message::Binary(msg) => {
                 log::debug!("Raw binary frame ({} bytes)", msg.len());
@@ -821,6 +1061,22 @@ impl Drop for BybitWsFeedHandler {
                 let _ = self.out_tx.send(order_not_sent_message(command, &error));
             }
         }
+    }
+}
+
+fn option_reply_topic(
+    value: &Value,
+    op: Option<&str>,
+    option_session: bool,
+) -> Result<Option<String>, ()> {
+    if !option_session || !matches!(op, Some("subscribe" | "unsubscribe")) {
+        return Ok(None);
+    }
+
+    match value.get("topic") {
+        Some(Value::String(topic)) => Ok(Some(topic.clone())),
+        None | Some(Value::Null) => Ok(None),
+        Some(_) => Err(()),
     }
 }
 
@@ -1181,23 +1437,33 @@ fn is_log_control(ch: char) -> bool {
 }
 
 #[cfg(test)]
-mod tests {
+pub(super) mod tests {
     use futures_util::{SinkExt, StreamExt};
     use nautilus_common::testing::wait_until_async;
     use nautilus_core::string::secret::REDACTED;
-    use nautilus_network::websocket::{WebSocketConfig, auth::AuthState, channel_message_handler};
+    use nautilus_model::instruments::Instrument;
+    use nautilus_network::{
+        mode::ConnectionMode,
+        websocket::{WebSocketConfig, auth::AuthState, channel_epoch_message_handler},
+    };
     use rstest::rstest;
     use ustr::Ustr;
 
     use super::*;
-    use crate::common::{
-        consts::BYBIT_WS_TOPIC_DELIMITER,
-        enums::{BybitCancelType, BybitOrderStatus},
-        rate_limit::BybitRateLimiter,
-        testing::load_test_json,
+    use crate::{
+        common::{
+            consts::BYBIT_WS_TOPIC_DELIMITER,
+            enums::{BybitCancelType, BybitOrderStatus},
+            parse::parse_option_instrument,
+            rate_limit::BybitRateLimiter,
+            testing::{eth_option_definition, eth_option_instrument, load_test_json},
+        },
+        websocket::{
+            client::tests::accept_option_socket, option_subscriptions::OptionSubscription,
+        },
     };
 
-    fn create_test_handler() -> BybitWsFeedHandler {
+    pub(crate) fn create_test_handler() -> BybitWsFeedHandler {
         let cancellation_token = CancellationToken::new();
         let (_cmd_tx, cmd_rx) = tokio::sync::mpsc::unbounded_channel();
         let (_raw_tx, raw_rx) = tokio::sync::mpsc::unbounded_channel();
@@ -1212,6 +1478,9 @@ mod tests {
             auth_tracker,
             Duration::from_secs(5),
             subscriptions,
+            true,
+            None,
+            Arc::new(AtomicMap::new()),
             BybitRateLimiter::for_websocket(
                 "wss://bybit-handler-test.invalid",
                 Some("test-key"),
@@ -1250,7 +1519,7 @@ mod tests {
 
         let mut handler = create_test_handler();
         let tracker = handler.auth_tracker.clone();
-        let (message_handler, raw_rx) = channel_message_handler();
+        let (message_handler, raw_rx) = channel_epoch_message_handler();
         handler.raw_rx = raw_rx;
         let (cmd_tx, cmd_rx) = tokio::sync::mpsc::unbounded_channel();
         handler.cmd_rx = cmd_rx;
@@ -1262,9 +1531,9 @@ mod tests {
             .reconnect_jitter_ms(0)
             .build()
             .unwrap();
-        let client = WebSocketClient::builder()
+        let client = WebSocketClient::epoch_builder()
             .config(config)
-            .message_handler(message_handler)
+            .epoch_handler(message_handler)
             .connect()
             .await
             .unwrap();
@@ -1282,7 +1551,7 @@ mod tests {
             client.send_text("overflow".to_string(), None).await,
             Err(SendError::BufferFull)
         ));
-        handler.inner = Some(client);
+        handler.inner = Some(Arc::new(client));
         let stale = tokio::time::timeout(
             Duration::from_secs(5),
             handler.send_secret_with_retry(SecretString::from("stale-auth".to_string()), Some(0)),
@@ -1344,7 +1613,7 @@ mod tests {
         let mut handler = create_test_handler();
         handler.auth_timeout = auth_timeout;
         let tracker = handler.auth_tracker.clone();
-        let (message_handler, raw_rx) = channel_message_handler();
+        let (message_handler, raw_rx) = channel_epoch_message_handler();
         handler.raw_rx = raw_rx;
         let (cmd_tx, cmd_rx) = tokio::sync::mpsc::unbounded_channel();
         handler.cmd_rx = cmd_rx;
@@ -1356,9 +1625,9 @@ mod tests {
             .reconnect_jitter_ms(0)
             .build()
             .unwrap();
-        let client = WebSocketClient::builder()
+        let client = WebSocketClient::epoch_builder()
             .config(config)
-            .message_handler(message_handler)
+            .epoch_handler(message_handler)
             .connect()
             .await
             .unwrap();
@@ -1372,7 +1641,7 @@ mod tests {
             Duration::from_secs(5),
         )
         .await;
-        handler.inner = Some(client);
+        handler.inner = Some(Arc::new(client));
         // Consume the reconnect notification first, as it cancels a started timeout
         handler.next().await;
         let pending = tracker.begin();
@@ -1453,7 +1722,7 @@ mod tests {
 
         // Process the command before the frame so the frame cancels a started timeout
         let started = tokio::time::timeout(handler.auth_timeout / 2, handler.next()).await;
-        raw_tx.send(Message::Text(frame.into())).unwrap();
+        raw_tx.send((0, Message::Text(frame.into()))).unwrap();
         handler.next().await;
         let idle = tokio::time::timeout(handler.auth_timeout * 2, handler.next()).await;
 
@@ -1487,7 +1756,7 @@ mod tests {
         });
 
         let mut handler = create_test_handler();
-        let (message_handler, raw_rx) = channel_message_handler();
+        let (message_handler, raw_rx) = channel_epoch_message_handler();
         handler.raw_rx = raw_rx;
         let (cmd_tx, cmd_rx) = tokio::sync::mpsc::unbounded_channel();
         handler.cmd_rx = cmd_rx;
@@ -1495,13 +1764,13 @@ mod tests {
             .url(format!("ws://{address}"))
             .build()
             .unwrap();
-        let client = WebSocketClient::builder()
+        let client = WebSocketClient::epoch_builder()
             .config(config)
-            .message_handler(message_handler)
+            .epoch_handler(message_handler)
             .connect()
             .await
             .unwrap();
-        handler.inner = Some(client);
+        handler.inner = Some(Arc::new(client));
 
         (handler, cmd_tx, requests_rx)
     }
@@ -1535,6 +1804,255 @@ mod tests {
 
     fn subscription_request(op: &str, topic: &str) -> Value {
         serde_json::json!({"op": op, "args": [topic], "req_id": topic})
+    }
+
+    #[tokio::test]
+    async fn test_public_replay_dispatches_frames_during_subscription_write() {
+        let (mut handler, sender, mut requests) = connect_book_handler().await;
+        handler.public_epoch = Some(0);
+        let (raw_tx, raw_rx) = tokio::sync::mpsc::unbounded_channel();
+        handler.raw_rx = raw_rx;
+        let request = subscription_request("subscribe", "publicTrade.BTCUSDT");
+        sender
+            .send(HandlerCommand::Subscribe {
+                topics: vec![request.to_string()],
+            })
+            .unwrap();
+
+        // Keep the writer from running between the command and the incoming frame
+        let mut next = Box::pin(handler.next());
+        assert!(futures_util::poll!(&mut next).is_pending());
+        let barrier = serde_json::json!({"success": false, "ret_msg": "write checkpoint"});
+        raw_tx
+            .send((0, Message::text(barrier.to_string())))
+            .unwrap();
+        assert!(matches!(
+            futures_util::poll!(&mut next),
+            std::task::Poll::Ready(Some(BybitWsMessage::Error(e))) if e.message == "write checkpoint"
+        ));
+        drop(next);
+        assert_eq!(next_request(&mut requests).await, request);
+        handler.inner.as_ref().unwrap().disconnect().await;
+    }
+
+    #[rstest]
+    #[case::active(false)]
+    #[case::successive_reconnects(true)]
+    #[tokio::test]
+    async fn test_public_replay_retries_full_writer_before_remaining_topics(
+        #[case] reconnect: bool,
+    ) {
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let address = listener.local_addr().unwrap();
+        let (message_handler, raw_rx) = channel_epoch_message_handler();
+        let (received, mut epochs) = tokio::sync::mpsc::unbounded_channel();
+        let config = WebSocketConfig::builder()
+            .url(format!("ws://{address}"))
+            .writer_capacity(1)
+            .build()
+            .unwrap();
+
+        let connect = WebSocketClient::epoch_builder()
+            .config(config)
+            .epoch_handler(Arc::new(move |epoch, message| {
+                message_handler(epoch, message);
+                received.send(epoch).unwrap();
+            }))
+            .connect();
+
+        let (transport, mut socket) = tokio::join!(connect, accept_option_socket(&listener));
+        let transport = transport.unwrap();
+        let mut handler = create_test_handler();
+        let (sender, commands) = tokio::sync::mpsc::unbounded_channel();
+        handler.cmd_rx = commands;
+        handler.raw_rx = raw_rx;
+        handler.public_epoch = Some(0);
+
+        let requests = [
+            "publicTrade.BTCUSDT",
+            "orderbook.1.BTCUSDT",
+            "tickers.BTCUSDT",
+        ]
+        .map(|topic| subscription_request("subscribe", topic));
+        transport.send_pong(vec![1]).await.unwrap();
+        assert!(matches!(
+            transport.send_pong(vec![2]).await,
+            Err(SendError::BufferFull)
+        ));
+        sender.send(HandlerCommand::SetClient(transport)).unwrap();
+        sender
+            .send(HandlerCommand::Subscribe {
+                topics: requests.iter().map(ToString::to_string).collect(),
+            })
+            .unwrap();
+
+        let mut next = Box::pin(handler.next());
+        assert!(futures_util::poll!(&mut next).is_pending());
+
+        drop(next);
+
+        let expected = if reconnect {
+            // Deliver both reconnect markers before resuming the in-flight batch
+            let pending = handler.sending.take().unwrap();
+            let (release, wait) = tokio::sync::oneshot::channel();
+            handler.sending = Some(Box::pin(async move {
+                wait.await.unwrap();
+                pending.await
+            }));
+
+            let [trade, book, _retired] = requests;
+
+            let replace = async {
+                assert!(handler.inner.as_ref().unwrap().request_reconnect());
+                let mut middle = accept_option_socket(&listener).await;
+                assert_eq!(epochs.recv().await, Some(1));
+                let snapshot = load_test_json("ws_orderbook_snapshot.json");
+                middle.send(Message::text(snapshot)).await.unwrap();
+                assert_eq!(epochs.recv().await, Some(1));
+
+                assert!(handler.inner.as_ref().unwrap().request_reconnect());
+                let active = accept_option_socket(&listener).await;
+                assert_eq!(epochs.recv().await, Some(2));
+
+                for epoch in [1, 2] {
+                    assert!(matches!(
+                        handler.next().await,
+                        Some(BybitWsMessage::Reconnected)
+                    ));
+                    handler.capture_public_commands();
+                    sender
+                        .send(HandlerCommand::Subscribe {
+                            topics: vec![trade.to_string()],
+                        })
+                        .unwrap();
+
+                    if epoch == 1 {
+                        let frame = handler.next().await;
+                        assert!(
+                            matches!(frame, Some(BybitWsMessage::Orderbook(msg)) if msg.data.u == 123_456_789)
+                        );
+                    }
+                }
+
+                active
+            };
+
+            socket = tokio::time::timeout(Duration::from_secs(10), replace)
+                .await
+                .unwrap();
+            release.send(()).unwrap();
+            let control = subscription_request("subscribe", "tickers.ETHUSDT");
+            sender
+                .send(HandlerCommand::Subscribe {
+                    topics: vec![control.to_string()],
+                })
+                .unwrap();
+
+            [book, trade, control]
+        } else {
+            requests
+        };
+
+        let receive = async {
+            if !reconnect {
+                assert_eq!(
+                    socket.next().await.unwrap().unwrap(),
+                    Message::Pong(vec![1].into())
+                );
+            }
+
+            for request in expected {
+                let frame = socket.next().await.unwrap().unwrap();
+                assert_eq!(
+                    serde_json::from_str::<Value>(frame.to_text().unwrap()).unwrap(),
+                    request
+                );
+            }
+        };
+
+        tokio::select! {
+            result = tokio::time::timeout(Duration::from_secs(5), receive) => result.unwrap(),
+            event = handler.next() => panic!("Unexpected message: {event:?}"),
+        }
+        handler.inner.as_ref().unwrap().disconnect().await;
+    }
+
+    #[tokio::test]
+    async fn test_public_replay_ignores_duplicate_and_future_epochs() {
+        let (mut handler, _sender, _requests) = connect_book_handler().await;
+        handler.public_epoch = Some(0);
+        let (raw_tx, raw_rx) = tokio::sync::mpsc::unbounded_channel();
+        handler.raw_rx = raw_rx;
+
+        for epoch in [0, 1] {
+            raw_tx
+                .send((epoch, Message::text(nautilus_network::RECONNECTED)))
+                .unwrap();
+        }
+
+        let barrier = serde_json::json!({"success": false, "ret_msg": "epoch checkpoint"});
+        raw_tx
+            .send((0, Message::text(barrier.to_string())))
+            .unwrap();
+        let message = tokio::time::timeout(Duration::from_secs(5), handler.next())
+            .await
+            .unwrap();
+        assert!(
+            matches!(message, Some(BybitWsMessage::Error(e)) if e.message == "epoch checkpoint")
+        );
+        handler.inner.as_ref().unwrap().disconnect().await;
+    }
+
+    #[tokio::test]
+    async fn test_public_replay_keeps_unrelated_payloads_across_handoffs() {
+        let (mut handler, sender, mut requests) = connect_book_handler().await;
+        handler.public_epoch = Some(0);
+        let book = "orderbook.1.BTCUSDT";
+        let trade = "publicTrade.BTCUSDT";
+        let ticker = "tickers.BTCUSDT";
+        let bar = "kline.1.BTCUSDT";
+
+        let topics =
+            [trade, book, ticker].map(|topic| subscription_request("subscribe", topic).to_string());
+        sender
+            .send(HandlerCommand::Subscribe {
+                topics: topics.into(),
+            })
+            .unwrap();
+
+        handler.capture_public_commands();
+
+        let topics =
+            [book, bar].map(|topic| subscription_request("unsubscribe", topic).to_string());
+        sender
+            .send(HandlerCommand::Unsubscribe {
+                topics: topics.into(),
+            })
+            .unwrap();
+
+        handler.capture_public_commands();
+
+        let topics = vec![subscription_request("subscribe", bar).to_string()];
+        sender.send(HandlerCommand::Subscribe { topics }).unwrap();
+
+        let receive = async {
+            for (op, topic) in [
+                ("subscribe", book),
+                ("unsubscribe", book),
+                ("subscribe", bar),
+            ] {
+                assert_eq!(
+                    next_request(&mut requests).await,
+                    subscription_request(op, topic)
+                );
+            }
+        };
+
+        tokio::select! {
+            () = receive => {}
+            event = handler.next() => panic!("Unexpected message: {event:?}"),
+        }
+        handler.inner.as_ref().unwrap().disconnect().await;
     }
 
     fn subscribe_book_command(
@@ -1571,6 +2089,143 @@ mod tests {
         assert!(matches!(result, Ok(Ok(()))));
         assert!(!gate.lock().is_closed());
         assert_eq!(request, subscription_request("subscribe", topic));
+        handler.inner.as_ref().unwrap().disconnect().await;
+    }
+
+    #[tokio::test]
+    async fn option_subscription_ack_from_another_epoch_cannot_consume_current_write() {
+        let (mut handler, cmd_tx, mut requests) = connect_book_handler().await;
+        let (raw_tx, raw_rx) = tokio::sync::mpsc::unbounded_channel();
+        handler.raw_rx = raw_rx;
+        let state = handler.subscriptions.clone();
+        let options = Arc::new(Mutex::new(OptionSubscriptions::default()));
+        let session = OptionSubscriptionSession::new(Arc::clone(&options), state.clone());
+        let epoch = handler.inner.as_ref().unwrap().connection_epoch();
+        handler.option_session = Some(session);
+        let topic = "tickers.BTC-26MAR27-45000-C-USDT";
+        state.mark_subscribe(topic);
+        options
+            .lock()
+            .enqueue(topic, OptionSubscription::Subscribe(None));
+        cmd_tx
+            .send(HandlerCommand::SendOptionSubscriptions {
+                topics: vec![topic.to_string()],
+            })
+            .unwrap();
+
+        let ack = serde_json::json!({
+            "type": "COMMAND_RESP", "success": true,
+            "data": {"successTopics": [topic], "failTopics": []},
+        });
+        let barrier = serde_json::json!({"success": false, "ret_msg": "epoch checkpoint"});
+
+        let stale_reply = async {
+            let request = next_request(&mut requests).await;
+            assert_eq!(request["op"], "subscribe");
+            assert_eq!(request["args"], serde_json::json!([topic]));
+            raw_tx
+                .send((epoch + 1, Message::text(ack.to_string())))
+                .unwrap();
+            raw_tx
+                .send((epoch, Message::text(nautilus_network::RECONNECTED)))
+                .unwrap();
+            raw_tx
+                .send((epoch, Message::text(barrier.to_string())))
+                .unwrap();
+        };
+
+        let (message, ()) = tokio::join!(
+            tokio::time::timeout(Duration::from_secs(5), handler.next()),
+            stale_reply,
+        );
+        let message = message.unwrap();
+        assert!(
+            matches!(message, Some(BybitWsMessage::Error(e)) if e.message == "epoch checkpoint")
+        );
+        assert_eq!(state.len(), 0);
+        assert_eq!(state.pending_subscribe_topics(), [topic]);
+
+        raw_tx
+            .send((epoch, Message::text(ack.to_string())))
+            .unwrap();
+        raw_tx
+            .send((epoch, Message::text(barrier.to_string())))
+            .unwrap();
+        let message = tokio::time::timeout(Duration::from_secs(5), handler.next())
+            .await
+            .unwrap();
+        assert!(
+            matches!(message, Some(BybitWsMessage::Error(e)) if e.message == "epoch checkpoint")
+        );
+        assert_eq!(state.len(), 1);
+        assert!(state.pending_subscribe_topics().is_empty());
+        handler.inner.as_ref().unwrap().disconnect().await;
+    }
+
+    #[tokio::test]
+    async fn option_subscription_ack_before_client_publication_cannot_use_legacy_fallback() {
+        let mut handler = create_test_handler();
+        let (raw_tx, raw_rx) = tokio::sync::mpsc::unbounded_channel();
+        handler.raw_rx = raw_rx;
+        let state = handler.subscriptions.clone();
+        let options = Arc::new(Mutex::new(OptionSubscriptions::default()));
+        let topic = "tickers.BTC-26MAR27-45000-C-USDT";
+        state.mark_subscribe(topic);
+        handler.option_session = Some(OptionSubscriptionSession::new(options, state.clone()));
+
+        let ack = serde_json::json!({"success": true, "op": "subscribe"});
+        raw_tx.send((0, Message::text(ack.to_string()))).unwrap();
+        let marker = serde_json::json!({"success": false, "ret_msg": "publication checkpoint"});
+        raw_tx.send((0, Message::text(marker.to_string()))).unwrap();
+        let event = tokio::time::timeout(Duration::from_secs(5), handler.next())
+            .await
+            .unwrap();
+
+        assert!(
+            matches!(event, Some(BybitWsMessage::Error(e)) if e.message == "publication checkpoint")
+        );
+        assert_eq!(state.len(), 0);
+        assert_eq!(state.pending_subscribe_topics(), [topic]);
+    }
+
+    #[tokio::test]
+    async fn option_subscription_ack_timeout_requests_reconnect() {
+        let (mut handler, cmd_tx, mut requests) = connect_book_handler().await;
+        let ws_client = handler.inner.as_ref().unwrap();
+        let connection_mode = ws_client.connection_mode_atomic();
+        let state = handler.subscriptions.clone();
+        let options = Arc::new(Mutex::new(OptionSubscriptions::default()));
+        let topic = "tickers.BTC-26MAR27-45000-C-USDT";
+        state.mark_subscribe(topic);
+        options
+            .lock()
+            .enqueue(topic, OptionSubscription::Subscribe(None));
+        handler.option_session = Some(OptionSubscriptionSession::new(options, state.clone()));
+        cmd_tx
+            .send(HandlerCommand::SendOptionSubscriptions {
+                topics: vec![topic.to_string()],
+            })
+            .unwrap();
+
+        let mut next = Box::pin(handler.next());
+        tokio::select! {
+            request = next_request(&mut requests) => assert_eq!(request["args"], serde_json::json!([topic])),
+            event = &mut next => panic!("Unexpected handler output: {event:?}"),
+        }
+        assert_eq!(
+            ConnectionMode::from_atomic(&connection_mode),
+            ConnectionMode::Active
+        );
+
+        tokio::time::pause();
+        tokio::time::advance(Duration::from_secs(11)).await;
+        assert!(futures_util::poll!(&mut next).is_pending());
+        let mode = ConnectionMode::from_atomic(&connection_mode);
+        tokio::time::resume();
+        drop(next);
+
+        assert_eq!(mode, ConnectionMode::Reconnect);
+        assert_eq!(state.pending_subscribe_topics(), [topic]);
         handler.inner.as_ref().unwrap().disconnect().await;
     }
 
@@ -1736,6 +2391,7 @@ mod tests {
             weight: 1,
             referer: None,
             args: vec![serde_json::json!({"category": "linear"})],
+            option_price_instrument: None,
         };
 
         let failure = handler.send_order(&command).await.unwrap_err();
@@ -1751,6 +2407,112 @@ mod tests {
 
         assert_eq!(request_id, "not-sent-request");
         assert_eq!(reason, "Client error: No active WebSocket client");
+    }
+
+    #[rstest]
+    #[case::create(BybitWsOrderRequestOp::Create, false)]
+    #[case::create_batch(BybitWsOrderRequestOp::CreateBatch, true)]
+    #[case::amend(BybitWsOrderRequestOp::Amend, false)]
+    #[case::amend_batch(BybitWsOrderRequestOp::AmendBatch, true)]
+    #[tokio::test]
+    async fn queued_option_price_is_checked_after_waiting_for_quota(
+        #[case] op: BybitWsOrderRequestOp,
+        #[case] batch: bool,
+    ) {
+        let (mut handler, cmd_tx, mut requests) = connect_book_handler().await;
+        let product = BybitProductType::Option;
+        let (endpoint, _) = order_operation(op);
+        handler.auth_tracker.succeed();
+        handler.rate_limiter = BybitRateLimiter::for_websocket(
+            "wss://bybit-option-band-test.invalid",
+            Some(endpoint),
+            None,
+        );
+        let instrument = eth_option_instrument(1.into());
+        let instrument_id = instrument.id();
+        let symbol = instrument.raw_symbol();
+        let cache = Arc::clone(&handler.order_instruments);
+        cache.insert(instrument_id.symbol.inner(), instrument);
+        validate_option_price_in_cache(
+            &cache.load(),
+            instrument_id,
+            parse_price("4.79", "price").unwrap(),
+        )
+        .unwrap();
+        let req_id = "checked-option-request";
+        let order = serde_json::json!({"symbol": symbol.as_str(), "price": "4.79"});
+
+        let args = if batch {
+            serde_json::json!({"category": "option", "request": [order]})
+        } else {
+            order
+        };
+
+        tokio::time::pause();
+        handler
+            .rate_limiter
+            .observe_account(endpoint, Some(product), 1, 0, None);
+        cmd_tx
+            .send(HandlerCommand::SendOrder {
+                command: BybitWsOrderCommand {
+                    req_id: req_id.to_string(),
+                    op,
+                    category: product,
+                    weight: 1,
+                    referer: None,
+                    args: vec![args.clone()],
+                    option_price_instrument: Some(instrument_id),
+                },
+            })
+            .unwrap();
+
+        let mut next = Box::pin(handler.next());
+        assert!(futures_util::poll!(&mut next).is_pending());
+        let mut changed = eth_option_definition();
+        let steps = changed.price_filter.tick_size_step.as_mut().unwrap();
+        steps[0].max = "4".to_string();
+        steps[1].min = "4".to_string();
+        let changed = parse_option_instrument(&changed, 2.into(), 2.into()).unwrap();
+        cache.insert(instrument_id.symbol.inner(), changed);
+        tokio::time::advance(Duration::from_secs(2)).await;
+
+        let Some(BybitWsMessage::OrderNotSent { request_id, reason }) =
+            tokio::time::timeout(Duration::from_secs(5), next)
+                .await
+                .unwrap()
+        else {
+            panic!("expected the queued option command to fail before transmission");
+        };
+
+        assert_eq!(request_id, req_id);
+        assert_eq!(
+            reason,
+            "Client error: Bybit option price 4.79 must be a multiple of tick size 0.1"
+        );
+        assert!(!handler.pending_rates.contains_key(req_id));
+
+        tokio::time::advance(Duration::from_secs(2)).await;
+        tokio::time::resume();
+        let raw_id = "raw-option-request";
+        cmd_tx
+            .send(HandlerCommand::SendOrder {
+                command: BybitWsOrderCommand {
+                    req_id: raw_id.to_string(),
+                    op,
+                    category: product,
+                    weight: 1,
+                    referer: None,
+                    args: vec![args],
+                    option_price_instrument: None,
+                },
+            })
+            .unwrap();
+
+        let mut next = Box::pin(handler.next());
+        assert!(futures_util::poll!(&mut next).is_pending());
+        assert_eq!(next_request(&mut requests).await["reqId"], raw_id);
+        drop(next);
+        handler.inner.as_ref().unwrap().disconnect().await;
     }
 
     #[rstest]
@@ -1778,6 +2540,7 @@ mod tests {
             weight: 1,
             referer: None,
             args: vec![serde_json::json!({"category": "linear"})],
+            option_price_instrument: None,
         };
 
         cmd_tx
@@ -2175,9 +2938,9 @@ mod tests {
     #[rstest]
     fn test_parse_raw_reconnected_signal() {
         let msg = Message::Text(nautilus_network::RECONNECTED.to_string().into());
-        let result = BybitWsFeedHandler::parse_raw_frame(msg);
+        let result = BybitWsFeedHandler::parse_raw_frame(msg, false);
         assert!(
-            matches!(result, Some(BybitWsFrame::Reconnected)),
+            matches!(result, Some((BybitWsFrame::Reconnected, None))),
             "Expected Some(Reconnected), was {result:?}"
         );
     }
@@ -2185,7 +2948,7 @@ mod tests {
     #[rstest]
     fn test_parse_raw_pong_text() {
         let msg = Message::Text("pong".into());
-        let result = BybitWsFeedHandler::parse_raw_frame(msg);
+        let result = BybitWsFeedHandler::parse_raw_frame(msg, false);
         assert!(result.is_none(), "Expected None for pong, was {result:?}");
     }
 
@@ -2195,7 +2958,7 @@ mod tests {
             r#"{"args":["1777226678908"],"conn_id":"yzr7jz02gws1vh60mk5m-hxqdp","op":"pong"}"#
                 .into(),
         );
-        let result = BybitWsFeedHandler::parse_raw_frame(msg);
+        let result = BybitWsFeedHandler::parse_raw_frame(msg, false);
         assert!(
             result.is_none(),
             "Expected None for JSON pong, was {result:?}"
@@ -2206,9 +2969,9 @@ mod tests {
     fn test_parse_raw_valid_json() {
         let json = load_test_json("ws_public_trade.json");
         let msg = Message::Text(json.into());
-        let result = BybitWsFeedHandler::parse_raw_frame(msg);
+        let result = BybitWsFeedHandler::parse_raw_frame(msg, false);
         assert!(
-            matches!(result, Some(BybitWsFrame::Trade(_))),
+            matches!(result, Some((BybitWsFrame::Trade(_), None))),
             "Expected Some(Trade), was {result:?}"
         );
     }
@@ -2216,7 +2979,7 @@ mod tests {
     #[rstest]
     fn test_parse_raw_invalid_json() {
         let msg = Message::Text("not valid json".into());
-        let result = BybitWsFeedHandler::parse_raw_frame(msg);
+        let result = BybitWsFeedHandler::parse_raw_frame(msg, false);
         assert!(
             result.is_none(),
             "Expected None for invalid JSON, was {result:?}"
@@ -2226,7 +2989,7 @@ mod tests {
     #[rstest]
     fn test_parse_raw_binary_message() {
         let msg = Message::Binary(vec![0x01, 0x02].into());
-        let result = BybitWsFeedHandler::parse_raw_frame(msg);
+        let result = BybitWsFeedHandler::parse_raw_frame(msg, false);
         assert!(result.is_none(), "Expected None for binary, was {result:?}");
     }
 
@@ -2251,13 +3014,15 @@ mod tests {
             handler
                 .subscriptions
                 .pending_subscribe_topics()
-                .contains(&"publicTrade.BTCUSDT".to_string())
+                .iter()
+                .any(|i| i == "publicTrade.BTCUSDT")
         );
         assert!(
             !handler
                 .subscriptions
                 .pending_subscribe_topics()
-                .contains(&"orderbook.50.BTCUSDT".to_string())
+                .iter()
+                .any(|i| i == "orderbook.50.BTCUSDT")
         );
     }
 
@@ -2280,8 +3045,8 @@ mod tests {
         // Orderbook should be marked as failed (back to pending for retry)
         // Trade should remain pending (unaffected)
         let pending = handler.subscriptions.pending_subscribe_topics();
-        assert!(pending.contains(&"orderbook.50.BTCUSDT".to_string()));
-        assert!(pending.contains(&"publicTrade.BTCUSDT".to_string()));
+        assert!(pending.iter().any(|i| i == "orderbook.50.BTCUSDT"));
+        assert!(pending.iter().any(|i| i == "publicTrade.BTCUSDT"));
     }
 
     #[rstest]
@@ -2305,7 +3070,7 @@ mod tests {
 
         // Topic should still be in pending (mark_failure moves confirmed -> pending)
         let pending = handler.subscriptions.pending_subscribe_topics();
-        assert!(pending.contains(&"invalid.topic.BTCUSDT".to_string()));
+        assert!(pending.iter().any(|i| i == "invalid.topic.BTCUSDT"));
     }
 
     #[rstest]
@@ -2326,7 +3091,7 @@ mod tests {
         handler.handle_subscription_error(&resp);
 
         let pending = handler.subscriptions.pending_subscribe_topics();
-        assert!(!pending.contains(&"tickers.ETHUSDT".to_string()));
+        assert!(!pending.iter().any(|i| i == "tickers.ETHUSDT"));
         let symbols = handler.subscriptions.confirmed();
         let entry = symbols
             .get(&Ustr::from("tickers"))

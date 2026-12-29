@@ -34,7 +34,10 @@ use nautilus_common::{
         dst::time,
         runner::{get_data_event_sender, get_exec_event_sender},
     },
-    messages::{DataEvent, ExecutionEvent, execution::CancelOrder},
+    messages::{
+        DataEvent, ExecutionEvent,
+        execution::{CancelOrder, ModifyOrder, SubmitOrder},
+    },
     msgbus::{
         self, InstrumentSubscription, MessagingSwitchboard, TypedHandler,
         switchboard::get_instruments_pattern,
@@ -75,6 +78,7 @@ nautilus_actor!(StartupActor);
 #[derive(Clone, Debug, Default)]
 pub(crate) struct StartupMassStatusClientState {
     pub(crate) connected: Arc<AtomicBool>,
+    pub(crate) connect_count: Arc<AtomicUsize>,
     pub(crate) bulk_position_coverage_unavailable: Arc<AtomicBool>,
     pub(crate) disconnect_attempted: Arc<AtomicBool>,
     pub(crate) stops: Arc<AtomicUsize>,
@@ -83,12 +87,15 @@ pub(crate) struct StartupMassStatusClientState {
     pub(crate) mass_status_requested: Arc<AtomicBool>,
     pub(crate) mass_status_delay: Duration,
     pub(crate) mass_status_gate: Arc<Mutex<Option<tokio::sync::oneshot::Receiver<()>>>>,
+    pub(crate) disconnect_gate: Arc<Mutex<Option<tokio::sync::oneshot::Receiver<()>>>>,
     pub(crate) connect_account: Arc<Mutex<Option<AccountState>>>,
     pub(crate) connect_instrument: Arc<Mutex<Option<InstrumentAny>>>,
     pub(crate) recovered_instrument: Arc<Mutex<Option<InstrumentAny>>>,
     pub(crate) instrument_updates: Arc<AtomicUsize>,
     pub(crate) mass_status: Arc<Mutex<Option<ExecutionMassStatus>>>,
     pub(crate) registered_external_orders: Arc<Mutex<Vec<ClientOrderId>>>,
+    pub(crate) submitted_orders: Arc<Mutex<Vec<(ClientOrderId, UUID4)>>>,
+    pub(crate) modified_orders: Arc<Mutex<Vec<ClientOrderId>>>,
     pub(crate) cancel_orders_received: Arc<AtomicUsize>,
     pub(crate) cancel_orders_while_connected: Arc<AtomicBool>,
 }
@@ -276,6 +283,19 @@ impl ExecutionClient for StartupMassStatusExecutionClient {
         Ok(())
     }
 
+    fn submit_order(&self, cmd: SubmitOrder) -> anyhow::Result<()> {
+        self.state
+            .submitted_orders
+            .lock()
+            .push((cmd.client_order_id, cmd.command_id));
+        Ok(())
+    }
+
+    fn modify_order(&self, cmd: ModifyOrder) -> anyhow::Result<()> {
+        self.state.modified_orders.lock().push(cmd.client_order_id);
+        Ok(())
+    }
+
     fn cancel_order(&self, _cmd: CancelOrder) -> anyhow::Result<()> {
         self.state
             .cancel_orders_received
@@ -305,6 +325,7 @@ impl ExecutionClient for StartupMassStatusExecutionClient {
         }
 
         self.state.connected.store(true, Ordering::Relaxed);
+        self.state.connect_count.fetch_add(1, Ordering::Relaxed);
         Ok(())
     }
 
@@ -312,6 +333,12 @@ impl ExecutionClient for StartupMassStatusExecutionClient {
         self.state
             .disconnect_attempted
             .store(true, Ordering::Relaxed);
+
+        let gate = self.state.disconnect_gate.lock().take();
+        if let Some(gate) = gate {
+            gate.await?;
+        }
+
         self.state.connected.store(false, Ordering::Relaxed);
         Ok(())
     }

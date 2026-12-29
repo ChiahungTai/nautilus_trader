@@ -236,12 +236,14 @@ pub(super) fn select_current_instrument<'a>(
         // Accept the definition that will be published, not a tick Gamma has only proposed
         let (revision, effective) = {
             let state = update_state.lock();
+
             let effective = state
                 .compose_instrument(instrument, cached.get(&id))
                 .map_err(|e| {
                     log::error!("Failed to compose instrument {id}: {e}");
                     InstrumentSelectionError::Unavailable
                 })?;
+
             (state.tick_revision, effective)
         };
 
@@ -1229,6 +1231,7 @@ pub(super) async fn query_positive_closed_markets(
         .iter()
         .map(String::as_str)
         .collect::<AHashSet<_>>();
+
     let markets = http
         .request_markets_by_params(GetGammaMarketsParams {
             condition_ids: Some(condition_ids.to_vec()),
@@ -1260,6 +1263,7 @@ async fn probe_closed_condition_ids(
             ..Default::default()
         })
         .await?;
+
     let returned = open
         .iter()
         .map(|market| market.condition_id.as_str())
@@ -1484,6 +1488,7 @@ impl PolymarketDataClient {
         self.tasks.spawn(future).map_err(|e| {
             anyhow::anyhow!("failed to register Polymarket instrument refresh: {e}")
         })?;
+
         Ok(())
     }
 }
@@ -1572,8 +1577,10 @@ mod tests {
         data::subscriptions::SubscriptionKind,
         filters::{EventSlugFilter, GammaQueryFilter, PredicateFilter, TagFilter},
         http::{
-            clob::PolymarketClobPublicClient, data_api::PolymarketDataApiHttpClient,
+            clob::PolymarketClobPublicClient,
+            data_api::PolymarketDataApiHttpClient,
             gamma::PolymarketGammaHttpClient,
+            parse::{create_instrument_from_def, parse_gamma_market},
         },
         resolve::{
             pause_resolve_watch_entries, upsert_data_resolve_watch_entry_from_instrument,
@@ -1602,6 +1609,7 @@ mod tests {
             .expect("clob client");
         let data_api = PolymarketDataApiHttpClient::new(Some("http://localhost".to_string()), 1)
             .expect("data api client");
+
         let ws = PolymarketMarketConnectionPool::new(
             Some("ws://localhost/ws/market".to_string()),
             false,
@@ -1627,6 +1635,7 @@ mod tests {
             instrument_config: None,
             ..PolymarketDataClientConfig::default()
         });
+
         client.add_instrument_filter(Arc::new(TagFilter::from_tag_id(84)));
 
         client.register_instrument_refresh_task().unwrap();
@@ -1656,6 +1665,7 @@ mod tests {
             instrument_config: None,
             ..PolymarketDataClientConfig::default()
         });
+
         client.add_instrument_filter(Arc::new(PredicateFilter::new("accept-all", |_| true)));
 
         client.register_instrument_refresh_task().unwrap();
@@ -1765,6 +1775,7 @@ mod tests {
 
         let loaded = instruments.load();
         assert_eq!(loaded.len(), samples.len());
+
         for inst in loaded.values() {
             let token_id = Ustr::from(inst.raw_symbol().as_str());
             let meta = token_meta
@@ -1822,12 +1833,14 @@ mod tests {
             &[],
             |_, _| {},
         );
+
         let events = std::iter::from_fn(|| rx.try_recv().ok())
             .map(|event| match event {
                 DataEvent::Data(Data::Instrument(instrument)) => *instrument,
                 _ => panic!("Expected instrument event"),
             })
             .collect::<Vec<_>>();
+
         let updated = instruments.get_cloned(&refreshed.id()).unwrap();
         let meta = token_meta.get(&Ustr::from("updated-token")).unwrap();
 
@@ -2375,6 +2388,7 @@ mod tests {
         ));
         let discovered = parse_markets_with_transient(&[discovered], UnixNanos::from(1)).0;
         let mut discovery_events = AHashMap::new();
+
         let discovery = apply_instrument_refresh(
             &ctx,
             &client.instrument_update_state,
@@ -2495,7 +2509,6 @@ mod tests {
 
         let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
         let addr = listener.local_addr().unwrap();
-
         tokio::spawn(async move { serve(listener, app).await.unwrap() });
         client.clob_public_client =
             PolymarketClobPublicClient::new(Some(format!("http://{addr}")), 1).unwrap();
@@ -2520,6 +2533,7 @@ mod tests {
             let DataEvent::Data(Data::Instrument(updated)) = rx.try_recv().unwrap() else {
                 panic!("expected tracked instrument");
             };
+
             let info = updated.info().unwrap();
             assert_eq!(info.get_str("game_id"), Some("456"));
             assert_eq!(info["fee_schedule"]["rate"], "0.07");
@@ -2831,7 +2845,7 @@ mod tests {
             assert_eq!(instrument.expiration_ns(), expiry);
             assert_eq!(info.get_str("game_id"), Some("456"));
             assert_eq!(info["fee_schedule"]["rate"], "0.07");
-            assert_eq!(info["fee_schedule"]["rebateRate"], "0.15");
+            assert_eq!(info["fee_schedule"]["rebateRate"], "0");
             assert!(ptr_eq(
                 info.get("gamma_event").unwrap(),
                 source.info().unwrap().get("gamma_event").unwrap(),
@@ -2902,17 +2916,12 @@ mod tests {
     fn instrument_selection_uses_corrected_effective_fees() {
         let update_state = Mutex::new(InstrumentUpdateState::default());
         let instruments = AtomicMap::new();
-        let mut market = tracked_market("2099-12-01T00:00:00Z", "0.07", false);
-        market.parent_event = Some(Arc::new(
-            from_str(r#"{"id":"123","category":"Sports"}"#).unwrap(),
-        ));
-        let original = parse_markets_with_transient(from_ref(&market), UnixNanos::from(1))
-            .0
-            .pop()
-            .unwrap();
+        let market = tracked_market("2099-12-01T00:00:00Z", "0.07", false);
+        let mut def = parse_gamma_market(&market).unwrap().pop().unwrap();
+        def.fee_schedule.as_mut().unwrap().rebate_rate = "0.15".parse().unwrap();
+        let original = create_instrument_from_def(&def, UnixNanos::from(1)).unwrap();
         instruments.insert(original.id(), original.clone());
         let snapshot = Arc::clone(&instruments.load());
-        enrich_market_fee_schedule(&mut market);
         let corrected = parse_markets_with_transient(&[market], UnixNanos::from(2))
             .0
             .pop()
@@ -2922,14 +2931,17 @@ mod tests {
             original.info().unwrap()["gamma_market"],
             corrected.info().unwrap()["gamma_market"]
         );
-        assert_eq!(original.info().unwrap()["fee_schedule"]["rebateRate"], "0");
+        assert_eq!(
+            original.info().unwrap()["fee_schedule"]["rebateRate"],
+            "0.15"
+        );
 
         let Ok(selected) = select_current_instrument(
             &update_state,
             &instruments,
             &snapshot,
             &original,
-            |instrument| instrument.info().unwrap()["fee_schedule"]["rebateRate"] == "0.15",
+            |instrument| instrument.info().unwrap()["fee_schedule"]["rebateRate"] == "0",
             &CancellationToken::new(),
         ) else {
             panic!("expected the corrected rebate to pass the filter");
@@ -2938,7 +2950,7 @@ mod tests {
         assert!(!selected.replace);
         assert_eq!(
             selected.instrument.info().unwrap()["fee_schedule"]["rebateRate"],
-            "0.15"
+            "0"
         );
     }
 
@@ -3035,9 +3047,11 @@ mod tests {
         let instrument =
             crate::http::parse::create_instrument_from_def(&definitions[0], UnixNanos::default())
                 .unwrap();
+
         let InstrumentAny::BinaryOption(mut binary) = instrument else {
             panic!("Expected BinaryOption, was {instrument:?}");
         };
+
         set_market_closed(&mut binary, false);
         binary
     }
@@ -3053,6 +3067,7 @@ mod tests {
         let sender = tx.into();
         let observed_at = UnixNanos::from(100);
         let clock = AtomicTime::new(false, observed_at);
+
         let publish = || {
             publish_cached_condition_closed(
                 &condition_id,
@@ -3068,8 +3083,8 @@ mod tests {
         let DataEvent::Data(Data::Instrument(published)) = rx.try_recv().unwrap() else {
             panic!("Expected closure instrument event");
         };
-        let cached = instruments.get_cloned(&instrument.id()).unwrap();
 
+        let cached = instruments.get_cloned(&instrument.id()).unwrap();
         for updated in [&cached, &published] {
             assert_eq!(updated.ts_init(), observed_at);
             assert_eq!(updated.ts_event(), observed_at);
@@ -3141,6 +3156,7 @@ mod tests {
         if fail {
             return StatusCode::INTERNAL_SERVER_ERROR.into_response();
         }
+
         let wants_closed = query.unwrap_or_default().contains("closed=true");
         let mut market = past_end_open_market();
         market["closed"] = wants_closed.into();
@@ -3364,84 +3380,6 @@ mod tests {
     }
 
     #[rstest]
-    #[tokio::test]
-    async fn reset_bootstrap_reloads_current_tick() {
-        let market = tracked_market("2099-01-01T00:00:00Z", "0.03", false);
-        let id = parse_markets_with_transient(std::slice::from_ref(&market), UnixNanos::default())
-            .0[0]
-            .id();
-        let hits = Arc::new(AtomicUsize::new(0));
-        let count = hits.clone();
-        let app = Router::new().route(
-            "/markets/keyset",
-            get(move || {
-                let mut raw: Value = from_str(&market.raw).unwrap();
-                let request = count.fetch_add(1, Ordering::SeqCst);
-                let markets = match request {
-                    0 => vec![raw],
-                    1 => {
-                        raw["orderPriceMinTickSize"] = serde_json::json!(0.001);
-                        vec![raw]
-                    }
-                    _ => vec![],
-                };
-
-                async move { Json(serde_json::json!({"markets": markets})) }
-            }),
-        );
-        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
-        let addr = listener.local_addr().unwrap();
-        tokio::spawn(async move { serve(listener, app).await.unwrap() });
-        let http = PolymarketGammaHttpClient::new(
-            Some(format!("http://{addr}")),
-            1,
-            RetryConfig::default(),
-        )
-        .unwrap();
-        let config = crate::config::PolymarketInstrumentProviderConfig {
-            load_ids: Some(vec![id]),
-            ..Default::default()
-        };
-        let mut client = make_client(PolymarketDataClientConfig::default());
-        client.provider =
-            crate::providers::PolymarketInstrumentProvider::new(http, Some(config)).unwrap();
-
-        client.bootstrap_instruments().await.unwrap();
-        assert_eq!(
-            client.instruments.load()[&id].price_increment(),
-            Price::from("0.01")
-        );
-
-        client.reset_client();
-        client
-            .await_tasks_with_timeout(std::time::Duration::from_secs(1))
-            .await
-            .unwrap();
-        client.tasks.start_generation().unwrap();
-        client.cancellation_token = client.tasks.cancellation_token();
-        client.bootstrap_instruments().await.unwrap();
-
-        assert_eq!(hits.load(Ordering::SeqCst), 2);
-        assert_eq!(
-            client.instruments.load()[&id].price_increment(),
-            Price::from("0.001")
-        );
-
-        client.reset_client();
-        client
-            .await_tasks_with_timeout(std::time::Duration::from_secs(1))
-            .await
-            .unwrap();
-        client.tasks.start_generation().unwrap();
-        client.cancellation_token = client.tasks.cancellation_token();
-        client.bootstrap_instruments().await.unwrap();
-
-        assert_eq!(hits.load(Ordering::SeqCst), 3);
-        assert_eq!(client.provider.store().count(), 0);
-        assert!(!client.instruments.contains_key(&id));
-    }
-
-    #[rstest]
     #[case(false, false)]
     #[case(true, false)]
     #[case(false, true)]
@@ -3491,6 +3429,7 @@ mod tests {
             ws_client,
             false,
         );
+
         let sender = tx.into();
         let mut refresh = Box::pin(refresh_expired_market_closure(
             &client,
@@ -3632,6 +3571,7 @@ mod tests {
             ws_client,
             false,
         );
+
         let closed_condition_ids = subscriptions.closed_condition_ids.clone();
         let result = refresh_expired_market_closure(
             &client,

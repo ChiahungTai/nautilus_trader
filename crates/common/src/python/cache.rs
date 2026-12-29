@@ -23,9 +23,8 @@ use nautilus_core::python::to_pyvalue_err;
 use nautilus_model::defi::{Pool, PoolProfiler};
 use nautilus_model::{
     data::{
-        Bar, BarType, CustomData, DataType, FundingRateUpdate, InstrumentClose, InstrumentStatus,
-        QuoteTick, TradeTick, YieldCurve,
-        prices::{IndexPriceUpdate, MarkPriceUpdate},
+        Bar, BarType, CustomData, DataType, FundingRateUpdate, IndexPriceUpdate, InstrumentClose,
+        InstrumentStatus, MarkPriceUpdate, QuoteTick, TradeTick, YieldCurve,
     },
     enums::{AggregationSource, OmsType, OrderSide, PositionSide, PriceType},
     identifiers::{
@@ -38,6 +37,7 @@ use nautilus_model::{
     position::Position,
     python::{
         account::account_any_to_pyobject,
+        data::PyNautilusDataType,
         instruments::{instrument_any_to_pyobject, pyobject_to_instrument_any},
         orders::{order_any_to_pyobject, pyobject_to_order_any},
     },
@@ -69,13 +69,13 @@ pub fn get_global_cache_database_factory_registry() -> &'static CacheDatabaseFac
 /// This wrapper holds an `Rc<RefCell<Cache>>` allowing actors to share
 /// the same cache instance. All methods delegate to the underlying cache.
 #[allow(non_camel_case_types)]
+#[pyo3_stub_gen::derive::gen_stub_pyclass(module = "nautilus_trader.common")]
 #[pyo3::pyclass(
     module = "nautilus_trader.common",
     name = "Cache",
     unsendable,
     from_py_object
 )]
-#[pyo3_stub_gen::derive::gen_stub_pyclass(module = "nautilus_trader.common")]
 #[derive(Clone, Debug)]
 pub struct PyCache(Rc<RefCell<Cache>>);
 
@@ -93,8 +93,8 @@ impl PyCache {
     }
 }
 
-#[pymethods]
 #[pyo3_stub_gen::derive::gen_stub_pymethods]
+#[pymethods]
 impl PyCache {
     #[new]
     #[pyo3(signature = (config=None))]
@@ -491,8 +491,7 @@ impl PyCache {
     /// Returns `(bid_price, bid_size, ask_price, ask_size)`, or `None` if the book is
     /// missing, empty, or one-sided.
     ///
-    /// For L3 books, each size is the first order's size at the best level, not the
-    /// aggregate level size, consistent with the order book's best-size getters.
+    /// For L3 books, each size is the first order's size at the best level.
     ///
     /// Prefer this over `order_book()` in hot paths that only need top-of-book values, since
     /// `order_book()` clones the full book and its cost scales with depth.
@@ -503,11 +502,13 @@ impl PyCache {
     ) -> Option<(Price, Quantity, Price, Quantity)> {
         let cache = self.0.borrow();
         let book = cache.order_book(&instrument_id)?;
+        let bid = book.bids(Some(1)).next()?;
+        let ask = book.asks(Some(1)).next()?;
         Some((
-            book.best_bid_price()?,
-            book.best_bid_size()?,
-            book.best_ask_price()?,
-            book.best_ask_size()?,
+            bid.price.value,
+            bid.first()?.size,
+            ask.price.value,
+            ask.first()?.size,
         ))
     }
 
@@ -662,6 +663,7 @@ impl PyCache {
                 }
             }
         }
+
         Ok(py_instruments)
     }
 
@@ -1509,6 +1511,7 @@ mod tests {
         if let Some(side) = side {
             book.add(book_order(side, "0.70000", "10", 1), 0, 1, 1.into());
         }
+
         let mut cache = Cache::default();
         cache.add_order_book(book).unwrap();
         let cache = PyCache::from_rc(Rc::new(RefCell::new(cache)));
@@ -1542,12 +1545,14 @@ mod tests {
             let original = py_cache
                 .call_method1(py, "top_of_book", (instrument_id,))
                 .unwrap();
+
             let expected = (
                 Price::from("0.70000"),
                 Quantity::from("10"),
                 Price::from("0.70010"),
                 Quantity::from("20"),
             );
+
             assert_eq!(
                 original
                     .extract::<(Price, Quantity, Price, Quantity)>(py)
@@ -1571,6 +1576,7 @@ mod tests {
                     4.into(),
                 );
             }
+
             let updated = py_cache
                 .call_method1(py, "top_of_book", (instrument_id,))
                 .unwrap()
@@ -1614,14 +1620,14 @@ mod tests {
         let first_ask = book_order(OrderSide::Sell, "0.70010", "20", 3);
         book.add(first_bid, 0, 1, 1.into());
         book.add(
-            book_order(OrderSide::Buy, "0.70000", "30", 2),
+            book_order(OrderSide::Buy, "0.700000", "30", 2),
             0,
             2,
             2.into(),
         );
         book.add(first_ask, 0, 3, 3.into());
         book.add(
-            book_order(OrderSide::Sell, "0.70010", "40", 4),
+            book_order(OrderSide::Sell, "0.700100", "40", 4),
             0,
             4,
             4.into(),
@@ -1646,15 +1652,12 @@ mod tests {
             book.delete(first_bid, 0, 5, 5.into());
             book.delete(first_ask, 0, 6, 6.into());
         }
-        assert_eq!(
-            cache.py_top_of_book(instrument_id),
-            Some((
-                Price::from("0.70000"),
-                Quantity::from("30"),
-                Price::from("0.70010"),
-                Quantity::from("40"),
-            ))
-        );
+
+        let (bid, bid_size, ask, ask_size) = cache.py_top_of_book(instrument_id).unwrap();
+        assert_eq!(bid.to_string(), "0.70000");
+        assert_eq!(bid_size, Quantity::from("30"));
+        assert_eq!(ask.to_string(), "0.70010");
+        assert_eq!(ask_size, Quantity::from("40"));
     }
 
     fn create_order_list() -> OrderList {
@@ -1691,6 +1694,7 @@ mod tests {
     #[rstest]
     fn test_add_instrument_close_replaces_existing() {
         let first = stub_instrument_close();
+
         let replacement = InstrumentClose::new(
             first.instrument_id,
             Price::from("0.00000"),
@@ -1698,6 +1702,7 @@ mod tests {
             UnixNanos::from(3_u64),
             UnixNanos::from(4_u64),
         );
+
         let mut py_cache = PyCache::from_rc(Rc::new(RefCell::new(Cache::default())));
 
         py_cache.py_add_instrument_close(first).unwrap();
@@ -1712,6 +1717,7 @@ mod tests {
     #[rstest]
     fn test_py_cache_constructor_returns_value_error_for_invalid_config() {
         Python::initialize();
+
         let config = CacheConfig {
             data_capacity: 0,
             ..Default::default()
@@ -1725,6 +1731,7 @@ mod tests {
     #[rstest]
     fn test_native_cache_binding_returns_value_error_for_invalid_config() {
         Python::initialize();
+
         let config = CacheConfig {
             bar_capacity: 0,
             ..Default::default()
@@ -1737,8 +1744,8 @@ mod tests {
 }
 
 #[cfg(feature = "defi")]
-#[pymethods]
 #[pyo3_stub_gen::derive::gen_stub_pymethods]
+#[pymethods]
 impl PyCache {
     #[pyo3(name = "pool")]
     fn py_pool(&self, instrument_id: InstrumentId) -> Option<Pool> {
@@ -1757,8 +1764,8 @@ impl PyCache {
     }
 }
 
-#[pymethods]
 #[pyo3_stub_gen::derive::gen_stub_pymethods]
+#[pymethods]
 impl CacheConfig {
     /// Configuration for `Cache` instances.
     #[new]
@@ -1776,6 +1783,8 @@ impl CacheConfig {
         bar_capacity=None,
         save_market_data=None,
         persist_account_events=None,
+        *,
+        market_data_types=None,
     ))]
     fn py_new(
         encoding: Option<SerializationEncoding>,
@@ -1790,6 +1799,7 @@ impl CacheConfig {
         bar_capacity: Option<usize>,
         save_market_data: Option<bool>,
         persist_account_events: Option<bool>,
+        market_data_types: Option<Vec<PyRef<'_, PyNautilusDataType>>>,
     ) -> PyResult<Self> {
         let config = Self {
             encoding: encoding.unwrap_or_default(),
@@ -1804,7 +1814,10 @@ impl CacheConfig {
             bar_capacity: bar_capacity.unwrap_or(10_000),
             persist_account_events: persist_account_events.unwrap_or(true),
             save_market_data: save_market_data.unwrap_or(false),
+            market_data_types: market_data_types
+                .map(|types| types.iter().map(|data_type| data_type.inner()).collect()),
         };
+
         config.validate().map_err(config_error_to_pyvalue_err)?;
         Ok(config)
     }
@@ -1875,6 +1888,13 @@ impl CacheConfig {
     #[getter]
     fn save_market_data(&self) -> bool {
         self.save_market_data
+    }
+
+    #[getter]
+    fn market_data_types(&self) -> Option<Vec<PyNautilusDataType>> {
+        self.market_data_types
+            .clone()
+            .map(|types| types.into_iter().map(PyNautilusDataType::new).collect())
     }
 }
 
@@ -2351,8 +2371,8 @@ impl Cache {
 
     /// Adds the `position` to the cache.
     ///
-    /// For `OmsType.Unspecified`, IDs matching `{instrument_id}-{strategy_id}` resolve to
-    /// `OmsType.Netting`. Other IDs retain the supplied OMS type.
+    /// With `OmsType.Unspecified`, the cache infers `OmsType.Netting` for IDs matching
+    /// `{instrument_id}-{strategy_id}` or the account-scoped EXTERNAL NETTING ID.
     ///
     /// Persistence failures are logged without failing the operation.
     ///
@@ -2380,6 +2400,10 @@ impl Cache {
     /// so snapshot size stays independent of the fills applied to the position ID. The copy
     /// encodes only when a consumer asks for the bytes, so this call stays off the encode path
     /// unless a backing database has to persist the frame.
+    ///
+    /// Adds no frame when the last one already archives the closed cycle in `position`, but writes
+    /// that frame to the backing again. A backing can hold both after it stores the frame but not
+    /// the position that replaces the cycle.
     ///
     /// Persistence failures are logged without failing the operation.
     ///
@@ -3423,6 +3447,8 @@ impl Cache {
     /// otherwise `p`, rounded half-even if necessary. The fallback applies when the precision
     /// limit or raw range rules out `p + 1`, and when `p` is the maximum float precision (16),
     /// so a midpoint of a float-convertible quote stays float-convertible.
+    ///
+    /// For `Index`, returns the most recently added index price update's value, or `None` if absent.
     #[pyo3(name = "price")]
     fn py_price(&self, instrument_id: InstrumentId, price_type: PriceType) -> Option<Price> {
         self.price(&instrument_id, price_type)

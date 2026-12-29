@@ -75,7 +75,7 @@ if [ -z "$changed_files" ]; then
 fi
 
 # Workspace-level files that affect all crates
-if echo "$changed_files" | grep -qE '^(Cargo\.toml|Cargo\.lock|clippy\.toml|rust-toolchain\.toml|\.cargo/config\.toml|scripts/cargo-features\.bash)'; then
+if grep -qE '^(Cargo\.toml|Cargo\.lock|clippy\.toml|rust-toolchain\.toml|\.cargo/config\.toml|scripts/cargo-features\.bash)' <<< "$changed_files"; then
   run_full
 fi
 
@@ -111,6 +111,12 @@ done
 # Unrecognized Rust input paths
 if [ ${#seen_list[@]} -eq 0 ]; then
   run_full
+fi
+
+# The stub generator uses the Python binding crate's feature flags.
+if [[ " $seen " == *" nautilus-pyo3-stubgen "* && " $seen " != *" nautilus-pyo3 "* ]]; then
+  seen="$seen nautilus-pyo3"
+  seen_list+=("nautilus-pyo3")
 fi
 
 # Build package args and resolve applicable features per package

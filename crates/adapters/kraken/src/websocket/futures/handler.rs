@@ -29,7 +29,7 @@ use nautilus_network::{
     websocket::{SubscriptionState, WebSocketClient},
 };
 use serde::Deserialize;
-use serde_json::Value;
+use serde_json::{Value, value::RawValue};
 use tokio_tungstenite::tungstenite::Message;
 use ustr::Ustr;
 
@@ -37,9 +37,9 @@ use super::{
     book::{BookCommand, BookMessage, BookStream, BookSubscriptions},
     messages::{
         KrakenFuturesBookDelta, KrakenFuturesBookSnapshot, KrakenFuturesChannel,
-        KrakenFuturesFillsDelta, KrakenFuturesMessageType, KrakenFuturesOpenOrdersCancel,
-        KrakenFuturesOpenOrdersDelta, KrakenFuturesTickerData, KrakenFuturesTradeData,
-        KrakenFuturesWsMessage, classify_futures_message,
+        KrakenFuturesFillsDelta, KrakenFuturesMessageType, KrakenFuturesOpenOrder,
+        KrakenFuturesOpenOrdersCancel, KrakenFuturesOpenOrdersDelta, KrakenFuturesTickerData,
+        KrakenFuturesTradeData, KrakenFuturesWsMessage, classify_futures_message,
     },
 };
 use crate::common::consts::KRAKEN_RATE_LIMIT_KEY_SUBSCRIPTION;
@@ -79,6 +79,7 @@ pub struct FuturesFeedHandler {
     raw_rx: Incoming,
     subscriptions: SubscriptionState,
     pending_messages: VecDeque<KrakenFuturesWsMessage>,
+    fills_ready: bool,
     book_channels: Option<BookChannels>,
     books: BookSubscriptions,
 }
@@ -121,6 +122,7 @@ impl FuturesFeedHandler {
             raw_rx,
             subscriptions,
             pending_messages: VecDeque::new(),
+            fills_ready: false,
             book_channels: None,
             books: BookSubscriptions::default(),
         }
@@ -136,6 +138,10 @@ impl FuturesFeedHandler {
 
     pub(super) fn book_stream(&self, msg: &KrakenFuturesWsMessage) -> Option<BookStream> {
         self.books.stream(msg).cloned()
+    }
+
+    pub(super) const fn fills_ready(&self) -> bool {
+        self.fills_ready
     }
 
     pub fn is_stopped(&self) -> bool {
@@ -257,6 +263,8 @@ impl FuturesFeedHandler {
                     };
 
                     if text == RECONNECTED {
+                        self.fills_ready = false;
+
                         log::debug!("Received WebSocket reconnected signal");
                         if let Some(epoch) = epoch {
                             self.books.reconnect(epoch, self.inner.as_ref());
@@ -264,9 +272,8 @@ impl FuturesFeedHandler {
                         return Some(KrakenFuturesWsMessage::Reconnected);
                     }
 
-                    let current_book_epoch =
-                        self.book_channels.is_none() || epoch == Some(self.books.epoch());
-                    self.parse_message(text, current_book_epoch);
+                    let current_epoch = epoch.is_none_or(|epoch| epoch == self.books.epoch());
+                    self.parse_message(text, current_epoch);
 
                     if let Some(msg) = self.pending_messages.pop_front() {
                         return Some(msg);
@@ -308,7 +315,7 @@ impl FuturesFeedHandler {
         }
     }
 
-    fn parse_message(&mut self, text: &str, current_book_epoch: bool) {
+    fn parse_message(&mut self, text: &str, current_epoch: bool) {
         let value: Value = match serde_json::from_str(text) {
             Ok(v) => v,
             Err(e) => {
@@ -319,6 +326,7 @@ impl FuturesFeedHandler {
 
         let kind = classify_futures_message(&value);
 
+        let current_book_epoch = self.book_channels.is_none() || current_epoch;
         if !current_book_epoch
             && (value["feed"] == "book" || matches!(kind, KrakenFuturesMessageType::BookSnapshot))
         {
@@ -327,9 +335,7 @@ impl FuturesFeedHandler {
 
         match kind {
             KrakenFuturesMessageType::OpenOrdersSnapshot => {
-                log::debug!(
-                    "Skipping open_orders_snapshot (REST reconciliation handles initial state)"
-                );
+                self.handle_open_orders_snapshot_text(text);
             }
             KrakenFuturesMessageType::OpenOrdersCancel => {
                 self.handle_open_orders_cancel_text(text);
@@ -337,9 +343,14 @@ impl FuturesFeedHandler {
             KrakenFuturesMessageType::OpenOrdersDelta => {
                 self.handle_open_orders_delta_text(text);
             }
-            KrakenFuturesMessageType::FillsSnapshot => {
+            KrakenFuturesMessageType::FillsSnapshot
+                if current_epoch && value["fills"].is_array() =>
+            {
+                self.fills_ready = true;
+
                 log::debug!("Skipping fills_snapshot (REST reconciliation handles initial state)");
             }
+            KrakenFuturesMessageType::FillsSnapshot => {}
             KrakenFuturesMessageType::FillsDelta => {
                 self.handle_fills_delta_text(text);
             }
@@ -513,6 +524,40 @@ impl FuturesFeedHandler {
 
         self.pending_messages
             .push_back(KrakenFuturesWsMessage::BookDelta(delta));
+    }
+
+    fn handle_open_orders_snapshot_text(&mut self, text: &str) {
+        #[derive(Deserialize)]
+        struct OpenOrdersSnapshot<'a> {
+            #[serde(borrow)]
+            orders: Vec<&'a RawValue>,
+        }
+
+        let snapshot = match serde_json::from_str::<OpenOrdersSnapshot<'_>>(text) {
+            Ok(s) => s,
+            Err(e) => {
+                log::warn!("Failed to parse open_orders snapshot: {e}");
+                return;
+            }
+        };
+
+        // Rows decode one by one, so an unreadable row does not cost the other orders their cancels
+        let mut orders = Vec::with_capacity(snapshot.orders.len());
+
+        for row in snapshot.orders {
+            match serde_json::from_str::<KrakenFuturesOpenOrder>(row.get()) {
+                Ok(order) => orders.push(order),
+                Err(e) => log::warn!("Skipping unreadable open_orders snapshot order: {e}: {row}"),
+            }
+        }
+
+        log::debug!(
+            "Received open_orders snapshot: order_count={}",
+            orders.len()
+        );
+
+        self.pending_messages
+            .push_back(KrakenFuturesWsMessage::OpenOrdersSnapshot(orders));
     }
 
     fn handle_open_orders_delta_text(&mut self, text: &str) {
@@ -737,9 +782,11 @@ mod tests {
 
         assert_eq!(handler.pending_messages.len(), 1);
         let msg = handler.pending_messages.pop_front().unwrap();
+
         let KrakenFuturesWsMessage::Ticker(ticker) = msg else {
             panic!("Expected Ticker message, was {msg:?}");
         };
+
         assert_eq!(ticker.product_id, Ustr::from("PI_XBTUSD"));
         assert_eq!(ticker.bid, Some(dec!(21978.5)));
         assert_eq!(ticker.ask, Some(dec!(21987)));
@@ -757,9 +804,11 @@ mod tests {
 
         assert_eq!(handler.pending_messages.len(), 1);
         let msg = handler.pending_messages.pop_front().unwrap();
+
         let KrakenFuturesWsMessage::Trade(trade) = msg else {
             panic!("Expected Trade message, was {msg:?}");
         };
+
         assert_eq!(trade.product_id, Ustr::from("PI_XBTUSD"));
         assert_eq!(trade.price, dec!(34969.5));
         assert_eq!(trade.qty, dec!(15000));
@@ -826,9 +875,11 @@ mod tests {
 
         assert_eq!(handler.pending_messages.len(), 1);
         let msg = handler.pending_messages.pop_front().unwrap();
+
         let KrakenFuturesWsMessage::BookSnapshot(snapshot) = msg else {
             panic!("Expected BookSnapshot message, was {msg:?}");
         };
+
         assert_eq!(snapshot.product_id, Ustr::from("PI_XBTUSD"));
         assert_eq!(snapshot.bids.len(), 2);
         assert_eq!(snapshot.asks.len(), 2);
@@ -859,9 +910,11 @@ mod tests {
 
         assert_eq!(handler.pending_messages.len(), 1);
         let msg = handler.pending_messages.pop_front().unwrap();
+
         let KrakenFuturesWsMessage::BookDelta(delta) = msg else {
             panic!("Expected BookDelta message, was {msg:?}");
         };
+
         assert_eq!(delta.product_id, Ustr::from("PI_XBTUSD"));
         assert_eq!(delta.price, dec!(34981));
     }
@@ -876,9 +929,11 @@ mod tests {
         handler.parse_message(json, true);
 
         let message = handler.pending_messages.pop_front().unwrap();
+
         let KrakenFuturesWsMessage::BookDelta(delta) = message else {
             panic!("Expected BookDelta message, was {message:?}");
         };
+
         assert_eq!(delta.price, dec!(123456789.123456789));
         assert_eq!(delta.qty, dec!(0.1234567890123456789012345678));
     }
@@ -896,6 +951,38 @@ mod tests {
         );
     }
 
+    /// An order the client cannot read is left out alone, so the others keep the fields their
+    /// cancel-only messages need.
+    #[rstest]
+    #[case::all_readable("", "", 3)]
+    #[case::missing_size(r#""qty": 12,"#, "", 2)]
+    #[case::unknown_type(r#""type": "trailing_stop""#, r#""type": "fok""#, 2)]
+    fn test_parse_open_orders_snapshot_keeps_the_orders_beside_an_unreadable_one(
+        #[case] original: &str,
+        #[case] replacement: &str,
+        #[case] expected: usize,
+    ) {
+        let mut handler = create_test_handler();
+        let json =
+            include_str!("../../../test_data/ws_futures_open_orders_snapshot_trailing_stop.json");
+        assert!(json.contains(original));
+
+        handler.parse_message(&json.replacen(original, replacement, 1), true);
+
+        assert_eq!(handler.pending_messages.len(), 1);
+        let msg = handler.pending_messages.pop_front().unwrap();
+
+        let KrakenFuturesWsMessage::OpenOrdersSnapshot(orders) = msg else {
+            panic!("Expected OpenOrdersSnapshot message, was {msg:?}");
+        };
+
+        assert_eq!(orders.len(), expected);
+        assert_eq!(
+            orders.last().unwrap().order_id,
+            "7a2f793e-26f3-4987-a938-56d296a11560",
+        );
+    }
+
     #[rstest]
     fn test_parse_open_orders_cancel_emits_cancel() {
         let mut handler = create_test_handler();
@@ -905,9 +992,11 @@ mod tests {
 
         assert_eq!(handler.pending_messages.len(), 1);
         let msg = handler.pending_messages.pop_front().unwrap();
+
         let KrakenFuturesWsMessage::OpenOrdersCancel(cancel) = msg else {
             panic!("Expected OpenOrdersCancel message, was {msg:?}");
         };
+
         assert_eq!(cancel.order_id, "660c6b23-8007-48c1-a7c9-4893f4572e8c");
         assert!(cancel.is_cancel);
     }
@@ -921,9 +1010,11 @@ mod tests {
 
         assert_eq!(handler.pending_messages.len(), 1);
         let msg = handler.pending_messages.pop_front().unwrap();
+
         let KrakenFuturesWsMessage::OpenOrdersDelta(delta) = msg else {
             panic!("Expected OpenOrdersDelta message, was {msg:?}");
         };
+
         assert_eq!(delta.order.instrument, Ustr::from("PI_XBTUSD"));
         assert!(!delta.is_cancel);
     }
@@ -937,9 +1028,11 @@ mod tests {
 
         assert_eq!(handler.pending_messages.len(), 1);
         let msg = handler.pending_messages.pop_front().unwrap();
+
         let KrakenFuturesWsMessage::FillsDelta(fills) = msg else {
             panic!("Expected FillsDelta message, was {msg:?}");
         };
+
         assert_eq!(fills.fills.len(), 1);
         assert_eq!(
             fills.fills[0].fill_id,
@@ -956,9 +1049,11 @@ mod tests {
 
         assert_eq!(handler.pending_messages.len(), 1);
         let msg = handler.pending_messages.pop_front().unwrap();
+
         let KrakenFuturesWsMessage::Challenge(challenge) = msg else {
             panic!("Expected Challenge message, was {msg:?}");
         };
+
         assert_eq!(challenge, "server-challenge-abc");
     }
 

@@ -30,13 +30,16 @@ use nautilus_common::{
         register_python_exec_algorithm_endpoint,
     },
 };
-use nautilus_model::identifiers::{
-    ActorId, ComponentId, ExecAlgorithmId, StrategyId, normalize_order_id_tag,
+use nautilus_model::{
+    enums::OmsType,
+    identifiers::{ActorId, ComponentId, ExecAlgorithmId, StrategyId, normalize_order_id_tag},
 };
 use nautilus_trading::{
     ImportableControllerConfig, ImportableStrategyConfig,
     python::{
-        algorithm::{PyExecutionAlgorithm, PyExecutionAlgorithmInner},
+        algorithm::{
+            PyExecutionAlgorithm, PyExecutionAlgorithmInner, PySplitAlgorithm, PyTwapAlgorithm,
+        },
         strategy::{PyStrategy, PyStrategyInner},
     },
 };
@@ -258,7 +261,28 @@ impl Trader {
         &mut self,
         strategy: &Py<PyAny>,
     ) -> anyhow::Result<StrategyId> {
-        let strategy_id = Python::attach(|py| -> anyhow::Result<StrategyId> {
+        let oms_type = Python::attach(|py| -> PyResult<_> {
+            strategy
+                .bind(py)
+                .getattr_opt("config")?
+                .as_ref()
+                .map_or(Ok(None), extract_strategy_oms_type)
+        })?;
+
+        self.commit_python_strategy_instance_with_oms_type(strategy, oms_type)
+    }
+
+    /// Commits a prepared Python strategy with an OMS type already read from its config.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if the strategy cannot be identified, registered, or tracked.
+    pub fn commit_python_strategy_instance_with_oms_type(
+        &mut self,
+        strategy: &Py<PyAny>,
+        oms_type: Option<OmsType>,
+    ) -> anyhow::Result<StrategyId> {
+        let strategy_id = Python::attach(|py| -> anyhow::Result<_> {
             Ok(strategy
                 .bind(py)
                 .extract::<PyRef<PyStrategy>>()
@@ -270,7 +294,8 @@ impl Trader {
         let component_id = ComponentId::from(strategy_id);
         self.ensure_component_id_available(component_id)?;
 
-        if let Err(e) = self.register_python_strategy_components(strategy, strategy_id) {
+        let oms_type = self.prepare_strategy_oms_type(strategy_id, oms_type)?;
+        if let Err(e) = self.register_python_strategy_components(strategy, strategy_id, oms_type) {
             // Leave no clock, registry entry, or wrapper behind from a failed attempt
             self.release_component(component_id);
             return Err(e);
@@ -287,6 +312,7 @@ impl Trader {
         &mut self,
         strategy: &Py<PyAny>,
         strategy_id: StrategyId,
+        oms_type: Option<OmsType>,
     ) -> anyhow::Result<()> {
         let clock = self.create_component_clock(ComponentId::from(strategy_id));
         let trader_id = self.trader_id;
@@ -321,7 +347,7 @@ impl Trader {
             Ok(())
         })?;
 
-        self.add_strategy_id_with_subscriptions::<PyStrategyInner>(strategy_id)
+        self.track_strategy::<PyStrategyInner>(strategy_id, oms_type)
     }
 
     /// Adds a constructed [`PyExecutionAlgorithm`] instance to the trader.
@@ -427,9 +453,38 @@ impl Trader {
         self.add_exec_algorithm_id_for_lifecycle(exec_algorithm_id)?;
 
         // Registered once tracking has succeeded, so a rolled back attempt leaves no endpoint
-        register_python_exec_algorithm_endpoint(exec_algorithm_id);
+        register_python_exec_algorithm_endpoint(
+            exec_algorithm_id,
+            nautilus_trading::algorithm::deny_inactive_actor_command,
+        );
 
         Ok(())
+    }
+
+    /// Adds a SPLIT or TWAP execution algorithm which Python constructed.
+    ///
+    /// Returns `false` without registering anything when `exec_algorithm` is neither.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if the instance is already registered or [`Self::add_exec_algorithm`]
+    /// rejects the algorithm.
+    pub fn add_native_exec_algorithm_instance(
+        &mut self,
+        exec_algorithm: &Bound<'_, PyAny>,
+    ) -> PyResult<bool> {
+        if let Ok(split) = exec_algorithm.cast::<PySplitAlgorithm>() {
+            split
+                .try_borrow_mut()?
+                .register(|algorithm| self.add_exec_algorithm(algorithm))?;
+        } else if let Ok(twap) = exec_algorithm.cast::<PyTwapAlgorithm>() {
+            twap.try_borrow_mut()?
+                .register(|algorithm| self.add_exec_algorithm(algorithm))?;
+        } else {
+            return Ok(false);
+        }
+
+        Ok(true)
     }
 
     /// Gives `actor` its component clock and registers it in the global component, actor, and
@@ -634,6 +689,18 @@ fn config_value_to_py<'py>(
     Ok(PyModule::import(py, "json")?
         .call_method("loads", (json_str,), None)?
         .into_any())
+}
+
+/// Reads the optional OMS mode from a Python strategy config.
+///
+/// # Errors
+///
+/// Returns an error if the property raises an exception other than `AttributeError` or the
+/// value is neither an `OmsType` nor `None`.
+pub fn extract_strategy_oms_type(config: &Bound<'_, PyAny>) -> PyResult<Option<OmsType>> {
+    config
+        .getattr_opt("oms_type")?
+        .map_or(Ok(None), |value| value.extract().map_err(Into::into))
 }
 
 fn configure_py_strategy(

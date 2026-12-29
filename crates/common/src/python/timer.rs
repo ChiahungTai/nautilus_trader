@@ -29,8 +29,8 @@ use ustr::Ustr;
 
 use crate::timer::TimeEvent;
 
-#[pymethods]
 #[pyo3_stub_gen::derive::gen_stub_pymethods]
+#[pymethods]
 impl TimeEvent {
     /// Represents a named timer event.
     ///
@@ -148,9 +148,7 @@ mod tests {
     };
 
     #[pyfunction]
-    const fn receive_event(_py: Python, _event: TimeEvent) {
-        // TODO: Assert the length of a handler vec
-    }
+    const fn receive_event(_py: Python, _event: TimeEvent) {}
 
     #[derive(Debug)]
     struct TestTimeEventSender;
@@ -166,6 +164,7 @@ mod tests {
         set_time_event_sender(Arc::new(TestTimeEventSender));
 
         Python::initialize();
+
         let callback = Python::attach(|py| {
             let callable = wrap_pyfunction!(receive_event, py).unwrap();
             let callable = callable.into_py_any_unwrap(py);
@@ -178,6 +177,7 @@ mod tests {
         let interval_ns = NonZeroU64::new(100 * NANOSECONDS_IN_MILLISECOND).unwrap();
 
         let test_sender = Arc::new(TestTimeEventSender);
+
         let mut timer = LiveTimer::new(
             "TEST_TIMER".into(),
             interval_ns,
@@ -204,6 +204,7 @@ mod tests {
         set_time_event_sender(Arc::new(TestTimeEventSender));
 
         Python::initialize();
+
         let callback = Python::attach(|py| {
             let callable = wrap_pyfunction!(receive_event, py).unwrap();
             let callable = callable.into_py_any_unwrap(py);
@@ -217,6 +218,7 @@ mod tests {
         let stop_time = start_time + DurationNanos::from_millis(500);
 
         let test_sender = Arc::new(TestTimeEventSender);
+
         let mut timer = LiveTimer::new(
             "TEST_TIMER".into(),
             interval_ns,
@@ -242,6 +244,7 @@ mod tests {
         set_time_event_sender(Arc::new(TestTimeEventSender));
 
         Python::initialize();
+
         let callback = Python::attach(|py| {
             let callable = wrap_pyfunction!(receive_event, py).unwrap();
             let callable = callable.into_py_any_unwrap(py);
@@ -255,6 +258,7 @@ mod tests {
         let stop_time = clock.get_time_ns();
 
         let test_sender = Arc::new(TestTimeEventSender);
+
         let mut timer = LiveTimer::new(
             "TEST_TIMER".into(),
             interval_ns,

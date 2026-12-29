@@ -435,6 +435,9 @@ stores L3 data with the same schema as L2. L3 produces more events per instrumen
 | `IOC`         | ✓    | ✓       | Immediate or Cancel.                                |
 | `FOK`         | ✓    | -       | Spot limit orders only.                             |
 
+Kraken takes a `GTD` expiry in whole seconds, so the adapter drops any fraction of a second from
+`expire_time`.
+
 :::note
 **Market orders** are inherently immediate and do not support time-in-force.
 `IOC` only applies to limit-type orders.
@@ -447,7 +450,7 @@ stores L3 data with the same schema as L2. L3 produces more events per instrumen
 | `post_only`      | ✓    | ✓       | Available for limit orders.                                |
 | `reduce_only`    | ✓    | ✓       | Spot requires a margin account and resolved leverage.      |
 | `quote_quantity` | ✓    | -       | Spot only. Volume in quote currency (`viqc`); REST routed. |
-| `display_qty`    | ✓    | -       | Spot only. Iceberg orders (`displayvol`).                  |
+| `display_qty`    | ✓    | -       | Spot only. Iceberg (`displayvol`) if below the quantity.   |
 
 ### Trigger types
 
@@ -491,6 +494,51 @@ identifies one command UUID. Other chunks contain up to 50 orders.
   outcomes.
 
 :::
+
+### Submission outcomes (Futures)
+
+Kraken Futures reports a single order's outcome in `sendStatus.status` and each batch order's in its
+`batchStatus` entry. `placed` and `filled` confirm the order. These statuses refuse it and emit
+`OrderRejected`:
+
+- **Order terms**: `invalidOrderType`, `invalidSide`, `invalidSize`, `invalidPrice`,
+  `outsidePriceCollar`, `wouldIncreasePriceDislocation`, `postWouldExecute`, `iocWouldNotExecute`,
+  `selfFill`, `wouldProcessAfterSpecifiedTime`.
+- **Client order ID**: `clientOrderIdAlreadyExist`, `clientOrderIdTooBig`, `clientOrderIdTooLong`,
+  `clientOrderIdInvalid`.
+- **Account and position**: `insufficientAvailableFunds`, `wouldCauseLiquidation`,
+  `maxPositionViolation`, `wouldNotReducePosition`, `reduceOnlyWouldIncreasePosition`,
+  `fixedLeverageTooHigh`, `tooManyOrders`, `tooManySmallOrders`,
+  `makerProtectionOrderLimitExceeded`, `invalidDomainConfiguration`.
+- **Market**: `marketSuspended`, `marketInactive`, `marketIsPostOnly`, `marketIsCancelOnly`,
+  `maxOpenInterestViolation`.
+
+An error response without a send status rejects a single order when its code refuses the request or
+the account: `invalidArgument`, `requiredArgumentMissing`, `Json Parse Error`, `notFound`,
+`marketUnavailable`, `cancelOnly`, `authenticationError`, `nonceBelowThreshold`, `nonceDuplicate`,
+`accountInactive`, `accountVerificationIncomplete`, `derivativesTermsNotAccepted`, or
+`investorTypeNotEligible`.
+
+An error response to a batch that lists no orders rejects every order of that request only when its
+code refuses the request itself: `authenticationError`, `nonceBelowThreshold`, `nonceDuplicate`, or
+`Json Parse Error`. Kraken applies a batch's instructions one by one, so any other code may follow
+an order it placed.
+
+These outcomes stay unconfirmed, so the adapter logs a warning and emits no event:
+
+- `placed` or `filled` in a response that reports an error.
+- A refusal whose `orderEvents` report an execution, since a rejected order cannot take the fill.
+- Any other status, such as `partiallyFilled` or one Kraken does not document.
+- Any other error code, including `apiLimitExceeded`, `Server Error`, `Unavailable`, and
+  `unknownError`, or none.
+- A batch answered with an error response that lists no orders and carries any other code or none.
+- A response with an HTTP error status, including the 403 Kraken documents for an account that may
+  not trade the contract.
+
+An unconfirmed order stays `SUBMITTED` until the private feeds or a reconciliation report settles it.
+The in-flight check cannot look it up, since the adapter queries an order by venue order ID. An order
+Kraken never placed therefore stays unresolved under the default `RetainUnresolved` policy. See
+[submission recovery](../concepts/execution/reconciliation.md#submission-recovery).
 
 ### Order modification
 
@@ -560,8 +608,8 @@ These outcomes stay unconfirmed, so the adapter logs a warning and emits no even
 
 If no private update resolves such an edit, the in-flight check cancels the order locally once its
 retries run out, about 30 seconds on the default settings, even if the order still rests at Kraken.
-This classification covers responses served with HTTP 200, the only status Kraken Futures documents.
-A response with an HTTP error status stays unconfirmed whatever its body.
+This classification covers responses served with HTTP 200, the only status Kraken documents for an
+edit. A response with an HTTP error status stays unconfirmed whatever its body.
 
 ### Position management
 
@@ -637,7 +685,8 @@ that would rest. No API exposes a held-order state.
 | Order refused at release                        | `notFound`   |
 
 Neither reply establishes the order's terminal state. The adapter emits `OrderCancelRejected` for
-`notFound`; the order can still fill. Placement or amend responses, private updates, fills, and
+`notFound`; the order can still fill. The adapter also emits it for `filled`, which Kraken documents
+for an order it found completely filled. Placement or amend responses, private updates, fills, and
 reconciliation establish the order's state and cumulative fills.
 
 - **Order IDs**: A held placement has no venue order ID until release. The adapter uses its full
@@ -653,6 +702,17 @@ reconciliation establish the order's state and cumulative fills.
 
 #### Order-update feed
 
+A working-order delta without a valid client order ID can match an earlier tracked delta from the
+same WebSocket connection by venue order ID. This lets a resting partial-fill update wait for the
+actual execution on the fills stream. The link starts with a placement that arrives after the
+fills snapshot, matches the tracked size, and reports no fills. Updates without a client order ID
+go through reconciliation if the venue order ID changes or the adapter cannot parse a fill for
+the linked order.
+
+Orders linked before a reconnect also reconcile updates without a client order ID so that
+reconciliation can account for missed fills. This also applies after a working update without
+a client order ID that reduces the order size or leaves no open quantity.
+
 The fills stream supplies terminal full fills, so the adapter skips `full_fill` removals. For other
 tracked cancellations, a full `is_cancel=true` delta closes the order only after that stream accounts
 for the delta's cumulative filled quantity. Cancellation cannot overtake those fills.
@@ -663,6 +723,13 @@ Untracked cancellations produce status reports, except for skipped `partial_fill
 | ------------------------------ | ---------------------------------- |
 | Cancel-only message            | No cumulative filled quantity.     |
 | No tracked identity            | No resolvable or registered order. |
+
+A cancel-only message names only the order ID. For an untracked order, the adapter takes the instrument
+and total quantity of the status report from the last order delta or `open_orders_snapshot` that listed the
+order. Kraken sends the snapshot after a subscribe, so it covers orders already resting at startup. The
+snapshot supplies nothing else: REST reconciliation reports the orders themselves. If neither listed the
+order in a form the adapter can read, the adapter logs a warning and leaves the cancellation to
+reconciliation.
 
 The adapter skips cancel-only `full_fill` and `partial_fill` removals: full fills close through the fills
 stream; partial-fill remainders need reconciliation unless a full order delta arrives. Other cancel-only
@@ -699,9 +766,9 @@ It covers open orders and orders filled or canceled in the last 5 seconds.
 
 The Spot execution client routes order submission, modification, cancellation,
 and batch cancellation through Kraken's authenticated WebSocket v2 trade
-channel by default. It falls back to REST when the WebSocket is inactive. Set
-`use_ws_trade=False` on `KrakenExecutionClientConfig` to route these operations
-through REST.
+channel by default. It falls back to REST when the WebSocket is inactive or
+holds no authentication token. Set `use_ws_trade=False` on
+`KrakenExecutionClientConfig` to route these operations through REST.
 
 ### Order shapes routed via REST
 
@@ -729,6 +796,24 @@ stays in flight when the result array does not identify it, has no venue order
 ID for it, or includes an error for it. The executions stream or reconciliation
 resolves those orders. When the response reports a batch failure without a result
 array or any per-order results, each order is rejected with Kraken's error.
+
+Kraken's later executions frames for an order can omit its symbol and `cl_ord_id`. The adapter
+binds the venue order ID from the REST or WebSocket acknowledgment, or from a frame that echoes
+the `cl_ord_id` of a pending submission. Once the adapter identifies an order by its venue order
+ID, later frames use that ID through close, regardless of their `cl_ord_id` or account order volume.
+
+An echo shared by multiple pending submissions defers those executions until an acknowledgment
+identifies the venue order. If the first open-orders snapshot cannot distinguish restored
+submissions, later executions report by venue order ID for reconciliation. Kraken requires a
+`cl_ord_id` to be unique only among open orders, so another venue order can reuse the ID of an order
+that has closed or was rejected. Frames from orders submitted elsewhere report under their own venue
+order IDs so they leave earlier orders alone.
+
+The client keeps the venue order IDs of the latest 10,000 orders closed through the WebSocket
+stream or confirmed closed in the engine cache after reconciliation. A late status frame, such as
+a replayed cancel, dispatches nothing, and a late trade
+reaches the engine as a fill report identified by its venue order ID. Once a close leaves that
+history, a late frame that echoes the `cl_ord_id` of a pending submission can match that submission.
 
 The per-call `params={"use_ws_trade": False}` override forces a single
 command through REST regardless of the configured default. Set it on
@@ -788,8 +873,8 @@ An in-scope open order or position that cannot be resolved to an instrument or p
 fails the read on both clients. Omitting it would tell reconciliation that the venue
 never held that order or position.
 
-Futures makes one exception: an untouched reduce-only stop or take-profit can have no
-unfilled size until it fires. If its contract has no open position from which to size
+Futures makes one exception: an untouched reduce-only stop, trailing stop, or take-profit can
+have no unfilled size until it fires. If its contract has no open position from which to size
 it, the read skips the order and its history rows with a warning and marks the set
 incomplete. A failed open-position read fails the order read too. A single-order status
 lookup for that trigger fails while it is skipped, so reconciliation defers it.
@@ -817,6 +902,12 @@ not rejected, and the streams or reconciliation resolve the order. The in-flight
 order ID, so if a submitted order's stream frames are lost too and no open check (`open_check_interval_secs`) reads it
 before the in-flight retries run out, `SubmissionRecoveryPolicy::ResolveLocally` closes it locally, even while the venue
 holds it. The default `SubmissionRecoveryPolicy::RetainUnresolved` instead leaves it unresolved for later venue evidence.
+
+A trade or fill ID that is empty, blank, not ASCII, or longer than 36 characters is handled like an unrepresentable
+venue order ID: a report row carrying one counts as unparsable, and a stream fill or public trade carrying one is
+dropped. A client order ID echo that is not a valid ID, which another tool on the account may send, names no order, so
+the order is identified by its venue order ID alone. A frame naming an empty or blank symbol finds no instrument, as
+one naming an unknown symbol does.
 
 `query_order` reads open orders only, so it emits no report for an order the venue has closed. Under
 `RetainUnresolved`, a cancel or modify timeout restores the prior order status. When periodic open-order checks
@@ -925,6 +1016,18 @@ The initial connection clears terms from any prior session. It asks for the snap
 Spot client tracks an order, such as one it restores (see
 [Orders open across a restart](#orders-open-across-a-restart)), and skips the snapshot's entries for
 any other order, which stays with startup reconciliation as on a connection without the snapshot.
+
+Each resubscription needs a new WebSocket token. If Kraken does not issue one, the client repeats the
+request on the same connection, first after about 1 second and then at doubling delays of up to
+60 seconds, and logs a warning before each wait. Until a request succeeds, no execution updates arrive
+and order commands go over REST. The client does not repeat a request that Kraken refuses with
+`EAPI:Invalid key` or `EAPI:Invalid signature`, as
+[Kraken's error guide](https://docs.kraken.com/exchange/guides/general/errors) advises, and asks again
+after the next reconnect. Fills missed meanwhile stay eligible for REST reconciliation.
+
+A network error, an HTTP error status other than 401 or 403, or a rate-limit error from Kraken is first
+retried within the same request, up to three times about 1 to 5 seconds apart. The delays above run
+between such requests.
 
 Each frame reports alone, and a trade's fill arrives as its own report, for an order the adapter
 keeps nothing of or one the engine cannot rebuild from its `pending_new` frame or snapshot entry.
@@ -1043,8 +1146,6 @@ Known limits of the restore:
 - With wallet position reports, a fill no trade read holds moves the position twice: once through
   the startup position correction from the balance, and again when the order's close infers it, as
   on develop.
-- A stop-limit that triggered while the stream was down, with a cancel pending, gets a trigger the
-  engine does not apply to an order pending cancel.
 - If the WebSocket reconnects while the client connects, before it subscribes to executions, the first
   snapshot dispatches every entry as a reconnect's snapshot does, which imports an open order the
   client does not track.
@@ -1241,6 +1342,10 @@ take these values as follows:
 
 A resting post-only order adopted from a report that does not state it keeps `GTC` and not post-only: no later
 report changes an adopted order's time in force or post-only flag.
+
+The order feed's own example also carries a `trailing_stop` order. The adapter submits no Futures trailing stops, but
+another client can, and a delta for one reports a `STOP_MARKET` order at its `stop_price`, the current trigger, as
+Spot reconciliation rebuilds a trailing stop as a stop.
 
 #### Order history and pricing
 

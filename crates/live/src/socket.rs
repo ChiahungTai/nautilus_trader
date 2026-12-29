@@ -300,6 +300,7 @@ impl Drop for SocketReconnectOwnerInner {
             let mut inner = registry.lock();
             if let Some(owners) = inner.owners.get_mut(&self.client_id) {
                 owners.remove(&self.owner_id);
+
                 if owners.is_empty() {
                     inner.owners.remove(&self.client_id);
                 }
@@ -779,6 +780,7 @@ mod tests {
 
         let stale_handle = handle(&registry);
         let request_handle = stale_handle.clone();
+
         let request = thread::spawn(move || request_handle.request_reconnect());
         entered.wait();
 
@@ -848,6 +850,7 @@ mod tests {
             .map(|entry| entry.generation)
             .unwrap();
         let request_handle = stale_handle.clone();
+
         let request = thread::spawn(move || request_handle.request_reconnect());
         entered.wait();
 

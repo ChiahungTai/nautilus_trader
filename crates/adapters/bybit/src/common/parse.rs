@@ -199,6 +199,7 @@ pub mod masked_secret {
 }
 use nautilus_core::{
     Params, UUID4,
+    correctness::check_valid_string_utf8,
     datetime::{NANOSECONDS_IN_MILLISECOND, nanos_to_millis as nanos_to_millis_u64},
     nanos::UnixNanos,
     serialization::decimal,
@@ -208,9 +209,9 @@ use nautilus_model::{
         Bar, BarType, BookOrder, FundingRateUpdate, OrderBookDelta, OrderBookDeltas, TradeTick,
     },
     enums::{
-        AccountType, AggressorSide, AssetClass, BarAggregation, BookAction, ExerciseStyle,
-        LiquiditySide, OptionKind, OrderSide, OrderStatus, OrderType, PositionSide, RecordFlag,
-        SettlementType, TimeInForce, TriggerType,
+        AccountType, AggregationSource, AggressorSide, AssetClass, BarAggregation, BookAction,
+        ExerciseStyle, LiquiditySide, OptionKind, OrderSide, OrderStatus, OrderType, PositionSide,
+        PriceType, RecordFlag, SettlementType, TimeInForce, TriggerType,
     },
     events::account::state::AccountState,
     identifiers::{
@@ -222,7 +223,10 @@ use nautilus_model::{
         perpetual_contract::PerpetualContract, tokenized_asset::TokenizedAsset,
     },
     reports::{FillReport, OrderStatusReport, PositionStatusReport},
-    types::{AccountBalance, Currency, MarginBalance, Money, Price, QUANTITY_MAX, Quantity},
+    types::{
+        AccountBalance, Currency, MarginBalance, Money, Price, QUANTITY_MAX, Quantity,
+        fixed::FIXED_PRECISION,
+    },
 };
 use rust_decimal::Decimal;
 use ustr::Ustr;
@@ -237,6 +241,7 @@ use crate::{
             BybitSymbolType, BybitTimeInForce, BybitTpSlMode, BybitTriggerDirection,
             BybitTriggerType,
         },
+        instruments::option_price_metadata,
         symbol::BybitSymbol,
     },
     http::{
@@ -249,6 +254,8 @@ use crate::{
     },
     websocket::parse::parse_millis_i64,
 };
+
+pub(crate) const INSTRUMENT_TAGS_KEY: &str = "tags";
 
 const BYBIT_HOUR_INTERVALS: &[u64] = &[1, 2, 4, 6, 12];
 
@@ -305,6 +312,42 @@ pub fn bybit_interval_to_bar_spec(interval: &str) -> Option<(usize, BarAggregati
         "M" => Some((1, BarAggregation::Month)),
         _ => None,
     }
+}
+
+pub(crate) fn ensure_supported_historical_bar_price_type(bar_type: BarType) -> anyhow::Result<()> {
+    let price_type = bar_type.spec().price_type;
+    anyhow::ensure!(
+        price_type == PriceType::Last,
+        "Bybit historical candles do not support {price_type} bars"
+    );
+    Ok(())
+}
+
+pub(crate) fn live_bar_type_to_bybit_interval(
+    bar_type: BarType,
+    socket_product: Option<BybitProductType>,
+) -> anyhow::Result<BybitKlineInterval> {
+    let symbol = bar_type.instrument_id().symbol;
+    anyhow::ensure!(
+        socket_product != Some(BybitProductType::Option)
+            && BybitProductType::from_suffix(symbol.as_str()) != Some(BybitProductType::Option),
+        "Bybit does not support kline/bar data for options"
+    );
+
+    let spec = bar_type.spec();
+    anyhow::ensure!(
+        spec.price_type == PriceType::Last,
+        "Invalid bar type: Bybit bars only support LAST price type, received {}",
+        spec.price_type
+    );
+
+    let source = bar_type.aggregation_source();
+    anyhow::ensure!(
+        source == AggregationSource::External,
+        "Invalid bar type: Bybit bars only support EXTERNAL aggregation source, received {source}"
+    );
+
+    bar_spec_to_bybit_interval(spec.aggregation, spec.step.get() as u64)
 }
 
 /// Converts a Nautilus bar aggregation and step to a Bybit kline interval.
@@ -370,20 +413,20 @@ fn default_margin() -> Decimal {
 /// Parses a spot instrument definition returned by Bybit into a Nautilus currency pair, or a
 /// tokenized asset for tokenized real-world assets (such as xStocks).
 ///
-/// # Panics
+/// # Errors
 ///
-/// Panics if the constructed instrument fails validation.
+/// Returns an error if the instrument definition is invalid.
 pub fn parse_spot_instrument(
     definition: &BybitInstrumentSpot,
     ts_event: UnixNanos,
     ts_init: UnixNanos,
 ) -> anyhow::Result<InstrumentAny> {
-    let base_currency = get_currency(definition.base_coin.as_str());
-    let quote_currency = get_currency(definition.quote_coin.as_str());
+    let base_currency = parse_instrument_currency(definition.base_coin.as_str(), "baseCoin")?;
+    let quote_currency = parse_instrument_currency(definition.quote_coin.as_str(), "quoteCoin")?;
 
     let symbol = BybitSymbol::new(format!("{}-SPOT", definition.symbol))?;
     let instrument_id = symbol.to_instrument_id();
-    let raw_symbol = Symbol::new(symbol.raw_symbol());
+    let raw_symbol = Symbol::new_checked(symbol.raw_symbol())?;
 
     let price_increment = parse_price(&definition.price_filter.tick_size, "priceFilter.tickSize")?;
     let size_increment = parse_quantity(
@@ -415,6 +458,7 @@ pub fn parse_spot_instrument(
     let mut info = build_instrument_info(
         definition.symbol_type,
         definition.xstock_multiplier.as_deref(),
+        None,
         None,
         None,
     )
@@ -473,36 +517,23 @@ pub fn parse_spot_instrument(
         .info(info)
         .ts_event(ts_event)
         .ts_init(ts_init)
-        .build()
-        .unwrap();
+        .build()?;
 
     Ok(InstrumentAny::CurrencyPair(instrument))
 }
 
 /// Parses a linear contract definition (perpetual or dated future) into a Nautilus instrument.
 ///
-/// # Panics
+/// # Errors
 ///
-/// Panics if the constructed instrument fails validation.
+/// Returns an error if the instrument definition is invalid.
 pub fn parse_linear_instrument(
     definition: &BybitInstrumentLinear,
     ts_event: UnixNanos,
     ts_init: UnixNanos,
 ) -> anyhow::Result<InstrumentAny> {
-    // Validate required fields
-    anyhow::ensure!(
-        !definition.base_coin.is_empty(),
-        "base_coin is empty for symbol '{}'",
-        definition.symbol
-    );
-    anyhow::ensure!(
-        !definition.quote_coin.is_empty(),
-        "quote_coin is empty for symbol '{}'",
-        definition.symbol
-    );
-
-    let base_currency = get_currency(definition.base_coin.as_str());
-    let quote_currency = get_currency(definition.quote_coin.as_str());
+    let base_currency = parse_instrument_currency(definition.base_coin.as_str(), "baseCoin")?;
+    let quote_currency = parse_instrument_currency(definition.quote_coin.as_str(), "quoteCoin")?;
     let settlement_currency = resolve_settlement_currency(
         definition.settle_coin.as_str(),
         base_currency,
@@ -511,7 +542,7 @@ pub fn parse_linear_instrument(
 
     let symbol = BybitSymbol::new(format!("{}-LINEAR", definition.symbol))?;
     let instrument_id = symbol.to_instrument_id();
-    let raw_symbol = Symbol::new(symbol.raw_symbol());
+    let raw_symbol = Symbol::new_checked(symbol.raw_symbol())?;
 
     let price_increment = parse_price(&definition.price_filter.tick_size, "priceFilter.tickSize")?;
     let size_increment = parse_quantity(
@@ -546,6 +577,7 @@ pub fn parse_linear_instrument(
         None,
         definition.full_name.as_deref(),
         definition.market_region.as_deref(),
+        definition.tags.as_deref(),
     )
     .map(Params::new);
 
@@ -610,8 +642,7 @@ pub fn parse_linear_instrument(
                 .maybe_info(info)
                 .ts_event(ts_event)
                 .ts_init(ts_init)
-                .build()
-                .unwrap();
+                .build()?;
             Ok(InstrumentAny::CryptoPerpetual(instrument))
         }
         BybitContractType::LinearFutures => {
@@ -641,8 +672,7 @@ pub fn parse_linear_instrument(
                 .maybe_info(info)
                 .ts_event(ts_event)
                 .ts_init(ts_init)
-                .build()
-                .unwrap();
+                .build()?;
             Ok(InstrumentAny::CryptoFuture(instrument))
         }
         other => Err(anyhow::anyhow!(
@@ -672,28 +702,16 @@ fn parse_optional_notional(
 
 /// Parses an inverse contract definition into a Nautilus instrument.
 ///
-/// # Panics
+/// # Errors
 ///
-/// Panics if the constructed instrument fails validation.
+/// Returns an error if the instrument definition is invalid.
 pub fn parse_inverse_instrument(
     definition: &BybitInstrumentInverse,
     ts_event: UnixNanos,
     ts_init: UnixNanos,
 ) -> anyhow::Result<InstrumentAny> {
-    // Validate required fields
-    anyhow::ensure!(
-        !definition.base_coin.is_empty(),
-        "base_coin is empty for symbol '{}'",
-        definition.symbol
-    );
-    anyhow::ensure!(
-        !definition.quote_coin.is_empty(),
-        "quote_coin is empty for symbol '{}'",
-        definition.symbol
-    );
-
-    let base_currency = get_currency(definition.base_coin.as_str());
-    let quote_currency = get_currency(definition.quote_coin.as_str());
+    let base_currency = parse_instrument_currency(definition.base_coin.as_str(), "baseCoin")?;
+    let quote_currency = parse_instrument_currency(definition.quote_coin.as_str(), "quoteCoin")?;
     let settlement_currency = resolve_settlement_currency(
         definition.settle_coin.as_str(),
         base_currency,
@@ -702,7 +720,7 @@ pub fn parse_inverse_instrument(
 
     let symbol = BybitSymbol::new(format!("{}-INVERSE", definition.symbol))?;
     let instrument_id = symbol.to_instrument_id();
-    let raw_symbol = Symbol::new(symbol.raw_symbol());
+    let raw_symbol = Symbol::new_checked(symbol.raw_symbol())?;
 
     let price_increment = parse_price(&definition.price_filter.tick_size, "priceFilter.tickSize")?;
     let size_increment = parse_quantity(
@@ -732,7 +750,14 @@ pub fn parse_inverse_instrument(
         "lotSizeFilter.minNotionalValue",
     )?;
 
-    let info = build_instrument_info(definition.symbol_type, None, None, None).map(Params::new);
+    let info = build_instrument_info(
+        definition.symbol_type,
+        None,
+        None,
+        None,
+        definition.tags.as_deref(),
+    )
+    .map(Params::new);
 
     match definition.contract_type {
         BybitContractType::InversePerpetual => {
@@ -758,8 +783,7 @@ pub fn parse_inverse_instrument(
                 .maybe_info(info)
                 .ts_event(ts_event)
                 .ts_init(ts_init)
-                .build()
-                .unwrap();
+                .build()?;
             Ok(InstrumentAny::CryptoPerpetual(instrument))
         }
         BybitContractType::InverseFutures => {
@@ -789,8 +813,7 @@ pub fn parse_inverse_instrument(
                 .maybe_info(info)
                 .ts_event(ts_event)
                 .ts_init(ts_init)
-                .build()
-                .unwrap();
+                .build()?;
             Ok(InstrumentAny::CryptoFuture(instrument))
         }
         other => Err(anyhow::anyhow!(
@@ -804,40 +827,49 @@ fn build_instrument_info(
     xstock_multiplier: Option<&str>,
     full_name: Option<&str>,
     market_region: Option<&str>,
+    tags: Option<&[String]>,
 ) -> Option<IndexMap<String, serde_json::Value>> {
-    let symbol_type = symbol_type?;
-    let value = symbol_type.as_str()?;
-    let mut info = IndexMap::from([(
-        "symbol_type".to_string(),
-        serde_json::Value::String(value.to_string()),
-    )]);
-
-    if symbol_type == BybitSymbolType::Xstocks
-        && let Some(multiplier) = xstock_multiplier.filter(|value| !value.is_empty())
+    let mut info = IndexMap::new();
+    if let Some(symbol_type) = symbol_type
+        && let Some(value) = symbol_type.as_str()
     {
         info.insert(
-            "xstock_multiplier".to_string(),
-            serde_json::Value::String(multiplier.to_string()),
+            "symbol_type".to_string(),
+            serde_json::Value::String(value.to_string()),
         );
-    }
 
-    for (key, value) in [("full_name", full_name), ("market_region", market_region)] {
-        if let Some(value) = value {
+        if symbol_type == BybitSymbolType::Xstocks
+            && let Some(multiplier) = xstock_multiplier.filter(|value| !value.is_empty())
+        {
             info.insert(
-                key.to_string(),
-                serde_json::Value::String(value.to_string()),
+                "xstock_multiplier".to_string(),
+                serde_json::Value::String(multiplier.to_string()),
             );
+        }
+
+        for (key, value) in [("full_name", full_name), ("market_region", market_region)] {
+            if let Some(value) = value {
+                info.insert(
+                    key.to_string(),
+                    serde_json::Value::String(value.to_string()),
+                );
+            }
         }
     }
 
-    Some(info)
+    if let Some(tags) = tags {
+        let value = serde_json::json!(tags);
+        info.insert(INSTRUMENT_TAGS_KEY.to_string(), value);
+    }
+
+    (!info.is_empty()).then_some(info)
 }
 
 /// Parses a Bybit option contract definition into a Nautilus [`CryptoOption`].
 ///
-/// # Panics
+/// # Errors
 ///
-/// Panics if the constructed instrument fails validation.
+/// Returns an error if the definition is invalid or cannot be represented exactly.
 pub fn parse_option_instrument(
     definition: &BybitInstrumentOption,
     ts_event: UnixNanos,
@@ -845,22 +877,20 @@ pub fn parse_option_instrument(
 ) -> anyhow::Result<InstrumentAny> {
     let symbol = BybitSymbol::new(format!("{}-OPTION", definition.symbol))?;
     let instrument_id = symbol.to_instrument_id();
-    let raw_symbol = Symbol::new(symbol.raw_symbol());
-    let underlying = get_currency(definition.base_coin.as_str());
-    let strike_currency = get_currency(definition.quote_coin.as_str());
-    let settlement_currency = get_currency(definition.settle_coin.as_str());
+    let raw_symbol = Symbol::new_checked(symbol.raw_symbol())?;
+    let underlying = parse_instrument_currency(definition.base_coin.as_str(), "baseCoin")?;
+    let strike_currency = parse_instrument_currency(definition.quote_coin.as_str(), "quoteCoin")?;
+    let settlement_currency =
+        parse_instrument_currency(definition.settle_coin.as_str(), "settleCoin")?;
     // Bybit Options are linear contracts - they are margined and settled in stablecoins
     let is_inverse = false;
 
-    let price_increment = parse_price(&definition.price_filter.tick_size, "priceFilter.tickSize")?;
-    let max_price = Some(parse_price(
-        &definition.price_filter.max_price,
-        "priceFilter.maxPrice",
-    )?);
-    let min_price = Some(parse_price(
-        &definition.price_filter.min_price,
-        "priceFilter.minPrice",
-    )?);
+    let filter = &definition.price_filter;
+    let scalar_increment = parse_price(&filter.scalar.tick_size, "priceFilter.tickSize")?;
+    let steps = filter.tick_size_step.as_deref().unwrap_or_default();
+    let (price_increment, info) = option_price_metadata(scalar_increment, steps)?;
+    let max_price = parse_price(&filter.scalar.max_price, "priceFilter.maxPrice")?;
+    let min_price = parse_price(&filter.scalar.min_price, "priceFilter.minPrice")?;
     let lot_size = parse_quantity(
         &definition.lot_size_filter.qty_step,
         "lotSizeFilter.qtyStep",
@@ -904,15 +934,15 @@ pub fn parse_option_instrument(
         .lot_size(lot_size)
         .maybe_max_quantity(max_quantity)
         .maybe_min_quantity(min_quantity)
-        .maybe_max_price(max_price)
-        .maybe_min_price(min_price)
+        .max_price(max_price)
+        .min_price(min_price)
         // Fixed by the Bybit contract specification; the payload carries neither
         .exercise_style(ExerciseStyle::European)
         .settlement_type(SettlementType::Cash)
+        .maybe_info(info)
         .ts_event(ts_event)
         .ts_init(ts_init)
-        .build()
-        .unwrap();
+        .build()?;
 
     Ok(InstrumentAny::CryptoOption(instrument))
 }
@@ -923,8 +953,7 @@ pub fn parse_trade_tick(
     instrument: &InstrumentAny,
     ts_init: Option<UnixNanos>,
 ) -> anyhow::Result<TradeTick> {
-    let price =
-        parse_price_with_precision(&trade.price, instrument.price_precision(), "trade.price")?;
+    let price = parse_instrument_price(&trade.price, instrument, "trade.price")?;
     let size =
         parse_quantity_with_precision(&trade.size, instrument.size_precision(), "trade.size")?;
     let aggressor: AggressorSide = trade.side.into();
@@ -979,6 +1008,7 @@ pub fn parse_orderbook(
     let instrument_id = instrument.id();
     let price_precision = instrument.price_precision();
     let size_precision = instrument.size_precision();
+    let exact_price = matches!(instrument, InstrumentAny::CryptoOption(_));
     let update_id = u64::try_from(result.u)
         .context("received negative update id in Bybit order book message")?;
     let sequence = u64::try_from(result.seq)
@@ -997,7 +1027,13 @@ pub fn parse_orderbook(
     let mut processed = 0_usize;
 
     let mut push_level = |values: &[String], side: OrderSide| -> anyhow::Result<()> {
-        let (price, size) = parse_book_level(values, price_precision, size_precision, "orderbook")?;
+        let (price, size) = parse_book_level_with_precision(
+            values,
+            price_precision,
+            size_precision,
+            "orderbook",
+            exact_price,
+        )?;
 
         processed += 1;
         let mut flags = RecordFlag::F_MBP as u8;
@@ -1039,23 +1075,89 @@ pub fn parse_book_level(
     size_precision: u8,
     label: &str,
 ) -> anyhow::Result<(Price, Quantity)> {
+    parse_book_level_with_precision(level, price_precision, size_precision, label, false)
+}
+
+pub(crate) fn parse_book_level_with_precision(
+    level: &[String],
+    price_precision: u8,
+    size_precision: u8,
+    label: &str,
+    exact_price: bool,
+) -> anyhow::Result<(Price, Quantity)> {
     let price_str = level
         .first()
         .ok_or_else(|| anyhow::anyhow!("missing price component in {label} level"))?;
     let size_str = level
         .get(1)
         .ok_or_else(|| anyhow::anyhow!("missing size component in {label} level"))?;
-    let price = parse_price_with_precision(price_str, price_precision, label)?;
+
+    let price = if exact_price {
+        parse_exact_option_price(price_str, price_precision, label)?
+    } else {
+        parse_price_with_precision(price_str, price_precision, label)?
+    };
+
     let size = parse_quantity_with_precision(size_str, size_precision, label)?;
     Ok((price, size))
 }
 
+// panics-doc-ok (transitive via BarSpecification::timedelta)
 /// Parses a kline entry into a [`Bar`].
+///
+/// If `ts_init` is `None`, it defaults to the interval close. When `timestamp_on_close`
+/// is `true`, `ts_event` marks the close. Otherwise it marks the open. A one-month
+/// kline closes at midnight UTC on the first day of the next month.
+///
+/// # Errors
+///
+/// Returns an error if the open time or OHLCV fields fail to parse, the close time
+/// overflows, or the high and low do not bound the prices.
+///
+/// # Panics
+///
+/// Panics if the aggregation is not time-based or the step overflows the interval arithmetic.
 pub fn parse_kline_bar(
     kline: &BybitKline,
     instrument: &InstrumentAny,
     bar_type: BarType,
     timestamp_on_close: bool,
+    ts_init: Option<UnixNanos>,
+) -> anyhow::Result<Bar> {
+    let ts_open = parse_millis_timestamp(&kline.start, "kline.start")?;
+    let spec = bar_type.spec();
+
+    let ts_close = if spec.aggregation == BarAggregation::Month && spec.step.get() == 1 {
+        let close_ms = BybitKlineInterval::Month1.bar_end_time_ms(ts_open.as_millis() as i64);
+        UnixNanos::from_millis_checked(close_ms)
+    } else {
+        let interval_ns = u64::try_from(spec.timedelta().as_nanos())
+            .context("bar interval overflowed the u64 range for nanoseconds")?;
+        ts_open
+            .as_u64()
+            .checked_add(interval_ns)
+            .map(UnixNanos::from)
+    }
+    .context("bar timestamp overflowed when adjusting to close time")?;
+
+    parse_kline_bar_with_timestamps(
+        kline,
+        instrument,
+        bar_type,
+        timestamp_on_close,
+        ts_open,
+        ts_close,
+        ts_init,
+    )
+}
+
+pub(crate) fn parse_kline_bar_with_timestamps(
+    kline: &BybitKline,
+    instrument: &InstrumentAny,
+    bar_type: BarType,
+    timestamp_on_close: bool,
+    ts_open: UnixNanos,
+    ts_close: UnixNanos,
     ts_init: Option<UnixNanos>,
 ) -> anyhow::Result<Bar> {
     let price_precision = instrument.price_precision();
@@ -1067,22 +1169,13 @@ pub fn parse_kline_bar(
     let close = parse_price_with_precision(&kline.close, price_precision, "kline.close")?;
     let volume = parse_quantity_with_precision(&kline.volume, size_precision, "kline.volume")?;
 
-    let ts_open = parse_millis_timestamp(&kline.start, "kline.start")?;
-    let interval_ns = bar_type.spec().timedelta().as_nanos();
-    let interval_ns = u64::try_from(interval_ns)
-        .context("bar interval overflowed the u64 range for nanoseconds")?;
-    let ts_close = ts_open
-        .as_u64()
-        .checked_add(interval_ns)
-        .map(UnixNanos::from)
-        .context("bar timestamp overflowed when adjusting to close time")?;
-
     let ts_event = if timestamp_on_close {
         ts_close
     } else {
         ts_open
     };
-    let ts_init = ts_init.unwrap_or(ts_close); // Received time or close time
+
+    let ts_init = ts_init.unwrap_or(ts_close);
 
     Bar::new_checked(bar_type, open, high, low, close, volume, ts_event, ts_init)
         .context("failed to construct Bar from Bybit kline entry")
@@ -1172,11 +1265,7 @@ pub fn parse_fill_report(
 
     let order_side = OrderSide::try_from(execution.side)?;
 
-    let last_px = parse_price_with_precision(
-        &execution.exec_price,
-        instrument.price_precision(),
-        "execution.execPrice",
-    )?;
+    let last_px = parse_instrument_price(&execution.exec_price, instrument, "execution.execPrice")?;
 
     let last_qty = parse_quantity_with_precision(
         &execution.exec_qty,
@@ -1505,6 +1594,71 @@ pub(crate) fn parse_price_with_precision(
     })
 }
 
+pub(crate) fn is_price_unset(value: &str) -> bool {
+    value.is_empty() || parse_exact_decimal(value).is_ok_and(|price| price.is_zero())
+}
+
+pub(crate) fn parse_instrument_price(
+    value: &str,
+    instrument: &InstrumentAny,
+    field: &str,
+) -> anyhow::Result<Price> {
+    let precision = instrument.price_precision();
+    if !matches!(instrument, InstrumentAny::CryptoOption(_)) {
+        return parse_price_with_precision(value, precision, field);
+    }
+
+    let decimal = parse_option_price_decimal(value, precision, field)?;
+    let precision = precision.max(decimal.scale() as u8);
+    Price::from_decimal_dp(decimal, precision)
+        .with_context(|| format!("cannot represent option {field}='{value}' exactly"))
+}
+
+pub(crate) fn parse_exact_option_price(
+    value: &str,
+    precision: u8,
+    field: &str,
+) -> anyhow::Result<Price> {
+    let decimal = parse_option_price_decimal(value, precision, field)?;
+    anyhow::ensure!(
+        decimal.scale() <= u32::from(precision),
+        "option {field}='{value}' exceeds price precision {precision}"
+    );
+    Price::from_decimal_dp(decimal, precision)
+        .with_context(|| format!("cannot represent option {field}='{value}' exactly"))
+}
+
+fn parse_option_price_decimal(value: &str, precision: u8, field: &str) -> anyhow::Result<Decimal> {
+    let mut decimal = parse_exact_decimal(value)
+        .with_context(|| format!("failed to parse option {field}='{value}'"))?;
+
+    if decimal.scale() > u32::from(precision) {
+        decimal = decimal.normalize();
+    }
+
+    anyhow::ensure!(
+        u32::from(precision).max(decimal.scale()) <= u32::from(FIXED_PRECISION),
+        "option {field}='{value}' exceeds supported price precision {FIXED_PRECISION}"
+    );
+
+    Ok(decimal)
+}
+
+pub(crate) fn parse_exact_decimal(value: &str) -> Result<Decimal, rust_decimal::Error> {
+    Decimal::from_str_exact(value).or_else(|e| {
+        let Some((_, fraction)) = value.split_once('.') else {
+            return Err(e);
+        };
+
+        let trailing_zeros = fraction.len() - fraction.trim_end_matches('0').len();
+        if trailing_zeros == 0 {
+            return Err(e);
+        }
+
+        Decimal::from_str_exact(&value[..value.len() - trailing_zeros])
+    })
+}
+
 pub(crate) fn parse_quantity_with_precision(
     value: &str,
     precision: u8,
@@ -1562,6 +1716,11 @@ fn resolve_settlement_currency(
             "unrecognized settlement currency '{settle_coin}'"
         ))
     }
+}
+
+fn parse_instrument_currency(code: &str, field: &str) -> anyhow::Result<Currency> {
+    check_valid_string_utf8(code, field)?;
+    Ok(get_currency(code))
 }
 
 /// Returns a currency from the internal map or creates a new crypto currency.
@@ -1750,15 +1909,13 @@ pub fn parse_order_status_report(
         report = report.with_client_order_id(ClientOrderId::new(order.order_link_id));
     }
 
-    if !order.price.is_empty() && order.price != "0" {
-        let price =
-            parse_price_with_precision(&order.price, instrument.price_precision(), "order.price")?;
+    if !is_price_unset(&order.price) {
+        let price = parse_instrument_price(&order.price, instrument, "order.price")?;
         report = report.with_price(price);
     }
 
     if let Some(avg_price) = &order.avg_price
-        && !avg_price.is_empty()
-        && avg_price != "0"
+        && !is_price_unset(avg_price)
     {
         let avg_px = avg_price
             .parse::<Decimal>()
@@ -1766,12 +1923,9 @@ pub fn parse_order_status_report(
         report = report.with_avg_px(avg_px);
     }
 
-    if !order.trigger_price.is_empty() && order.trigger_price != "0" {
-        let trigger_price = parse_price_with_precision(
-            &order.trigger_price,
-            instrument.price_precision(),
-            "order.triggerPrice",
-        )?;
+    if !is_price_unset(&order.trigger_price) {
+        let trigger_price =
+            parse_instrument_price(&order.trigger_price, instrument, "order.triggerPrice")?;
         report = report.with_trigger_price(trigger_price);
 
         // Set trigger_type for conditional orders
@@ -2286,14 +2440,15 @@ mod tests {
                 BybitExecType, BybitOrderSide, BybitOrderType, BybitStopOrderType,
                 BybitTriggerDirection,
             },
-            testing::load_test_json,
+            testing::{eth_option_definition, eth_option_instrument, load_test_json},
         },
         http::models::{
             BybitInstrumentInverseResponse, BybitInstrumentLinearResponse,
             BybitInstrumentOptionResponse, BybitInstrumentSpotResponse, BybitKlinesResponse,
-            BybitOpenOrdersResponse, BybitOrder, BybitPositionListResponse,
+            BybitOpenOrdersResponse, BybitOrder, BybitOrderbookResponse, BybitPositionListResponse,
             BybitTradeHistoryResponse, BybitTradesResponse, BybitWalletBalanceResponse,
         },
+        websocket::{messages::BybitWsTradeMsg, parse::parse_ws_trade_tick},
     };
 
     const TS: UnixNanos = UnixNanos::new(1_700_000_000_000_000_000);
@@ -2888,6 +3043,37 @@ mod tests {
     }
 
     #[rstest]
+    #[case::omitted(None)]
+    #[case::empty(Some([].as_slice()))]
+    #[case::populated(Some(["ST", "linearTag", "ST", "LinearOther"].as_slice()))]
+    fn parse_linear_instrument_forwards_tags(#[case] tags: Option<&[&str]>) {
+        let json = load_test_json("http_get_instruments_linear.json");
+        let mut payload: serde_json::Value = serde_json::from_str(&json).unwrap();
+        if let Some(tags) = tags {
+            payload["result"]["list"][0]["tags"] = json!(tags);
+        }
+
+        let response: BybitInstrumentLinearResponse = serde_json::from_value(payload).unwrap();
+        let instrument = &response.result.list[0];
+        let parsed = parse_linear_instrument(instrument, TS, TS).unwrap();
+
+        let expected_tags = tags.map(|tags| {
+            tags.iter()
+                .map(|tag| (*tag).to_string())
+                .collect::<Vec<_>>()
+        });
+
+        let expected_value = tags.map(|tags| json!(tags));
+
+        assert_eq!(instrument.tags, expected_tags);
+        assert_eq!(
+            parsed.info().and_then(|info| info.get("tags")),
+            expected_value.as_ref(),
+        );
+        assert_eq!(parsed.info().map(|info| info.len()), tags.map(|_| 1));
+    }
+
+    #[rstest]
     #[case::perpetual(BybitContractType::LinearPerpetual)]
     #[case::future(BybitContractType::LinearFutures)]
     fn parse_linear_instrument_forwards_symbol_info(#[case] contract_type: BybitContractType) {
@@ -2910,7 +3096,8 @@ mod tests {
         assert_eq!(info.get_str("symbol_type"), Some("stock"));
         assert_eq!(info.get_str("full_name"), Some("Advanced Micro Devices"));
         assert_eq!(info.get_str("market_region"), Some("US"));
-        assert_eq!(info.len(), 3);
+        assert_eq!(info.get("tags"), Some(&json!([])));
+        assert_eq!(info.len(), 4);
     }
 
     #[rstest]
@@ -3004,6 +3191,37 @@ mod tests {
     }
 
     #[rstest]
+    #[case::omitted(None)]
+    #[case::empty(Some([].as_slice()))]
+    #[case::populated(Some(["inverseTag", "ST", "InverseOther", "inverseTag"].as_slice()))]
+    fn parse_inverse_instrument_forwards_tags(#[case] tags: Option<&[&str]>) {
+        let json = load_test_json("http_get_instruments_inverse.json");
+        let mut payload: serde_json::Value = serde_json::from_str(&json).unwrap();
+        if let Some(tags) = tags {
+            payload["result"]["list"][0]["tags"] = json!(tags);
+        }
+
+        let response: BybitInstrumentInverseResponse = serde_json::from_value(payload).unwrap();
+        let instrument = &response.result.list[0];
+        let parsed = parse_inverse_instrument(instrument, TS, TS).unwrap();
+
+        let expected_tags = tags.map(|tags| {
+            tags.iter()
+                .map(|tag| (*tag).to_string())
+                .collect::<Vec<_>>()
+        });
+
+        let expected_value = tags.map(|tags| json!(tags));
+
+        assert_eq!(instrument.tags, expected_tags);
+        assert_eq!(
+            parsed.info().and_then(|info| info.get("tags")),
+            expected_value.as_ref(),
+        );
+        assert_eq!(parsed.info().map(|info| info.len()), tags.map(|_| 1));
+    }
+
+    #[rstest]
     #[case::perpetual(BybitContractType::InversePerpetual)]
     #[case::future(BybitContractType::InverseFutures)]
     fn parse_inverse_instrument_forwards_symbol_info(#[case] contract_type: BybitContractType) {
@@ -3053,6 +3271,240 @@ mod tests {
             }
             other => panic!("unexpected instrument variant: {other:?}"),
         }
+    }
+
+    #[rstest]
+    #[case::eth(
+        "http_get_instruments_option_eth_price_steps.json", "ETH-24SEP27-7000-C-USDT",
+        (OptionKind::Call, dec!(7000)), dec!(0.1), 2, dec!(0.01), ("5", "0.01")
+    )]
+    #[case::btc(
+        "http_get_instruments_option_btc_price_steps.json", "BTC-25DEC26-47500-P-USDT",
+        (OptionKind::Put, dec!(47500)), dec!(5), 0, dec!(1), ("100", "1")
+    )]
+    fn parse_option_instrument_preserves_price_steps(
+        #[case] fixture: &str,
+        #[case] symbol: &str,
+        #[case] contract: (OptionKind, Decimal),
+        #[case] scalar_tick: Decimal,
+        #[case] precision: u8,
+        #[case] min_price: Decimal,
+        #[case] fine_band: (&str, &str),
+    ) {
+        let response: BybitInstrumentOptionResponse =
+            serde_json::from_str(&load_test_json(fixture)).unwrap();
+        let parsed = parse_option_instrument(&response.result.list[0], TS, TS).unwrap();
+
+        let InstrumentAny::CryptoOption(option) = parsed else {
+            panic!("expected Bybit crypto option");
+        };
+
+        let (threshold, fine_tick) = fine_band;
+        let coarse_tick = scalar_tick.to_string();
+        let expected_steps = json!([
+            {"min": "0", "max": threshold, "tickSize": fine_tick},
+            {"min": threshold, "max": "", "tickSize": coarse_tick},
+        ]);
+
+        assert_eq!(option.id.to_string(), format!("{symbol}-OPTION.BYBIT"));
+        assert_eq!(option.raw_symbol.as_str(), symbol);
+        assert_eq!(option.option_kind, contract.0);
+        assert_eq!(option.strike_price.as_decimal(), contract.1);
+        assert_eq!(option.quote_currency, Currency::USDT());
+        assert_eq!(option.settlement_currency, Currency::USDT());
+        assert_eq!(option.min_price.unwrap().as_decimal(), min_price);
+        assert_eq!(option.price_increment.as_decimal(), scalar_tick);
+        assert_eq!(option.price_increment.precision, precision);
+        assert_eq!(option.price_precision, precision);
+        assert_eq!(
+            option.info.unwrap().get("tick_size_steps"),
+            Some(&expected_steps)
+        );
+    }
+
+    #[rstest]
+    fn parse_option_instrument_ignores_non_semantic_price_step_padding() {
+        let mut definition = eth_option_definition();
+        let steps = definition.price_filter.tick_size_step.as_mut().unwrap();
+        let threshold = "5.0000000000000000000000000000000000";
+        steps[0].max = threshold.to_string();
+        steps[0].tick_size = "0.0100000000000000000000000000000000".to_string();
+        steps[1].min = threshold.to_string();
+
+        let instrument = parse_option_instrument(&definition, TS, TS).unwrap();
+
+        assert_eq!(instrument.price_precision(), 2);
+        assert_eq!(
+            instrument.info().unwrap().get("tick_size_steps"),
+            Some(&json!([
+                {"min": "0", "max": "5", "tickSize": "0.01"},
+                {"min": "5", "max": "", "tickSize": "0.1"},
+            ]))
+        );
+    }
+
+    #[rstest]
+    #[case::omitted(None)]
+    #[case::empty(Some(json!([])))]
+    #[case::null(Some(serde_json::Value::Null))]
+    fn parse_option_instrument_falls_back_to_scalar(#[case] steps: Option<serde_json::Value>) {
+        let json = load_test_json("http_get_instruments_option.json");
+        let mut payload: serde_json::Value = serde_json::from_str(&json).unwrap();
+        if let Some(steps) = steps {
+            payload["result"]["list"][0]["priceFilter"]["tickSizeStep"] = steps;
+        }
+
+        let response: BybitInstrumentOptionResponse = serde_json::from_value(payload).unwrap();
+        let instrument = parse_option_instrument(&response.result.list[0], TS, TS).unwrap();
+
+        assert_eq!(instrument.price_increment().as_decimal(), dec!(0.1));
+        assert_eq!(instrument.price_precision(), 1);
+        assert_eq!(instrument.info(), None);
+    }
+
+    #[rstest]
+    #[case::gap("5", "", "5.1", "0.1")]
+    #[case::overlap("5", "", "4.9", "0.1")]
+    #[case::empty_first_band("0", "", "0", "0.1")]
+    #[case::unbounded_before_last("", "", "5", "0.1")]
+    #[case::zero_tick("5", "", "5", "0")]
+    #[case::invalid_tick("5", "", "5", "not-a-tick")]
+    #[case::unrepresentable_tick("5", "", "5", "0.00000000000000001")]
+    fn parse_option_instrument_rejects_invalid_price_steps(
+        #[case] first_max: &str,
+        #[case] last_max: &str,
+        #[case] last_min: &str,
+        #[case] last_tick: &str,
+    ) {
+        let mut definition = eth_option_definition();
+        let steps = definition.price_filter.tick_size_step.as_mut().unwrap();
+        steps[0].max = first_max.to_string();
+        steps[1].max = last_max.to_string();
+        steps[1].min = last_min.to_string();
+        steps[1].tick_size = last_tick.to_string();
+
+        let result = parse_option_instrument(&definition, TS, TS);
+
+        assert!(result.unwrap_err().to_string().contains("tickSizeStep"));
+    }
+
+    #[rstest]
+    fn parse_option_instrument_keeps_scalar_navigation() {
+        let instrument = eth_option_instrument(TS);
+        let exact = Price::from("4.79");
+        let scalar = instrument.make_price_from_decimal(dec!(4.79));
+        let ask = instrument
+            .next_price_from_decimal(OrderSide::Sell, dec!(5.01), 0)
+            .unwrap();
+
+        assert_eq!(exact.precision, instrument.price_precision());
+        assert_eq!(exact.as_decimal(), dec!(4.79));
+        assert_eq!(scalar.as_decimal(), dec!(4.8));
+        assert_eq!(ask.as_decimal(), dec!(5.1));
+    }
+
+    #[rstest]
+    fn parse_http_option_book_preserves_adjacent_prices() {
+        let instrument = eth_option_instrument(TS);
+        let json = load_test_json("http_get_orderbook.json");
+        let mut response: BybitOrderbookResponse = serde_json::from_str(&json).unwrap();
+        response.result.b = vec![["4.99".to_string(), "1.5".to_string()]];
+        response.result.a = vec![["5.000".to_string(), "2.2".to_string()]];
+
+        let deltas = parse_orderbook(&response.result, &instrument, Some(TS)).unwrap();
+        let bid = deltas.deltas[1].order;
+        let ask = deltas.deltas[2].order;
+
+        assert_eq!(deltas.instrument_id, instrument.id());
+        assert_eq!(deltas.deltas.len(), 3);
+        assert_eq!(bid.price.as_decimal(), dec!(4.99));
+        assert_eq!(ask.price.as_decimal(), dec!(5));
+        assert_eq!(bid.price.precision, 2);
+        assert_eq!(ask.price.precision, 2);
+        assert_eq!(bid.size.as_decimal(), dec!(1.5));
+        assert_eq!(ask.size.as_decimal(), dec!(2.2));
+    }
+
+    #[rstest]
+    #[case::below_scalar_tick("0.01", dec!(0.01))]
+    #[case::fine_band("4.79", dec!(4.79))]
+    #[case::excess_padding("4.7900000000000000000000000000000000", dec!(4.79))]
+    #[case::beyond_order_precision("4.795", dec!(4.795))]
+    fn parse_http_option_reports_preserve_prices(#[case] price: &str, #[case] expected: Decimal) {
+        let instrument = eth_option_instrument(TS);
+        let account_id = AccountId::new("BYBIT-001");
+
+        let json = load_test_json("http_get_executions.json");
+        let mut response: BybitTradeHistoryResponse = serde_json::from_str(&json).unwrap();
+        let execution = &mut response.result.list[0];
+        execution.exec_price = price.to_string();
+        let fill = parse_fill_report(execution, account_id, &instrument, TS).unwrap();
+
+        let json = load_test_json("http_get_orders_realtime_tp_sl.json");
+        let mut response: BybitOpenOrdersResponse = serde_json::from_str(&json).unwrap();
+        let order = &mut response.result.list[0];
+        order.price = price.to_string();
+        order.avg_price = Some("4.79125".to_string());
+        let order = parse_order_status_report(order, &instrument, account_id, TS).unwrap();
+
+        assert_eq!(fill.instrument_id, instrument.id());
+        assert_eq!(fill.last_px.as_decimal(), expected);
+        assert_eq!(order.instrument_id, instrument.id());
+        assert_eq!(order.price.unwrap().as_decimal(), expected);
+        assert_eq!(order.avg_px, Some(dec!(4.79125)));
+    }
+
+    #[rstest]
+    fn parse_option_public_trades_keep_exact_instrument_precision() {
+        let instrument = eth_option_instrument(TS);
+        let json = load_test_json("http_get_trades_recent.json");
+        let mut response: BybitTradesResponse = serde_json::from_str(&json).unwrap();
+        let rest_trade = &mut response.result.list[0];
+        rest_trade.symbol = instrument.raw_symbol().inner();
+        rest_trade.size = "0.5".to_string();
+        let json = load_test_json("ws_public_trade.json");
+        let mut message: BybitWsTradeMsg = serde_json::from_str(&json).unwrap();
+        let ws_trade = &mut message.data[0];
+        ws_trade.s = instrument.raw_symbol().inner();
+        ws_trade.v = "0.5".to_string();
+        let mut metadata = Vec::new();
+
+        for (wire, expected) in [
+            ("4.7900", dec!(4.79)),
+            ("5.1", dec!(5.10)),
+            ("0.01", dec!(0.01)),
+        ] {
+            rest_trade.price = wire.to_string();
+            ws_trade.p = wire.to_string();
+
+            for tick in [
+                parse_trade_tick(rest_trade, &instrument, Some(TS)).unwrap(),
+                parse_ws_trade_tick(ws_trade, &instrument, TS).unwrap(),
+            ] {
+                assert_eq!(tick.instrument_id, instrument.id());
+                assert_eq!(tick.price.as_decimal(), expected);
+                assert_eq!(tick.price.precision, 2);
+                assert_eq!(tick.size.as_decimal(), dec!(0.5));
+                metadata.push(TradeTick::get_metadata(
+                    &tick.instrument_id,
+                    tick.price.precision,
+                    tick.size.precision,
+                ));
+            }
+        }
+
+        assert!(metadata.windows(2).all(|pair| pair[0] == pair[1]));
+        rest_trade.price = "4.795".to_string();
+        ws_trade.p = "4.795".to_string();
+        let historical = parse_trade_tick(rest_trade, &instrument, Some(TS)).unwrap();
+        assert_eq!(historical.price.as_decimal(), dec!(4.795));
+        assert_eq!(historical.price.precision, 3);
+        assert_eq!(
+            parse_ws_trade_tick(ws_trade, &instrument, TS)
+                .unwrap_err()
+                .to_string(),
+            "option trade.p='4.795' exceeds price precision 2"
+        );
     }
 
     #[rstest]
@@ -3124,6 +3576,23 @@ mod tests {
         assert_eq!(bar.close, instrument.make_price(27455.0));
         assert_eq!(bar.volume, instrument.make_qty(123.45, None));
         assert_eq!(bar.ts_event, UnixNanos::new(1_709_891_679_000_000_000));
+        assert_eq!(bar.ts_init, TS);
+    }
+
+    #[rstest]
+    fn test_parse_monthly_kline() {
+        let instrument = linear_instrument();
+        let json = load_test_json("http_get_klines_linear.json");
+        let mut response: BybitKlinesResponse = serde_json::from_str(&json).unwrap();
+        let kline = &mut response.result.list[0];
+        kline.start = "1675209600000".to_string();
+        let bar_type = BarType::from("BTCUSDT-LINEAR.BYBIT-1-MONTH-LAST-EXTERNAL");
+
+        let bar = parse_kline_bar(kline, &instrument, bar_type, true, None).unwrap();
+
+        let close = UnixNanos::from_millis(1_677_628_800_000);
+        assert_eq!(bar.ts_event, close);
+        assert_eq!(bar.ts_init, close);
     }
 
     #[rstest]
@@ -4143,6 +4612,87 @@ mod tests {
         assert_eq!(report.price.unwrap(), Price::from_str("47500.0").unwrap());
         assert_eq!(report.trigger_type, Some(TriggerType::LastPrice));
         assert!(report.reduce_only);
+    }
+
+    #[rstest]
+    #[case::empty("", true)]
+    #[case::zero("0", true)]
+    #[case::padded_zero("0.0000", true)]
+    #[case::zero_beyond_decimal_scale("0.0000000000000000000000000000000000000000", true)]
+    #[case::smallest_spot_tick("0.0001", false)]
+    #[case::nonzero_beyond_decimal_scale("0.0000000000000000000000000000000000000001", false)]
+    #[case::invalid("0.0.0", false)]
+    fn test_is_price_unset(#[case] value: &str, #[case] expected: bool) {
+        assert_eq!(is_price_unset(value), expected);
+    }
+
+    #[rstest]
+    #[case::empty("")]
+    #[case::padded_zero("0.0000")]
+    fn test_parse_order_status_report_unset_prices(#[case] unset: &str) {
+        let instrument = linear_instrument();
+        let json = load_test_json("http_get_orders_realtime.json");
+        let mut response: BybitOpenOrdersResponse = serde_json::from_str(&json).unwrap();
+        let order = &mut response.result.list[0];
+        order.price = unset.to_string();
+        order.avg_price = Some(unset.to_string());
+        order.trigger_price = unset.to_string();
+        let account_id = AccountId::new("BYBIT-001");
+
+        let report = parse_order_status_report(order, &instrument, account_id, TS).unwrap();
+
+        assert_eq!(report.price, None);
+        assert_eq!(report.avg_px, None);
+        assert_eq!(report.trigger_price, None);
+        assert_eq!(report.trigger_type, None);
+    }
+
+    #[rstest]
+    fn test_parse_order_status_report_preserves_nonzero_prices() {
+        let instrument = linear_instrument();
+        let json = load_test_json("http_get_orders_realtime_tp_sl.json");
+        let mut response: BybitOpenOrdersResponse = serde_json::from_str(&json).unwrap();
+        let order = &mut response.result.list[1];
+        order.price = "0.3".to_string();
+        order.avg_price = Some("0.0001".to_string());
+        order.trigger_price = "0.2".to_string();
+        let account_id = AccountId::new("BYBIT-001");
+
+        let report = parse_order_status_report(order, &instrument, account_id, TS).unwrap();
+
+        assert_eq!(report.price.unwrap().as_decimal(), dec!(0.3));
+        assert_eq!(report.avg_px, Some(dec!(0.0001)));
+        assert_eq!(report.trigger_price.unwrap().as_decimal(), dec!(0.2));
+        assert_eq!(report.trigger_type, Some(TriggerType::LastPrice));
+    }
+
+    #[rstest]
+    #[case::price("0.0.0", "0", "0", "order.price")]
+    #[case::avg_price("0", "0.0.0", "0", "avg_price")]
+    #[case::trigger_price("0", "0", "0.0.0", "order.triggerPrice")]
+    fn test_parse_order_status_report_rejects_invalid_price(
+        #[case] price: &str,
+        #[case] avg_price: &str,
+        #[case] trigger_price: &str,
+        #[case] field: &str,
+    ) {
+        let instrument = linear_instrument();
+        let json = load_test_json("http_get_orders_realtime.json");
+        let mut response: BybitOpenOrdersResponse = serde_json::from_str(&json).unwrap();
+        let order = &mut response.result.list[0];
+        order.price = price.to_string();
+        order.avg_price = Some(avg_price.to_string());
+        order.trigger_price = trigger_price.to_string();
+        let account_id = AccountId::new("BYBIT-001");
+
+        let error = parse_order_status_report(order, &instrument, account_id, TS).unwrap_err();
+
+        assert!(
+            error
+                .to_string()
+                .starts_with(&format!("Failed to parse {field}='0.0.0'")),
+            "{error}"
+        );
     }
 
     #[rstest]

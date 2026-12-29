@@ -251,7 +251,6 @@ async fn initial(args: &StressArgs, ids: &[InstrumentId]) -> String {
 
     for round in 0..args.rounds() {
         let mut session = LighterSession::connect(args).await;
-
         for id in ids {
             let mut fault = session.fault(id);
             fault.drop_snapshots = 1;
@@ -408,6 +407,7 @@ async fn recover_without_reconnect(
             let mut fault = session.fault(id);
             fault.corrupt = 1;
             fault.drop_snapshots = drops;
+
             (
                 *id,
                 fault.corrupted,
@@ -687,7 +687,6 @@ fn book_command(message: &Message, kind: &str) -> Option<String> {
     };
 
     let frame = serde_json::from_str::<Value>(text).ok()?;
-
     if frame["type"] != kind {
         return None;
     }

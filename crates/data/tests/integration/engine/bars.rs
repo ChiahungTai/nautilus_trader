@@ -14,10 +14,595 @@
 // -------------------------------------------------------------------------------------------------
 
 use ahash::AHashSet;
+use indexmap::IndexMap;
+use jiff::Timestamp;
 use nautilus_common::timer::TimeEventCallback;
+use nautilus_data::engine::bar::BarAggregationSnapshot;
 use nautilus_model::enums::BarIntervalType;
 
 use super::*;
+
+const ORIGIN_OFFSET_ERROR: &str =
+    "`origin_offset` parameter must be a signed 64-bit integer number of nanoseconds";
+
+#[rstest]
+#[case(PriceType::Mark, BarIntervalType::LeftOpen, ("104.00000", "105.00000"))]
+#[case(PriceType::Index, BarIntervalType::RightOpen, ("102.00000", "104.00000"))]
+fn test_reference_price_time_bars(
+    stub_msgbus: Rc<RefCell<MessageBus>>,
+    audusd_sim: CurrencyPair,
+    client_id: ClientId,
+    venue: Venue,
+    #[case] source: PriceType,
+    #[case] interval: BarIntervalType,
+    #[case] expected_boundary: (&str, &str),
+) {
+    let _ = stub_msgbus;
+    let id = audusd_sim.id;
+    let size_precision = audusd_sim.size_precision();
+    let clock = clock();
+    let cache = cache();
+    cache
+        .borrow_mut()
+        .add_instrument(InstrumentAny::CurrencyPair(audusd_sim))
+        .unwrap();
+
+    let mut engine = DataEngine::new(
+        Rc::clone(&clock) as Rc<RefCell<dyn Clock>>,
+        Rc::clone(&cache),
+        Some(DataEngineConfig {
+            time_bars_interval_type: interval,
+            time_bars_build_with_no_updates: false,
+            ..DataEngineConfig::default()
+        }),
+    );
+
+    let recorder = Rc::default();
+    register_mock_client(
+        Rc::clone(&clock),
+        Rc::clone(&cache),
+        client_id,
+        venue,
+        None,
+        &recorder,
+        &mut engine,
+    );
+    let second = NANOSECONDS_IN_SECOND;
+    let start = 10 * second;
+    let close = start + second;
+    clock.borrow_mut().set_time((start + 1).into());
+    let fast = BarType::from(format!("{id}-1-SECOND-{source}-INTERNAL").as_str());
+    let slow = BarType::from(format!("{id}-1-MINUTE-{source}-INTERNAL").as_str());
+    for bar_type in [fast, slow] {
+        engine
+            .execute_subscribe(SubscribeCommand::Bars(SubscribeBars::new(
+                bar_type,
+                Some(client_id),
+                Some(venue),
+                UUID4::new(),
+                (start + 1).into(),
+                None,
+                None,
+            )))
+            .unwrap();
+    }
+
+    match (source, recorder.borrow().as_slice()) {
+        (PriceType::Mark, [DataCommand::Subscribe(SubscribeCommand::MarkPrices(cmd))]) => {
+            assert_eq!(cmd.instrument_ids, vec![id]);
+        }
+        (PriceType::Index, [DataCommand::Subscribe(SubscribeCommand::IndexPrices(cmd))]) => {
+            assert_eq!(cmd.instrument_ids, vec![id]);
+        }
+        (_, commands) => panic!("Unexpected reference price subscriptions: {commands:?}"),
+    }
+
+    for (ts, raw) in [
+        (start + 1, "100.00000"),
+        (start + 2, "98.00000"),
+        (start + 3, "107.00000"),
+        (close - 1, "102.00000"),
+        (close, "104.00000"),
+        (close + 1, "105.00000"),
+    ] {
+        let value = Price::from(raw);
+        let ts_init = UnixNanos::from(ts);
+        let ts_event = UnixNanos::from(ts - 1);
+        let update = if source == PriceType::Mark {
+            Data::MarkPrice(MarkPriceUpdate::new(id, value, ts_event, ts_init))
+        } else {
+            Data::IndexPrice(IndexPriceUpdate::new(id, value, ts_event, ts_init))
+        };
+
+        engine.process_data(update);
+    }
+
+    advance_clock_and_dispatch(&clock, 2 * second - 1);
+
+    let (first_close, next_open) = expected_boundary;
+
+    let expected = [
+        Bar::new(
+            fast,
+            Price::from("100.00000"),
+            Price::from("107.00000"),
+            Price::from("98.00000"),
+            Price::from(first_close),
+            Quantity::zero(size_precision),
+            close.into(),
+            close.into(),
+        ),
+        Bar::new(
+            fast,
+            Price::from(next_open),
+            Price::from("105.00000"),
+            Price::from(next_open),
+            Price::from("105.00000"),
+            Quantity::zero(size_precision),
+            (close + second).into(),
+            (close + second).into(),
+        ),
+    ];
+
+    assert_eq!(
+        cache.borrow().bars(&fast),
+        Some(vec![expected[1], expected[0]])
+    );
+    assert_eq!(
+        cache.borrow().price(&id, source),
+        Some(Price::from("105.00000"))
+    );
+
+    for (bar_type, remaining) in [(fast, 1), (slow, 2)] {
+        engine.execute(DataCommand::Unsubscribe(UnsubscribeCommand::Bars(
+            UnsubscribeBars::new(
+                bar_type,
+                Some(client_id),
+                Some(venue),
+                UUID4::new(),
+                (close + second).into(),
+                None,
+                None,
+            ),
+        )));
+        assert_eq!(recorder.borrow().len(), remaining);
+    }
+
+    match (source, &recorder.borrow()[1]) {
+        (PriceType::Mark, DataCommand::Unsubscribe(UnsubscribeCommand::MarkPrices(cmd))) => {
+            assert_eq!(cmd.instrument_ids, vec![id]);
+        }
+        (PriceType::Index, DataCommand::Unsubscribe(UnsubscribeCommand::IndexPrices(cmd))) => {
+            assert_eq!(cmd.instrument_ids, vec![id]);
+        }
+        (_, command) => panic!("Unexpected reference price unsubscribe: {command:?}"),
+    }
+
+    assert_eq!(engine.bar_aggregation_snapshots(id).count(), 0);
+}
+
+#[rstest]
+#[case("MARK")]
+#[case("INDEX")]
+fn test_reference_price_rejects_quantity_based_bars(
+    data_engine: Rc<RefCell<DataEngine>>,
+    #[case] source: &str,
+    #[values("VOLUME", "VALUE")] aggregation: &str,
+) {
+    let id = InstrumentId::from("AUD/USD.SIM");
+    let target = BarType::from(format!("{id}-1000-{aggregation}-{source}-INTERNAL").as_str());
+    let mut engine = data_engine.borrow_mut();
+
+    let command = SubscribeBars::new(
+        target,
+        None,
+        Some(id.venue),
+        UUID4::new(),
+        UnixNanos::default(),
+        None,
+        None,
+    );
+
+    let e = engine
+        .execute_subscribe(SubscribeCommand::Bars(command))
+        .unwrap_err();
+    assert_eq!(
+        e.to_string(),
+        format!("Cannot aggregate {target}: MARK and INDEX require time aggregation"),
+    );
+    assert_eq!(engine.bar_aggregation_snapshots(id).count(), 0);
+}
+
+#[rstest]
+#[case(BarIntervalType::LeftOpen, "101.00000")]
+#[case(BarIntervalType::RightOpen, "99.00000")]
+fn test_index_bar_warmup_replays_held_updates_after_source_bars(
+    stub_msgbus: Rc<RefCell<MessageBus>>,
+    audusd_sim: CurrencyPair,
+    client_id: ClientId,
+    venue: Venue,
+    #[case] interval: BarIntervalType,
+    #[case] expected_open: &str,
+) {
+    let _ = stub_msgbus;
+    let id = audusd_sim.id;
+    let volume = Quantity::zero(audusd_sim.size_precision());
+    let clock = clock();
+    let cache = cache();
+    let opened = 10 * NANOSECONDS_IN_SECOND;
+    let closed = opened + NANOSECONDS_IN_SECOND;
+    clock.borrow_mut().set_time((opened + 1).into());
+    cache
+        .borrow_mut()
+        .add_instrument(InstrumentAny::CurrencyPair(audusd_sim))
+        .unwrap();
+
+    let mut engine = DataEngine::new(
+        Rc::clone(&clock) as Rc<RefCell<dyn Clock>>,
+        Rc::clone(&cache),
+        Some(DataEngineConfig {
+            time_bars_interval_type: interval,
+            time_bars_build_with_no_updates: false,
+            ..DataEngineConfig::default()
+        }),
+    );
+
+    let recorder = Rc::default();
+    register_mock_client(
+        Rc::clone(&clock),
+        Rc::clone(&cache),
+        client_id,
+        venue,
+        None,
+        &recorder,
+        &mut engine,
+    );
+    let composite =
+        BarType::from(format!("{id}-1-SECOND-INDEX-INTERNAL@1-SECOND-EXTERNAL").as_str());
+    let target = composite.standard();
+    let source = composite.composite();
+    let request_id = UUID4::new();
+    let params: Params = serde_json::from_value(json!({
+        "bar_types": [composite.to_string()],
+        "update_subscriptions": true,
+    }))
+    .unwrap();
+    engine
+        .execute_request(RequestCommand::Bars(RequestBars::new(
+            source,
+            None,
+            None,
+            None,
+            Some(client_id),
+            request_id,
+            (opened + 1).into(),
+            Some(params),
+        )))
+        .unwrap();
+    engine
+        .execute_subscribe(SubscribeCommand::Bars(SubscribeBars::new(
+            target,
+            Some(client_id),
+            Some(venue),
+            UUID4::new(),
+            (opened + 1).into(),
+            None,
+            None,
+        )))
+        .unwrap();
+
+    let (handler, bars) = get_typed_message_saving_handler::<Bar>(None);
+    msgbus::subscribe_bars(switchboard::get_bars_topic(target).into(), handler, None);
+
+    engine.process_data(Data::IndexPrice(IndexPriceUpdate::new(
+        id,
+        Price::from("99.00000"),
+        opened.into(),
+        opened.into(),
+    )));
+
+    let buffered = IndexPriceUpdate::new(
+        id,
+        Price::from("101.00000"),
+        (opened + 5).into(),
+        (opened + 5).into(),
+    );
+
+    engine.process_data(Data::IndexPrice(buffered));
+    assert_eq!(cache.borrow().bar(&target), None);
+
+    let price = Price::from("100.00000");
+
+    let historical = Bar::new(
+        source,
+        price,
+        price,
+        price,
+        price,
+        volume,
+        opened.into(),
+        opened.into(),
+    );
+
+    engine.response(DataResponse::Bars(BarsResponse::new(
+        request_id,
+        client_id,
+        source,
+        vec![historical],
+        None,
+        None,
+        (opened + 7).into(),
+        None,
+    )));
+    assert!(bars.get_messages().is_empty());
+    assert_eq!(cache.borrow().index_price(&id), Some(&buffered));
+
+    let live = IndexPriceUpdate::new(
+        id,
+        Price::from("103.00000"),
+        (opened + 9).into(),
+        (opened + 9).into(),
+    );
+
+    engine.process_data(Data::IndexPrice(live));
+    advance_clock_and_dispatch(&clock, NANOSECONDS_IN_SECOND - 1);
+
+    let expected_open = Price::from(expected_open);
+
+    let expected = Bar::new(
+        target,
+        expected_open,
+        live.value,
+        expected_open,
+        live.value,
+        volume,
+        closed.into(),
+        closed.into(),
+    );
+
+    assert_eq!(bars.get_messages(), vec![expected]);
+    assert_eq!(
+        cache.borrow().bars(&target),
+        Some(vec![
+            expected,
+            Bar {
+                bar_type: target,
+                ..historical
+            }
+        ]),
+    );
+}
+
+#[rstest]
+#[case("BID", "75.50", None)]
+#[case("LAST", "77.50", None)]
+#[case("BID", "75.50", Some("76.125"))]
+#[case("LAST", "77.50", Some("78.375"))]
+fn test_internal_synthetic_tick_bar(
+    stub_msgbus: Rc<RefCell<MessageBus>>,
+    #[case] source: &str,
+    #[case] open: &str,
+    #[case] close: Option<&str>,
+) {
+    let _ = stub_msgbus;
+    let cache = cache();
+    let mut engine = DataEngine::new(clock(), Rc::clone(&cache), None);
+    let (synthetic, a, b) = synthetic_index();
+    let id = synthetic.id;
+    cache.borrow_mut().add_synthetic(synthetic).unwrap();
+
+    let step = if close.is_some() { 2 } else { 1 };
+    let bar_type = BarType::from(format!("{id}-{step}-TICK-{source}-INTERNAL").as_str());
+
+    let command = SubscribeBars::new(
+        bar_type,
+        None,
+        Some(Venue::synthetic()),
+        UUID4::new(),
+        UnixNanos::default(),
+        None,
+        None,
+    );
+
+    engine
+        .execute_subscribe(SubscribeCommand::Bars(command))
+        .unwrap();
+
+    engine.process_data(Data::Quote(quote_tick(a, "100", "102", 1)));
+    engine.process_data(Data::Quote(quote_tick(b, "51", "55", 2)));
+    engine.process_data(Data::Trade(trade_tick(a, "101", "A", 3)));
+    engine.process_data(Data::Trade(trade_tick(b, "54", "B", 4)));
+
+    if close.is_some() {
+        let updated = SyntheticInstrument::builder()
+            .symbol(id.symbol)
+            .price_precision(3)
+            .components(vec![a, b])
+            .formula(&format!("({a} + {b}) / 2"))
+            .ts_event(5.into())
+            .ts_init(5.into())
+            .build()
+            .unwrap();
+        cache.borrow_mut().add_synthetic(updated).unwrap();
+        engine.process_data(Data::Quote(quote_tick(a, "101.25", "103.00", 6)));
+        engine.process_data(Data::Trade(trade_tick(a, "102.75", "C", 7)));
+    }
+
+    let bar = cache.borrow().bar(&bar_type).copied().unwrap();
+    let open = Price::from(open);
+    let close = close.map_or(open, Price::from);
+    let prices = [bar.open, bar.high, bar.low, bar.close];
+    assert_eq!(prices, [open, close, open, close]);
+    assert_eq!(prices.map(|p| p.precision), [close.precision; 4]);
+    assert_eq!(bar.volume, Quantity::from(step));
+    assert_eq!(bar.volume.precision, 0);
+}
+
+#[rstest]
+fn test_synthetic_composite_rejects_external_source(stub_msgbus: Rc<RefCell<MessageBus>>) {
+    let _ = stub_msgbus;
+    let cache = cache();
+    let mut engine = DataEngine::new(clock(), Rc::clone(&cache), None);
+    let (synthetic, _, _) = synthetic_index();
+    let id = synthetic.id;
+    cache.borrow_mut().add_synthetic(synthetic).unwrap();
+    let bar_type = BarType::from(format!("{id}-5-MINUTE-BID-INTERNAL@1-MINUTE-EXTERNAL").as_str());
+
+    let command = SubscribeBars::new(
+        bar_type,
+        None,
+        Some(Venue::synthetic()),
+        UUID4::new(),
+        UnixNanos::default(),
+        None,
+        None,
+    );
+
+    let result = engine.execute_subscribe(SubscribeCommand::Bars(command));
+
+    assert_eq!(engine.bar_aggregation_snapshots(id).count(), 0);
+    assert_eq!(
+        msgbus::exact_subscriber_count_bars(switchboard::get_bars_topic(bar_type.composite())),
+        0,
+    );
+    assert_eq!(
+        result.unwrap_err().to_string(),
+        "Cannot subscribe for externally aggregated synthetic instrument bar data"
+    );
+}
+
+#[rstest]
+#[case::left_timer_first(BarIntervalType::LeftOpen, true, [("100.00000", 1), ("105.00000", 1)])]
+#[case::left_tick_first(BarIntervalType::LeftOpen, false, [("104.00000", 2), ("105.00000", 1)])]
+#[case::right_timer_first(BarIntervalType::RightOpen, true, [("100.00000", 1), ("104.00000", 2)])]
+#[case::right_tick_first(BarIntervalType::RightOpen, false, [("100.00000", 1), ("104.00000", 2)])]
+fn test_time_bar_subscription_routes_boundary_ticks(
+    stub_msgbus: Rc<RefCell<MessageBus>>,
+    audusd_sim: CurrencyPair,
+    client_id: ClientId,
+    venue: Venue,
+    #[case] interval: BarIntervalType,
+    #[case] timer_first: bool,
+    #[case] bar_fields: [(&str, u64); 2],
+) {
+    let _ = stub_msgbus;
+    let instrument_id = audusd_sim.id;
+    let start_ns = 10 * NANOSECONDS_IN_SECOND;
+    let close_ns = start_ns + NANOSECONDS_IN_SECOND;
+    let next_close_ns = close_ns + NANOSECONDS_IN_SECOND;
+    let clock = clock();
+    clock.borrow_mut().set_time((start_ns + 1).into());
+    let cache = cache();
+    cache
+        .borrow_mut()
+        .add_instrument(InstrumentAny::CurrencyPair(audusd_sim))
+        .unwrap();
+
+    let config = DataEngineConfig {
+        time_bars_interval_type: interval,
+        time_bars_build_with_no_updates: false,
+        ..DataEngineConfig::default()
+    };
+
+    let mut engine = DataEngine::new(
+        Rc::clone(&clock) as Rc<RefCell<dyn Clock>>,
+        Rc::clone(&cache),
+        Some(config),
+    );
+
+    let recorder = Rc::default();
+    register_mock_client(
+        Rc::clone(&clock),
+        cache,
+        client_id,
+        venue,
+        None,
+        &recorder,
+        &mut engine,
+    );
+    let bar_type = BarType::from(format!("{instrument_id}-1-SECOND-LAST-INTERNAL").as_str());
+
+    let command = SubscribeBars::new(
+        bar_type,
+        Some(client_id),
+        Some(venue),
+        UUID4::new(),
+        (start_ns + 1).into(),
+        None,
+        None,
+    );
+
+    engine
+        .execute_subscribe(SubscribeCommand::Bars(command))
+        .unwrap();
+
+    let (handler, bars) = get_typed_message_saving_handler::<Bar>(None);
+    let topic = switchboard::get_bars_topic(bar_type);
+    msgbus::subscribe_bars(topic.into(), handler, None);
+    let (handler, trades) = get_typed_message_saving_handler::<TradeTick>(None);
+    let topic = switchboard::get_trades_topic(instrument_id);
+    msgbus::subscribe_trades(topic.into(), handler, None);
+
+    let first = make_trade(instrument_id, "100.00000", 1, "first", start_ns + 1);
+    let late = make_trade(instrument_id, "999.00000", 1, "late", close_ns - 1);
+    let boundary = make_trade(instrument_id, "104.00000", 1, "boundary", close_ns);
+    let next = make_trade(instrument_id, "105.00000", 1, "next", close_ns + 1);
+    engine.process_data(Data::Trade(first));
+    let events = clock.borrow_mut().advance_time(close_ns.into(), true);
+    let [timer]: [_; 1] = clock.borrow().match_handlers(events).try_into().unwrap();
+    if timer_first {
+        timer.clone().run();
+        engine.process_data(Data::Trade(late));
+    }
+
+    engine.process_data(Data::Trade(boundary));
+    clock.borrow_mut().set_time((close_ns + 1).into());
+    engine.process_data(Data::Trade(next));
+
+    if !timer_first {
+        timer.run();
+    }
+
+    advance_clock_and_dispatch(&clock, NANOSECONDS_IN_SECOND - 1);
+
+    let [(first_close_px, first_volume), (next_open_px, next_volume)] = bar_fields;
+    let first_px = Price::from("100.00000");
+    let first_close_px = Price::from(first_close_px);
+    let next_open_px = Price::from(next_open_px);
+    let next_px = Price::from("105.00000");
+
+    let expected = [
+        Bar::new(
+            bar_type,
+            first_px,
+            first_close_px,
+            first_px,
+            first_close_px,
+            Quantity::from(first_volume),
+            close_ns.into(),
+            close_ns.into(),
+        ),
+        Bar::new(
+            bar_type,
+            next_open_px,
+            next_px,
+            next_open_px,
+            next_px,
+            Quantity::from(next_volume),
+            next_close_ns.into(),
+            next_close_ns.into(),
+        ),
+    ];
+
+    let expected_trades = if timer_first {
+        vec![first, late, boundary, next]
+    } else {
+        vec![first, boundary, next]
+    };
+
+    assert_eq!(bars.get_messages(), expected);
+    assert_eq!(trades.get_messages(), expected_trades);
+}
 
 #[rstest]
 #[case::five_to_fifteen(&["5-MINUTE-LAST-INTERNAL", "15-MINUTE-LAST-INTERNAL@5-MINUTE-INTERNAL"], 300, 3)]
@@ -149,7 +734,7 @@ fn test_composite_time_bars_include_closing_source_bar(
 
             let open_ns = start_ns + i * count * source_seconds * NANOSECONDS_IN_SECOND;
             let close_ns = start_ns + (i + 1) * count * source_seconds * NANOSECONDS_IN_SECOND;
-            let ts_event = if interval == BarIntervalType::LeftOpen && timestamp_on_close {
+            let ts_event = if timestamp_on_close {
                 close_ns
             } else {
                 open_ns
@@ -432,6 +1017,55 @@ fn test_request_scoped_bar_aggregator_older_history_inserted_before_newer_live_b
             UnixNanos::from(1_000),
         ],
     );
+}
+
+#[rstest]
+#[case("BID", DataEngine::subscribed_synthetic_quotes)]
+#[case("LAST", DataEngine::subscribed_synthetic_trades)]
+fn test_shared_synthetic_bars_release_source_after_final_subscriber(
+    stub_msgbus: Rc<RefCell<MessageBus>>,
+    #[case] source: &str,
+    #[case] subscribed: fn(&DataEngine) -> Vec<InstrumentId>,
+) {
+    let _ = stub_msgbus;
+    let cache = cache();
+    let mut engine = DataEngine::new(clock(), Rc::clone(&cache), None);
+    let (synthetic, _, _) = synthetic_index();
+    let id = synthetic.id;
+    cache.borrow_mut().add_synthetic(synthetic).unwrap();
+    let bar_type = BarType::from(format!("{id}-1-TICK-{source}-INTERNAL").as_str());
+    let topic = switchboard::get_bars_topic(bar_type);
+
+    let mut subscribe = |name| {
+        let handler = TypedHandler::from_with_id(name, |_: &Bar| {});
+        msgbus::subscribe_bars(topic.into(), handler.clone(), None);
+        let command = SubscribeCommand::Bars(SubscribeBars::new(
+            bar_type,
+            None,
+            Some(Venue::synthetic()),
+            UUID4::new(),
+            UnixNanos::default(),
+            None,
+            None,
+        ));
+        engine.execute_subscribe(command.clone()).unwrap();
+        (handler, command)
+    };
+
+    let (first, first_cmd) = subscribe("first");
+    let (second, second_cmd) = subscribe("second");
+
+    msgbus::unsubscribe_bars(topic.into(), &first);
+    let release = first_cmd.into_unsubscribe(UUID4::new(), 1.into(), None);
+    engine.execute_unsubscribe(&release).unwrap();
+    assert_eq!(engine.subscribed_bars(), vec![bar_type]);
+    assert_eq!(subscribed(&engine), vec![id]);
+
+    msgbus::unsubscribe_bars(topic.into(), &second);
+    let release = second_cmd.into_unsubscribe(UUID4::new(), 2.into(), None);
+    engine.execute_unsubscribe(&release).unwrap();
+    assert!(engine.subscribed_bars().is_empty());
+    assert!(subscribed(&engine).is_empty());
 }
 
 #[rstest]
@@ -1012,15 +1646,16 @@ fn test_skipped_bar_release_preserves_other_owner(
 fn test_request_time_bar_boundary_assignment(
     audusd_sim: CurrencyPair,
     stub_msgbus: Rc<RefCell<MessageBus>>,
-    venue: Venue,
     #[case] price_type: PriceType,
     #[values(BarIntervalType::RightOpen, BarIntervalType::LeftOpen)] interval: BarIntervalType,
+    #[values(false, true)] timestamp_on_close: bool,
     #[values(0, 2, 3)] split_at: usize,
     #[values(false, true)] advance: bool,
 ) {
     let _ = stub_msgbus;
     let client_id = client_id();
     let instrument_id = audusd_sim.id;
+    let venue = instrument_id.venue;
     let clock = Rc::new(RefCell::new(VirtualClock::new()));
     let cache = Rc::new(RefCell::new(Cache::default()));
     cache
@@ -1030,6 +1665,7 @@ fn test_request_time_bar_boundary_assignment(
 
     let config = DataEngineConfig {
         time_bars_interval_type: interval,
+        time_bars_timestamp_on_close: timestamp_on_close,
         ..DataEngineConfig::default()
     };
 
@@ -1163,10 +1799,15 @@ fn test_request_time_bar_boundary_assignment(
         }
     }
 
-    let (close, volume, ts_event) = if interval == BarIntervalType::LeftOpen {
-        ("102.00000", 3, 11_000_000_000)
+    let (close, volume) = match interval {
+        BarIntervalType::LeftOpen => ("102.00000", 3),
+        BarIntervalType::RightOpen => ("100.00000", 1),
+    };
+
+    let ts_event = if timestamp_on_close {
+        11_000_000_000
     } else {
-        ("100.00000", 1, 10_000_000_000)
+        10_000_000_000
     };
 
     let expected = Bar::new(
@@ -1184,7 +1825,7 @@ fn test_request_time_bar_boundary_assignment(
 }
 
 #[rstest]
-#[case::right_open(BarIntervalType::RightOpen, ("102.00000", 3, 10_000_000_000))]
+#[case::right_open(BarIntervalType::RightOpen, ("102.00000", 3, 12_000_000_000))]
 #[case::left_open(BarIntervalType::LeftOpen, ("103.00000", 4, 12_000_000_000))]
 fn test_request_time_bar_boundary_finalizes_sources_before_dependents(
     audusd_sim: CurrencyPair,
@@ -1298,7 +1939,7 @@ fn test_request_time_bar_boundary_finalizes_sources_before_dependents(
 }
 
 #[rstest]
-#[case::right_open(BarIntervalType::RightOpen, ("100.00000", 1, 10_000_000_000), ("101.00000", 3, 11_000_000_000))]
+#[case::right_open(BarIntervalType::RightOpen, ("100.00000", 1, 11_000_000_000), ("101.00000", 3, 12_000_000_000))]
 #[case::left_open(BarIntervalType::LeftOpen, ("102.00000", 3, 11_000_000_000), ("103.00000", 1, 12_000_000_000))]
 fn test_request_time_bar_boundary_replays_warmup_before_final_close(
     audusd_sim: CurrencyPair,
@@ -1429,4 +2070,462 @@ fn test_request_time_bar_boundary_replays_warmup_before_final_close(
     let bars: Vec<_> = cache.borrow().bars(&bar_type).unwrap();
     assert_eq!(bars, vec![expected, historical]);
     assert_eq!(saver.get_messages(), vec![expected]);
+}
+
+#[rstest]
+fn test_self_referencing_composite_subscription_after_stop(
+    audusd_sim: CurrencyPair,
+    stub_msgbus: Rc<RefCell<MessageBus>>,
+    client_id: ClientId,
+    venue: Venue,
+) {
+    let _ = stub_msgbus;
+    let instrument_id = audusd_sim.id;
+    let clock = Rc::new(RefCell::new(VirtualClock::new()));
+    let cache = Rc::new(RefCell::new(Cache::default()));
+    cache
+        .borrow_mut()
+        .add_instrument(InstrumentAny::CurrencyPair(audusd_sim))
+        .unwrap();
+
+    let mut engine = DataEngine::new(
+        Rc::clone(&clock) as Rc<RefCell<dyn Clock>>,
+        Rc::clone(&cache),
+        None,
+    );
+    let recorder = Rc::new(RefCell::new(Vec::new()));
+    register_mock_client(
+        Rc::clone(&clock),
+        Rc::clone(&cache),
+        client_id,
+        venue,
+        None,
+        &recorder,
+        &mut engine,
+    );
+    let bar_type =
+        BarType::from(format!("{instrument_id}-1-MINUTE-LAST-INTERNAL@1-MINUTE-INTERNAL").as_str());
+
+    engine.stop();
+    engine.execute(DataCommand::Subscribe(SubscribeCommand::Bars(
+        SubscribeBars::new(
+            bar_type,
+            Some(client_id),
+            Some(venue),
+            UUID4::new(),
+            UnixNanos::default(),
+            None,
+            None,
+        ),
+    )));
+
+    assert_eq!(clock.borrow().timer_count(), 0);
+
+    engine.start();
+
+    assert_eq!(clock.borrow().timer_count(), 1);
+}
+
+#[rstest]
+fn test_snapshot_omits_non_time_bar_during_shared_history(
+    #[from(stub_msgbus)] _stub_msgbus: Rc<RefCell<MessageBus>>,
+    clock: Rc<RefCell<VirtualClock>>,
+    cache: Rc<RefCell<Cache>>,
+    audusd_sim: CurrencyPair,
+    client_id: ClientId,
+) {
+    clock.borrow_mut().set_time(20.into());
+    let instrument_id = audusd_sim.id;
+    cache
+        .borrow_mut()
+        .add_instrument(InstrumentAny::CurrencyPair(audusd_sim))
+        .unwrap();
+
+    let mut engine = DataEngine::new(
+        Rc::clone(&clock) as Rc<RefCell<dyn Clock>>,
+        Rc::clone(&cache),
+        None,
+    );
+
+    let recorder = Rc::default();
+    register_mock_client(
+        Rc::clone(&clock),
+        Rc::clone(&cache),
+        client_id,
+        instrument_id.venue,
+        None,
+        &recorder,
+        &mut engine,
+    );
+
+    let bar_type = BarType::from("AUD/USD.SIM-3-TICK-LAST-INTERNAL");
+    let request_id = UUID4::new();
+    let params = params_from_json(json!({
+        "bar_types": [bar_type.to_string()],
+        "update_subscriptions": true,
+    }));
+
+    let request = RequestTrades::new(
+        instrument_id,
+        None,
+        None,
+        None,
+        Some(client_id),
+        request_id,
+        UnixNanos::default(),
+        Some(params),
+    );
+
+    engine
+        .execute_request(RequestCommand::Trades(request))
+        .unwrap();
+
+    let trade = make_trade(instrument_id, "0.65000", 2, "history", 10);
+    let response = DataResponse::Trades(TradesResponse::new(
+        request_id,
+        client_id,
+        instrument_id,
+        vec![trade],
+        None,
+        None,
+        15.into(),
+        None,
+    ));
+    engine.response_envelope(DataResponseEnvelope::new(response, false, None));
+    let before_subscription = engine
+        .bar_aggregation_snapshots(instrument_id)
+        .collect::<Vec<_>>();
+
+    let subscription = SubscribeBars::new(
+        bar_type,
+        Some(client_id),
+        Some(instrument_id.venue),
+        UUID4::new(),
+        UnixNanos::default(),
+        None,
+        None,
+    );
+
+    engine
+        .execute_subscribe(SubscribeCommand::Bars(subscription))
+        .unwrap();
+
+    let during_history = engine
+        .bar_aggregation_snapshots(instrument_id)
+        .collect::<Vec<_>>();
+
+    engine.response_envelope(DataResponseEnvelope::terminal(request_id, None));
+    let after_history = engine
+        .bar_aggregation_snapshots(instrument_id)
+        .collect::<Vec<_>>();
+
+    let forming = make_bar(bar_type, "0.65000", "0.65000", "0.65000", "0.65000", 2, 10);
+    assert_eq!(before_subscription, []);
+    assert_eq!(during_history, []);
+    assert_eq!(
+        after_history,
+        [BarAggregationSnapshot {
+            bar_type,
+            forming: Some(forming),
+            next_close: None
+        }]
+    );
+}
+
+#[rstest]
+fn test_snapshot_at_epoch_reports_first_valid_close(
+    #[from(stub_msgbus)] _stub_msgbus: Rc<RefCell<MessageBus>>,
+    clock: Rc<RefCell<VirtualClock>>,
+    cache: Rc<RefCell<Cache>>,
+    audusd_sim: CurrencyPair,
+) {
+    cache
+        .borrow_mut()
+        .add_instrument(InstrumentAny::CurrencyPair(audusd_sim))
+        .unwrap();
+    let mut engine = DataEngine::new(clock, cache, None);
+    let bar_type = BarType::from("AUD/USD.SIM-1-SECOND-LAST-INTERNAL");
+    let instrument_id = bar_type.instrument_id();
+
+    let cmd = SubscribeBars::new(
+        bar_type,
+        None,
+        Some(instrument_id.venue),
+        UUID4::new(),
+        UnixNanos::default(),
+        None,
+        None,
+    );
+
+    engine
+        .execute_subscribe(SubscribeCommand::Bars(cmd))
+        .unwrap();
+
+    let snapshots = engine
+        .bar_aggregation_snapshots(instrument_id)
+        .collect::<Vec<_>>();
+    assert_eq!(
+        snapshots,
+        [BarAggregationSnapshot {
+            bar_type,
+            forming: None,
+            next_close: Some(1_000_000_000.into())
+        }]
+    );
+}
+
+#[rstest]
+fn test_snapshot_reads_next_calendar_close_after_gap(
+    #[from(stub_msgbus)] _stub_msgbus: Rc<RefCell<MessageBus>>,
+    clock: Rc<RefCell<VirtualClock>>,
+    cache: Rc<RefCell<Cache>>,
+    audusd_sim: CurrencyPair,
+) {
+    let start = UnixNanos::from("2026-01-15T00:00:00Z".parse::<Timestamp>().unwrap());
+    let late = UnixNanos::from("2026-03-15T00:00:00Z".parse::<Timestamp>().unwrap());
+    let next_close = UnixNanos::from("2026-04-01T00:00:00Z".parse::<Timestamp>().unwrap());
+    clock.borrow_mut().set_time(start);
+    cache
+        .borrow_mut()
+        .add_instrument(InstrumentAny::CurrencyPair(audusd_sim))
+        .unwrap();
+    let mut engine = DataEngine::new(Rc::clone(&clock) as Rc<RefCell<dyn Clock>>, cache, None);
+    let bar_type = BarType::from("AUD/USD.SIM-1-MONTH-LAST-INTERNAL");
+    let instrument_id = bar_type.instrument_id();
+
+    let cmd = SubscribeBars::new(
+        bar_type,
+        None,
+        Some(instrument_id.venue),
+        UUID4::new(),
+        start,
+        None,
+        None,
+    );
+
+    engine
+        .execute_subscribe(SubscribeCommand::Bars(cmd))
+        .unwrap();
+
+    advance_clock_and_dispatch(&clock, late.as_u64() - start.as_u64());
+
+    let snapshots = engine
+        .bar_aggregation_snapshots(instrument_id)
+        .collect::<Vec<_>>();
+    assert_eq!(
+        snapshots,
+        [BarAggregationSnapshot {
+            bar_type,
+            forming: None,
+            next_close: Some(next_close)
+        }]
+    );
+}
+
+#[rstest]
+#[case::utc_default(None, None, "2026-11-02T00:00:00Z")]
+#[case::config(Some("America/New_York"), None, "2026-11-02T05:00:00Z")]
+#[case::utc_override(Some("America/New_York"), Some("UTC"), "2026-11-02T00:00:00Z")]
+fn test_calendar_zone_precedence_and_reuse(
+    #[from(stub_msgbus)] _stub_msgbus: Rc<RefCell<MessageBus>>,
+    clock: Rc<RefCell<VirtualClock>>,
+    cache: Rc<RefCell<Cache>>,
+    audusd_sim: CurrencyPair,
+    #[case] config_zone: Option<&str>,
+    #[case] override_zone: Option<&str>,
+    #[case] expected: &str,
+) {
+    clock.borrow_mut().set_time(UnixNanos::from(
+        "2026-11-01T12:00:00Z".parse::<Timestamp>().unwrap(),
+    ));
+    cache
+        .borrow_mut()
+        .add_instrument(InstrumentAny::CurrencyPair(audusd_sim))
+        .unwrap();
+    let config = DataEngineConfig::builder()
+        .maybe_time_bars_time_zone(config_zone.map(str::to_owned))
+        .time_bars_skip_first_non_full_bar(true)
+        .build();
+
+    let mut engine = DataEngine::new(
+        Rc::clone(&clock) as Rc<RefCell<dyn Clock>>,
+        Rc::clone(&cache),
+        Some(config),
+    );
+
+    let bar_type = BarType::from("AUD/USD.SIM-1-DAY-LAST-INTERNAL");
+    let instrument_id = bar_type.instrument_id();
+    let client_id = client_id();
+    let recorder = Rc::default();
+    register_mock_client(
+        Rc::clone(&clock),
+        Rc::clone(&cache),
+        client_id,
+        instrument_id.venue,
+        None,
+        &recorder,
+        &mut engine,
+    );
+    let mut params = IndexMap::from([(
+        "skip_first_non_full_bar".to_owned(),
+        serde_json::json!(false),
+    )]);
+
+    if let Some(zone) = override_zone {
+        params.insert("time_zone".to_owned(), serde_json::json!(zone));
+    }
+
+    let cmd = SubscribeBars::new(
+        bar_type,
+        None,
+        Some(instrument_id.venue),
+        UUID4::new(),
+        UnixNanos::default(),
+        None,
+        Some(Params::new(params)),
+    );
+
+    engine
+        .execute_subscribe(SubscribeCommand::Bars(cmd.clone()))
+        .unwrap();
+    engine
+        .execute_subscribe(SubscribeCommand::Bars(cmd.clone()))
+        .unwrap();
+    let mut params = IndexMap::clone(cmd.params.as_ref().unwrap());
+    params.insert("time_zone".to_owned(), serde_json::json!("Asia/Tokyo"));
+
+    let cmd = SubscribeBars {
+        params: Some(Params::new(params)),
+        ..cmd
+    };
+
+    let e = engine
+        .execute_subscribe(SubscribeCommand::Bars(cmd))
+        .unwrap_err();
+
+    assert_eq!(
+        e.to_string(),
+        format!("Cannot reuse bar aggregator {bar_type} with a different time zone")
+    );
+    let request_id = UUID4::new();
+    let params = params_from_json(json!({
+        "bar_types": [bar_type.to_string()],
+        "update_subscriptions": false,
+        "time_zone": "Asia/Tokyo",
+    }));
+
+    let request = RequestTrades::new(
+        instrument_id,
+        None,
+        None,
+        None,
+        Some(client_id),
+        request_id,
+        UnixNanos::default(),
+        Some(params),
+    );
+
+    engine
+        .execute_request(RequestCommand::Trades(request))
+        .unwrap();
+
+    let close = UnixNanos::from(expected.parse::<Timestamp>().unwrap());
+    assert_eq!(
+        clock.borrow().next_time_ns(&format!("TIME_BAR_{bar_type}")),
+        Some(close)
+    );
+    let waiting = engine
+        .bar_aggregation_snapshots(instrument_id)
+        .collect::<Vec<_>>();
+    let now = clock.borrow().timestamp_ns().as_u64();
+    let trade = make_trade(instrument_id, "0.65000", 2, "calendar", now);
+    engine.process_data(Data::Trade(trade));
+    let forming = engine
+        .bar_aggregation_snapshots(instrument_id)
+        .collect::<Vec<_>>();
+
+    advance_clock_and_dispatch(&clock, close.as_u64() - now);
+    let bar = make_bar(
+        bar_type,
+        "0.65000",
+        "0.65000",
+        "0.65000",
+        "0.65000",
+        2,
+        close.as_u64(),
+    );
+    assert_eq!(
+        waiting,
+        [BarAggregationSnapshot {
+            bar_type,
+            forming: None,
+            next_close: Some(close)
+        }]
+    );
+    assert_eq!(
+        forming,
+        [BarAggregationSnapshot {
+            bar_type,
+            forming: Some(bar),
+            next_close: Some(close)
+        }]
+    );
+    assert_eq!(cache.borrow().bar(&bar_type).copied(), Some(bar));
+
+    engine.response_envelope(DataResponseEnvelope::terminal(request_id, None));
+}
+
+#[rstest]
+#[case::offset_string("origin_offset", json!("1m"), ORIGIN_OFFSET_ERROR)]
+#[case::offset_fractional("origin_offset", json!(1.5), ORIGIN_OFFSET_ERROR)]
+#[case::offset_out_of_range("origin_offset", json!(u64::MAX), ORIGIN_OFFSET_ERROR)]
+#[case::offset_null("origin_offset", Value::Null, ORIGIN_OFFSET_ERROR)]
+#[case::offset_boolean("origin_offset", json!(true), ORIGIN_OFFSET_ERROR)]
+#[case::zone_wrong_type("time_zone", json!(17), "`time_zone` parameter must be a string")]
+#[case::zone_unknown("time_zone", json!("Not/A_Zone"), "invalid `time_zone` parameter \"Not/A_Zone\"")]
+fn test_bar_aggregation_rejects_invalid_time_parameters(
+    #[from(stub_msgbus)] _stub_msgbus: Rc<RefCell<MessageBus>>,
+    data_engine: Rc<RefCell<DataEngine>>,
+    #[case] key: &str,
+    #[case] value: Value,
+    #[case] expected: &str,
+) {
+    let bar_type = BarType::from("AUD/USD.SIM-1-DAY-LAST-INTERNAL");
+    let instrument_id = bar_type.instrument_id();
+    let params = params_from_json(json!({
+        "bar_types": [bar_type.to_string()],
+        (key): value,
+    }));
+
+    let request = RequestTrades::new(
+        instrument_id,
+        None,
+        None,
+        None,
+        None,
+        UUID4::new(),
+        UnixNanos::default(),
+        Some(params.clone()),
+    );
+
+    let subscription = SubscribeBars::new(
+        bar_type,
+        None,
+        Some(instrument_id.venue),
+        UUID4::new(),
+        UnixNanos::default(),
+        None,
+        Some(params),
+    );
+
+    let mut engine = data_engine.borrow_mut();
+    let request_error = engine
+        .execute_request(RequestCommand::Trades(request))
+        .unwrap_err();
+    let subscribe_error = engine
+        .execute_subscribe(SubscribeCommand::Bars(subscription))
+        .unwrap_err();
+
+    assert_eq!(request_error.to_string(), expected);
+    assert_eq!(subscribe_error.to_string(), expected);
 }

@@ -46,12 +46,6 @@ use crate::common::{
 
 const DEFAULT_TICK_SIZE: Decimal = dec!(0.001);
 
-// Maker rebate shares per the published fee schedule.
-// Reference: https://docs.polymarket.com/trading/fees
-const REBATE_CRYPTO: Decimal = dec!(0.20);
-const REBATE_SPORTS: Decimal = dec!(0.15);
-const REBATE_STANDARD: Decimal = dec!(0.25);
-
 /// Normalized instrument definition for a single Polymarket outcome token.
 ///
 /// Each Polymarket market produces two of these (Yes and No).
@@ -118,6 +112,8 @@ pub struct PolymarketInstrumentDef {
 ///
 /// Each market produces two definitions: one for the Yes outcome
 /// and one for the No outcome.
+/// The definitions preserve Gamma's taker fee parameters and set the effective
+/// maker rebate rate to zero.
 pub fn parse_gamma_market(market: &GammaMarket) -> anyhow::Result<Vec<PolymarketInstrumentDef>> {
     parse_gamma_market_with_event_cache(market, &mut AHashMap::new())
 }
@@ -151,6 +147,12 @@ pub(super) fn parse_gamma_market_with_event_cache(
         market.active.unwrap_or(false) && !closed && market.accepting_orders.unwrap_or(false);
 
     let neg_risk = market.neg_risk;
+
+    // Gamma's market-level fraction has no information about the maker's account tier
+    let fee_schedule = market.fee_schedule.as_ref().map(|schedule| FeeSchedule {
+        rebate_rate: Decimal::ZERO,
+        ..schedule.clone()
+    });
 
     let gamma_event = market.parent_event.as_ref().map(|event| {
         Arc::clone(
@@ -191,7 +193,7 @@ pub(super) fn parse_gamma_market_with_event_cache(
             neg_risk,
             resolution_source: market.resolution_source.clone(),
             crypto_market_config: market.crypto_market_config.clone(),
-            fee_schedule: market.fee_schedule.clone(),
+            fee_schedule: fee_schedule.clone(),
             game_id: game_id.clone(),
             market_version: version.to_string(),
         });
@@ -248,31 +250,23 @@ enum FeeCategory {
     FeeFree,
 }
 
-// Resolves the maker rebate share from market category metadata, returning
-// 0.20 for crypto, 0.15 for sports, 0.25 for other documented fee-enabled
-// categories, and zero for fee-free or unclassifiable markets.
-pub(crate) fn resolve_maker_rebate_rate(market: &GammaMarket) -> Decimal {
-    match classify_market(market) {
-        Some(FeeCategory::Crypto) => REBATE_CRYPTO,
-        Some(FeeCategory::Sports) => REBATE_SPORTS,
-        Some(FeeCategory::Standard) => REBATE_STANDARD,
-        Some(FeeCategory::FeeFree) | None => Decimal::ZERO,
-    }
-}
-
-// Create missing schedules only for a resolved fee-enabled category.
-// Keep unknown taker rates at zero; the legacy CLOB base fee cannot supply them.
 pub(crate) fn enrich_market_fee_schedule(market: &mut GammaMarket) {
-    let rebate = resolve_maker_rebate_rate(market);
-    if (market.fees_enabled == Some(true) || !rebate.is_zero())
+    if market
+        .fee_schedule
+        .as_ref()
+        .is_some_and(|schedule| !schedule.rate.is_zero())
+    {
+        return;
+    }
+
+    let category_has_fees =
+        classify_market(market).is_some_and(|category| category != FeeCategory::FeeFree);
+
+    if (market.fees_enabled == Some(true) || category_has_fees)
         && market
             .fee_type
             .as_deref()
             .is_none_or(|fee_type| !fee_type.trim().eq_ignore_ascii_case("zero_fees"))
-        && market
-            .fee_schedule
-            .as_ref()
-            .is_none_or(|schedule| schedule.rate.is_zero())
     {
         log::warn!(
             "Missing or zero Gamma taker fee rate for fee-enabled market {}, using zero",
@@ -280,22 +274,13 @@ pub(crate) fn enrich_market_fee_schedule(market: &mut GammaMarket) {
         );
     }
 
-    match market.fee_schedule.as_mut() {
-        Some(schedule) => {
-            schedule.rebate_rate = rebate;
-        }
-        None => {
-            if rebate.is_zero() {
-                return;
-            }
-
-            market.fee_schedule = Some(FeeSchedule {
-                exponent: Decimal::ONE,
-                rate: Decimal::ZERO,
-                taker_only: true,
-                rebate_rate: rebate,
-            });
-        }
+    if market.fee_schedule.is_none() && category_has_fees {
+        market.fee_schedule = Some(FeeSchedule {
+            exponent: Decimal::ONE,
+            rate: Decimal::ZERO,
+            taker_only: true,
+            rebate_rate: Decimal::ZERO,
+        });
     }
 }
 
@@ -319,7 +304,6 @@ fn classify_market(market: &GammaMarket) -> Option<FeeCategory> {
     }
 
     let mut candidates = Vec::new();
-
     if let Some(category) = market.category.as_deref()
         && let Some(matched) = classify_label(category)
     {
@@ -327,7 +311,6 @@ fn classify_market(market: &GammaMarket) -> Option<FeeCategory> {
     }
 
     candidates.extend(classify_tags(market.tags.as_deref()));
-
     if let Some(parent) = market.parent_event.as_ref() {
         if let Some(category) = parent.category.as_deref()
             && let Some(matched) = classify_label(category)
@@ -366,7 +349,6 @@ fn classify_market(market: &GammaMarket) -> Option<FeeCategory> {
 
 fn classify_fee_type(fee_type: &str) -> Option<FeeCategory> {
     let normalized = fee_type.trim().to_lowercase();
-
     if normalized.contains("crypto") {
         return Some(FeeCategory::Crypto);
     }
@@ -410,7 +392,6 @@ fn classify_tags(tags: Option<&[GammaTag]>) -> Vec<FeeCategory> {
 
 fn classify_label(value: &str) -> Option<FeeCategory> {
     let normalized = value.trim().to_lowercase();
-
     if normalized.contains("crypto") {
         return Some(FeeCategory::Crypto);
     }
@@ -698,6 +679,7 @@ fn get_currency(code: &str) -> Currency {
         if let Err(e) = Currency::register(currency, false) {
             log::error!("Failed to register currency '{code}': {e}");
         }
+
         currency
     })
 }
@@ -961,8 +943,20 @@ mod tests {
 
         assert_eq!(money_line_defs[0].game_id.as_deref(), Some("1427074"));
         assert_eq!(map_handicap_defs[0].game_id.as_deref(), Some("1427074"));
-        assert_eq!(money_line_defs[0].fee_schedule, money_line.fee_schedule);
-        assert_eq!(map_handicap_defs[0].fee_schedule, map_handicap.fee_schedule);
+
+        for (definition, market) in [
+            (&money_line_defs[0], &money_line),
+            (&map_handicap_defs[0], &map_handicap),
+        ] {
+            assert_eq!(
+                definition.fee_schedule,
+                Some(FeeSchedule {
+                    rebate_rate: Decimal::ZERO,
+                    ..market.fee_schedule.clone().unwrap()
+                })
+            );
+            assert_eq!(definition.gamma_market, market.raw);
+        }
     }
 
     #[rstest]
@@ -1048,7 +1042,6 @@ mod tests {
         let ts_init = UnixNanos::from(1_000_000_000_u64);
 
         let instrument = create_instrument_from_def(&defs[0], ts_init).unwrap();
-
         let binary = match &instrument {
             InstrumentAny::BinaryOption(b) => b,
             other => panic!("Expected BinaryOption, was {other:?}"),
@@ -1074,7 +1067,6 @@ mod tests {
         let ts_init = UnixNanos::from(1_000_000_000_u64);
 
         let instrument = create_instrument_from_def(&defs[0], ts_init).unwrap();
-
         let binary = match &instrument {
             InstrumentAny::BinaryOption(b) => b,
             other => panic!("Expected BinaryOption, was {other:?}"),
@@ -1129,6 +1121,7 @@ mod tests {
         let InstrumentAny::BinaryOption(binary) = instrument else {
             panic!("Expected BinaryOption");
         };
+
         let info = binary.info.as_ref().expect("info should be Some");
 
         assert_eq!(info.get_str("description"), expected);
@@ -1199,6 +1192,7 @@ mod tests {
         let InstrumentAny::BinaryOption(binary) = instrument else {
             panic!("Expected BinaryOption");
         };
+
         let info = binary.info.as_ref().expect("info should be Some");
 
         assert_eq!(info.get_str("end_date"), Some("2026-08-22T16:05:00Z"));
@@ -1230,6 +1224,7 @@ mod tests {
         let InstrumentAny::BinaryOption(binary) = instrument else {
             panic!("Expected BinaryOption");
         };
+
         let info = binary.info.as_ref().expect("info should be Some");
 
         assert_eq!(info.get_bool("neg_risk"), None);
@@ -1257,6 +1252,7 @@ mod tests {
                 InstrumentAny::BinaryOption(binary) => binary,
                 other => panic!("Expected BinaryOption, was {other:?}"),
             };
+
             let info = binary.info.as_ref().expect("info should be present");
 
             assert_eq!(info.get_bool("closed"), None);
@@ -1270,7 +1266,6 @@ mod tests {
         let ts_init = UnixNanos::from(1_000_000_000_u64);
 
         let instrument = create_instrument_from_def(&defs[0], ts_init).unwrap();
-
         let binary = match &instrument {
             InstrumentAny::BinaryOption(b) => b,
             other => panic!("Expected BinaryOption, was {other:?}"),
@@ -1284,7 +1279,7 @@ mod tests {
         assert_eq!(schedule["rate"], "0.03");
         assert_eq!(schedule["exponent"], "1");
         assert_eq!(schedule["takerOnly"], true);
-        assert_eq!(schedule["rebateRate"], "0.25");
+        assert_eq!(schedule["rebateRate"], "0");
     }
 
     #[rstest]
@@ -1350,7 +1345,6 @@ mod tests {
         let ts_init = UnixNanos::from(1_000_000_000_u64);
 
         let instrument = create_instrument_from_def(&defs[0], ts_init).unwrap();
-
         let binary = match &instrument {
             InstrumentAny::BinaryOption(b) => b,
             other => panic!("Expected BinaryOption, was {other:?}"),
@@ -1502,41 +1496,29 @@ mod tests {
             InstrumentAny::BinaryOption(b) => b,
             _ => panic!(),
         };
+
         let new_bo = match &rebuilt {
             InstrumentAny::BinaryOption(b) => b,
             _ => panic!(),
         };
+
         assert_eq!(new_bo.outcome, orig_bo.outcome);
         assert_eq!(new_bo.currency, orig_bo.currency);
     }
 
     #[rstest]
-    #[case("gamma_market_fee_crypto.json", dec!(0.20))]
-    #[case("gamma_market_fee_sports.json", dec!(0.15))]
-    #[case("gamma_market_fee_politics.json", dec!(0.25))]
-    #[case("gamma_market_fee_free.json", Decimal::ZERO)]
-    #[case("gamma_market_fee_unclassifiable.json", Decimal::ZERO)]
-    #[case("gamma_market_fee_zero_rate.json", dec!(0.20))]
-    #[case("gamma_market_fee_conflict.json", Decimal::ZERO)]
-    #[case("gamma_market_fee_priority.json", dec!(0.25))]
-    fn test_resolve_maker_rebate_rate(#[case] filename: &str, #[case] expected: Decimal) {
+    #[case("gamma_market_fee_crypto.json", Some(FeeCategory::Crypto))]
+    #[case("gamma_market_fee_sports.json", Some(FeeCategory::Sports))]
+    #[case("gamma_market_fee_politics.json", Some(FeeCategory::Standard))]
+    #[case("gamma_market_fee_free.json", Some(FeeCategory::FeeFree))]
+    #[case("gamma_market_fee_unclassifiable.json", None)]
+    #[case("gamma_market_fee_zero_rate.json", Some(FeeCategory::Crypto))]
+    #[case("gamma_market_fee_conflict.json", None)]
+    #[case("gamma_market_fee_priority.json", Some(FeeCategory::Standard))]
+    fn test_classify_market(#[case] filename: &str, #[case] expected: Option<FeeCategory>) {
         let market = load_gamma_market(filename);
 
-        assert_eq!(resolve_maker_rebate_rate(&market), expected);
-    }
-
-    #[rstest]
-    fn test_enrich_market_fee_schedule_overwrites_rebate_and_keeps_rate() {
-        let mut market = load_gamma_market("gamma_market_fee_crypto.json");
-        let original_rate = market.fee_schedule.as_ref().unwrap().rate;
-
-        enrich_market_fee_schedule(&mut market);
-
-        let schedule = market.fee_schedule.as_ref().unwrap();
-        assert_eq!(schedule.rate, original_rate);
-        assert_eq!(schedule.rebate_rate, dec!(0.20));
-        assert_eq!(schedule.exponent, Decimal::ONE);
-        assert!(schedule.taker_only);
+        assert_eq!(classify_market(&market), expected);
     }
 
     #[rstest]
@@ -1565,7 +1547,7 @@ mod tests {
 
         let schedule = market.fee_schedule.as_ref().unwrap();
         assert_eq!(schedule.rate, Decimal::ZERO);
-        assert_eq!(schedule.rebate_rate, dec!(0.20));
+        assert_eq!(schedule.rebate_rate, Decimal::ZERO);
         assert_eq!(schedule.exponent, Decimal::ONE);
         assert!(schedule.taker_only);
     }
@@ -1579,6 +1561,6 @@ mod tests {
 
         enrich_market_fee_schedule(&mut market);
 
-        assert!(market.fee_schedule.is_none());
+        assert_eq!(market.fee_schedule, None);
     }
 }

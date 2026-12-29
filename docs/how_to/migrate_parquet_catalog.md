@@ -137,6 +137,7 @@ including `quote_tick`, `order_book_depth10`, per-class instrument directories, 
 | Fixed-width market data, 8- or 16-byte fields  | Normalize to decimals, UTC timestamps, enum dictionaries, plain UTF-8  |
 | Flat 10-level and fixed-list depths            | Rebuild as variable-depth lists; null levels dropped; missing IDs zero |
 | Records with legacy `type` metadata            | Align to the registered record schema, including `info`                |
+| Records written before an optional column      | Add the column with nulls or defaults                                  |
 | Instruments with legacy `class` metadata       | Decode and re-encode into the per-class string schema                  |
 | Known legacy status, funding, and close shapes | Convert through the three registered transcoders                       |
 | Final-format custom data with `type_name`      | Pass through; rename `custom_<type>` to `custom/<type>`                |
@@ -148,11 +149,12 @@ migrated files carry the same schema and metadata as files that later writes pro
 that the current decoders reject fail the migration.
 
 Custom-data `ts_event` and `ts_init` columns stored as `uint64` nanoseconds convert to
-`timestamp("ns", tz="UTC")`. Legacy dictionary-encoded string columns become plain UTF-8;
-other supported custom-data columns pass through unchanged.
-Custom files whose timestamps are already nanosecond Arrow timestamps pass through unchanged.
-Files whose timestamps use any other physical type (notably `int64` from older pandas-written
-catalogs) fail preflight: recast them to `uint64` nanoseconds before migrating.
+`timestamp("ns", tz="UTC")`. Any top-level Arrow nanosecond timestamp without a timezone
+gets the UTC annotation. Both conversions preserve epoch nanosecond values. Nanosecond timestamps
+with a timezone keep their annotation. Legacy dictionary-encoded string columns become plain UTF-8.
+Other supported custom-data columns pass through unchanged. If `ts_event` or `ts_init` uses another
+type, such as `int64` from older pandas-written catalogs, preflight fails. Recast those columns to
+`uint64` nanoseconds before migrating.
 
 Type-name inference from `custom_<type>` directories is a best-effort snake_case to PascalCase
 conversion: acronyms do not survive it, so verify the inferred destination directories before
@@ -164,7 +166,10 @@ destination format preserves order IDs for subsequent writes.
 ### What does not convert
 
 - **Feather trees.** `backtest` and `live` Feather trees are outside this command's scope. Convert staged runs
-  through the [streaming workflow](stream_parquet_catalog.md) instead.
+  through the [streaming workflow](stream_parquet_catalog.md) instead. Conversion keeps the staged columns, so convert
+  runs staged by an older version into the source catalog before migrating it. Files converted into the destination
+  afterwards lack later optional columns, so a filter on those columns can fail or skip their rows until you
+  [consolidate](../concepts/data/catalog.md#consolidate-catalog) them with the migrated files.
 - **Unmigrated paths.** `portfolio_snapshot` directories, non-Parquet leaves, and unrecognized catalog directories
   are reported as unmigrated and never converted.
 - **Preflight failures.** Schema conflicts, missing `type_name` metadata outside legacy `custom_<type>`
@@ -222,7 +227,8 @@ against the source. File and row counts alone are not sufficient.
 
 ## Recover from a failed migration
 
-Each source file is read fully into memory before conversion, one file at a time. Files are written sequentially with
+Migration loads one source file into memory at a time. It accepts up to 256 MiB of stored data
+and 512 MiB of decoded Arrow array data per file. Migration writes files sequentially with
 create-only writes, so a failure can leave a partial destination behind.
 
 :::warning[Retry into a new empty destination]

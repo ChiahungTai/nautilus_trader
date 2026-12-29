@@ -35,9 +35,10 @@ use std::{
 use anyhow::Context;
 use aws_lc_rs::digest::{SHA256, digest};
 use nautilus_core::hex;
-use nautilus_cryptography::{providers::install_cryptographic_provider, tls::create_tls_config};
+use nautilus_cryptography::{providers::cryptographic_provider, tls::create_tls_config};
 use rustls::{
     ClientConfig,
+    crypto::CryptoProvider,
     pki_types::{
         CertificateDer, PrivateKeyDer, PrivatePkcs1KeyDer, PrivatePkcs8KeyDer, PrivateSec1KeyDer,
         ServerName,
@@ -109,7 +110,7 @@ pub(crate) fn create_tls_config_from_certs_dir(
     certs_dir: &Path,
     require_client_auth: bool,
 ) -> anyhow::Result<rustls::ClientConfig> {
-    install_cryptographic_provider();
+    let provider = cryptographic_provider();
 
     if !certs_dir.is_dir() {
         anyhow::bail!(
@@ -121,7 +122,7 @@ pub(crate) fn create_tls_config_from_certs_dir(
     #[cfg(unix)]
     warn_if_world_writable(certs_dir)?;
 
-    let mut all_certs: Vec<(std::path::PathBuf, Vec<CertificateDer<'static>>)> = Vec::new();
+    let mut all_certs: Vec<(PathBuf, Vec<CertificateDer<'static>>)> = Vec::new();
     let mut client_key = None;
     let mut root_store = rustls::RootCertStore::empty();
     root_store.extend(webpki_roots::TLS_SERVER_ROOTS.iter().cloned());
@@ -139,34 +140,19 @@ pub(crate) fn create_tls_config_from_certs_dir(
         }
     }
 
-    // If key found, find the matching client cert by trial validation
-    let client_cert = if let Some(ref key) = client_key
-        && !all_certs.is_empty()
-    {
-        let mut matched = None;
-
-        for i in 0..all_certs.len() {
-            let test_config = rustls::ClientConfig::builder()
-                .with_root_certificates(rustls::RootCertStore::empty())
-                .with_client_auth_cert(all_certs[i].1.clone(), key.clone_key());
-            if test_config.is_ok() {
-                let (path, cert) = all_certs.remove(i);
-                log::debug!("Matched client certificate from {}", path.display());
-                matched = Some(cert);
-                break;
+    let client_auth = match client_key {
+        Some(key) if !all_certs.is_empty() => {
+            let chain = take_client_cert_chain(&mut all_certs, &key, &provider);
+            if chain.is_none() {
+                log::warn!(
+                    "Private key found but no matching client certificate in {}",
+                    certs_dir.display()
+                );
             }
-        }
 
-        if matched.is_none() {
-            log::warn!(
-                "Private key found but no matching client certificate in {}",
-                certs_dir.display()
-            );
+            chain.map(|chain| (chain, key))
         }
-
-        matched
-    } else {
-        None
+        _ => None,
     };
 
     for (path, certs) in all_certs {
@@ -182,8 +168,12 @@ pub(crate) fn create_tls_config_from_certs_dir(
         }
     }
 
-    let builder = rustls::ClientConfig::builder().with_root_certificates(root_store);
-    if let (Some(cert), Some(key)) = (client_cert, client_key) {
+    let builder = ClientConfig::builder_with_provider(provider)
+        .with_safe_default_protocol_versions()
+        .expect("rustls provider supports the default TLS protocol versions")
+        .with_root_certificates(root_store);
+
+    if let Some((cert, key)) = client_auth {
         return Ok(builder.with_client_auth_cert(cert, key)?);
     }
 
@@ -282,6 +272,26 @@ fn read_pem_items<T: PemObject>(path: &Path) -> anyhow::Result<Vec<T>> {
     Ok(items)
 }
 
+// Finds the first chain that matches `key` by trial validation and removes it from `all_certs`
+fn take_client_cert_chain(
+    all_certs: &mut Vec<(PathBuf, Vec<CertificateDer<'static>>)>,
+    key: &PrivateKeyDer<'static>,
+    provider: &Arc<CryptoProvider>,
+) -> Option<Vec<CertificateDer<'static>>> {
+    let index = all_certs.iter().position(|(_, chain)| {
+        ClientConfig::builder_with_provider(Arc::clone(provider))
+            .with_safe_default_protocol_versions()
+            .expect("rustls provider supports the default TLS protocol versions")
+            .with_root_certificates(rustls::RootCertStore::empty())
+            .with_client_auth_cert(chain.clone(), key.clone_key())
+            .is_ok()
+    })?;
+
+    let (path, chain) = all_certs.remove(index);
+    log::debug!("Matched client certificate from {}", path.display());
+    Some(chain)
+}
+
 fn fingerprint_sha256(cert: &CertificateDer<'_>) -> String {
     hex::encode(digest(&SHA256, cert.as_ref()))
 }
@@ -374,14 +384,17 @@ zhxL/14wqaVBwUW6/RNRr9hz6MkFFC8Uced5obScy8kOI0bMbeIC4ftNGG9pUdms
 
     #[tokio::test]
     async fn test_tcp_tls_wraps_stream_and_transfers_data() {
-        install_cryptographic_provider();
         let server_identity = generate_identity();
         let mut roots = rustls::RootCertStore::empty();
         roots.add(server_identity.cert_der.clone()).unwrap();
-        let client_config = rustls::ClientConfig::builder()
+        let client_config = ClientConfig::builder_with_provider(cryptographic_provider())
+            .with_safe_default_protocol_versions()
+            .unwrap()
             .with_root_certificates(roots)
             .with_no_client_auth();
-        let server_config = rustls::ServerConfig::builder()
+        let server_config = rustls::ServerConfig::builder_with_provider(cryptographic_provider())
+            .with_safe_default_protocol_versions()
+            .unwrap()
             .with_no_client_auth()
             .with_single_cert(
                 vec![server_identity.cert_der],
@@ -459,7 +472,7 @@ zhxL/14wqaVBwUW6/RNRr9hz6MkFFC8Uced5obScy8kOI0bMbeIC4ftNGG9pUdms
 
         let client_config = create_tls_config_from_certs_dir(temp_dir.path(), true).unwrap();
 
-        assert_mutual_tls_handshake(client_config, &client_identity, server_identity);
+        assert_tls_handshake(client_config, Some(&client_identity), server_identity);
     }
 
     #[rstest]
@@ -493,6 +506,48 @@ zhxL/14wqaVBwUW6/RNRr9hz6MkFFC8Uced5obScy8kOI0bMbeIC4ftNGG9pUdms
             err_msg.contains("client auth required"),
             "Error should mention client auth required: {err_msg}"
         );
+    }
+
+    #[rstest]
+    fn test_key_without_matching_certificate_proceeds_without_client_auth() {
+        let (temp_dir, cert_identity) = write_key_with_unrelated_certificate();
+
+        let config = create_tls_config_from_certs_dir(temp_dir.path(), false).unwrap();
+
+        // The unmatched certificate stays a trust anchor, so a server presenting it is accepted
+        assert!(!config.client_auth_cert_resolver.has_certs());
+        assert_tls_handshake(config, None, cert_identity);
+    }
+
+    #[rstest]
+    fn test_key_without_matching_certificate_fails_when_client_auth_required() {
+        let (temp_dir, _cert_identity) = write_key_with_unrelated_certificate();
+
+        let err_msg = create_tls_config_from_certs_dir(temp_dir.path(), true)
+            .unwrap_err()
+            .to_string();
+
+        assert!(
+            err_msg.contains("client auth required"),
+            "Error should mention client auth required: {err_msg}"
+        );
+    }
+
+    fn write_key_with_unrelated_certificate() -> (tempfile::TempDir, TestIdentity) {
+        let key_identity = generate_identity();
+        let cert_identity = generate_identity();
+        let temp_dir = tempfile::tempdir().unwrap();
+        std::fs::write(
+            temp_dir.path().join("client-key.pem"),
+            &key_identity.key_pem,
+        )
+        .unwrap();
+        std::fs::write(
+            temp_dir.path().join("other-cert.pem"),
+            &cert_identity.cert_pem,
+        )
+        .unwrap();
+        (temp_dir, cert_identity)
     }
 
     #[rstest]
@@ -575,6 +630,31 @@ zhxL/14wqaVBwUW6/RNRr9hz6MkFFC8Uced5obScy8kOI0bMbeIC4ftNGG9pUdms
         };
 
         assert_eq!(warnings, expected);
+    }
+
+    #[cfg(target_os = "linux")]
+    #[cfg(not(all(feature = "simulation", madsim)))]
+    #[tokio::test]
+    async fn test_key_without_certificates_skips_certificate_matching() {
+        let temp_dir = tempfile::tempdir().unwrap();
+        std::fs::write(
+            temp_dir.path().join("client-key.pem"),
+            generate_identity().key_pem,
+        )
+        .unwrap();
+
+        let capture = capture_logs_for(&["nautilus_network::tls"]).await;
+        let config = create_tls_config_from_certs_dir(temp_dir.path(), false).unwrap();
+        // The capture buffer is process-global, so keep only records naming this directory
+        let directory = temp_dir.path().display().to_string();
+        let warnings: Vec<_> = capture
+            .messages()
+            .into_iter()
+            .filter(|(level, message)| *level == Level::Warn && message.contains(&directory))
+            .collect();
+
+        assert!(!config.client_auth_cert_resolver.has_certs());
+        assert_eq!(warnings, Vec::new());
     }
 
     #[cfg(target_os = "linux")]
@@ -796,18 +876,32 @@ zhxL/14wqaVBwUW6/RNRr9hz6MkFFC8Uced5obScy8kOI0bMbeIC4ftNGG9pUdms
         )
     }
 
-    fn assert_mutual_tls_handshake(
+    // Without `client_identity`, the server requests no client certificate
+    fn assert_tls_handshake(
         client_config: rustls::ClientConfig,
-        client_identity: &TestIdentity,
+        client_identity: Option<&TestIdentity>,
         server_identity: TestIdentity,
     ) {
-        let mut client_roots = rustls::RootCertStore::empty();
-        client_roots.add(client_identity.cert_der.clone()).unwrap();
-        let verifier = WebPkiClientVerifier::builder(Arc::new(client_roots))
-            .build()
+        let server_builder = rustls::ServerConfig::builder_with_provider(cryptographic_provider())
+            .with_safe_default_protocol_versions()
             .unwrap();
-        let server_config = rustls::ServerConfig::builder()
-            .with_client_cert_verifier(verifier)
+
+        let server_builder = match client_identity {
+            Some(client_identity) => {
+                let mut client_roots = rustls::RootCertStore::empty();
+                client_roots.add(client_identity.cert_der.clone()).unwrap();
+                let verifier = WebPkiClientVerifier::builder_with_provider(
+                    Arc::new(client_roots),
+                    cryptographic_provider(),
+                )
+                .build()
+                .unwrap();
+                server_builder.with_client_cert_verifier(verifier)
+            }
+            None => server_builder.with_no_client_auth(),
+        };
+
+        let server_config = server_builder
             .with_single_cert(
                 vec![server_identity.cert_der],
                 server_identity.key_der.clone_key(),
@@ -831,8 +925,8 @@ zhxL/14wqaVBwUW6/RNRr9hz6MkFFC8Uced5obScy8kOI0bMbeIC4ftNGG9pUdms
         assert!(!client.is_handshaking());
         assert!(!server.is_handshaking());
         assert_eq!(
-            server.peer_certificates().unwrap(),
-            std::slice::from_ref(&client_identity.cert_der)
+            server.peer_certificates(),
+            client_identity.map(|identity| std::slice::from_ref(&identity.cert_der))
         );
     }
 

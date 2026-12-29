@@ -72,19 +72,27 @@ Alternatively, `register_default_client` registers a client and makes it the def
 
 ## Live node lifecycle
 
-Rust `LiveNode::run()` prepares cached and venue state before starting trader components, then owns
-the event loop and coordinated shutdown.
+In live trading mode, Rust `LiveNode::start()` and `LiveNode::run()` share the startup sequence.
+`start()` is a building block for tests and embedding. It returns control to the caller after
+startup and leaves subsequent runner traffic queued for `stop()` to process. `run()` enters the
+event loop to service live events and coordinate shutdown.
 
 ```mermaid
 flowchart TD
-    Build[Configure and build LiveNode] --> Cache[Restore cached state when configured]
+    Build[Configure and build LiveNode] --> StartCall["start()"]
+    Build --> RunCall["run()"]
+    StartCall --> Cache[Restore cached state when configured]
+    RunCall --> Cache
     Cache --> Data[Connect data clients and cache instruments]
-    Data --> Exec[Connect execution clients]
+    Data --> Exec[Connect execution clients and apply buffered order events and reports]
     Exec --> Recon{Startup reconciliation enabled?}
     Recon -->|Yes| Align[Fetch venue reports and align state]
-    Recon -->|No| Trader[Start trader components]
-    Align --> Trader
-    Trader --> Run[Run event loop and periodic checks]
+    Recon -->|No| Wallet[Rebuild Wallet order reservations]
+    Align --> Portfolio[Initialize portfolio orders and positions]
+    Portfolio --> Wallet
+    Wallet --> Trader[Start trader components]
+    Trader -->|"start()"| Return[Return to caller]
+    Trader -->|"run()"| Run[Run event loop and periodic checks]
     Run -->|Stop or shutdown request| Stop[Stop trader and process residual events]
     Stop --> Final[Disconnect clients and finalize]
 ```
@@ -96,24 +104,54 @@ reconciliation, or trader startup failures abort startup and follow the coordina
 
 ### Submission recovery at shutdown
 
-Rust `LiveNode::stop`, `run`, and `run_with_mode`, and Python `run_async()` use the same submission recovery
-boundary:
+During normal shutdown, Rust `LiveNode::stop`, `run`, and `run_with_mode`, and Python `run_async()`
+use the same submission recovery boundary:
 
-1. During `delay_post_stop`, the node continues processing venue evidence and native managed-exit timers
-   without starting new reconciliation queries.
-1. At the end of that window, any retained submission without a native outcome or venue confirmation makes
-   shutdown return an error. The error lists the unresolved client order IDs.
+1. During `delay_post_stop`, the node keeps execution algorithms running while strategies stop.
+   It continues processing commands, callbacks, venue evidence, and timers, including managed exits.
+   The run loop stops scheduling new reconciliation checks. Checks already in progress can still collect reports.
+1. Before disconnecting clients, the node records which retained submissions still lack a native outcome
+   or venue confirmation. If any remain unresolved, shutdown returns an error listing their client order IDs.
 1. Clients disconnect and the kernel stops even when recovery is incomplete.
 
-Evidence drained after this boundary cannot change the recorded shutdown result.
+`delay_post_stop` defaults to 10 seconds. In Python, set `delay_post_stop_secs` to configure it.
+A value of zero skips the grace period. On normal shutdown, the node reports an error if trading
+commands remain queued after the trader stops. The final drain processes those commands after
+client disconnection. A strategy can still reach its execution algorithm in `on_stop`, but that
+doesn't guarantee delivery to the venue.
+
+A longer delay gives stream updates and reports from checks
+already in progress more time to reach the node. If the private stream misses a fill, the node can infer
+the filled quantity from an order status report when the adapter permits inference. Adapters that require
+authoritative fills need venue fill events or fill reports.
+
+The run loop can apply retained targeted order reports after the timer expires and before recording
+unresolved submissions. If the run loop already collected the completed result, it must have dispatched
+every execution event queued when it collected that result. If collection is still in progress, the
+execution queue must be empty when the node cancels the task. If the required events remain queued,
+the node discards the reports and logs `Skipping order reconciliation at shutdown`.
+Later drains can update the cache without changing the recorded shutdown result. See
+[Report application and shutdown](execution/reconciliation_runtime.md#report-application-and-shutdown).
+
+If the run loop exits on a [fatal callback failure](callback_queueing.md#limits-and-failures), it skips
+the remaining grace period, further managed-exit work, and the final drain. The node discards retained
+reports and disconnects clients. The shutdown error reports the callback failure and any unresolved
+client order IDs, even if venue evidence for those orders was still queued.
 
 This applies to the default `RetainUnresolved` policy and to clients which require submission retention when
 `ResolveLocally` is selected, including submissions whose recovery budget has not yet exhausted. Polymarket
 requires retention automatically, so its callers can receive this error even when local resolution is selected.
 
 Submission acknowledgement ends submission recovery. It does not prove that an accepted order's cancel or
-update completed, or that positions are flat. Managed exit keeps its existing attempt budget, and this result
-does not extend cleanup beyond `delay_post_stop` or implement recovery across restarts. See
+update completed, or that positions are flat. For example, a close rejected before transmission can leave a
+position open even when shutdown succeeds. If your workflow must finish flat, prevent new exposure,
+resolve outstanding orders, and verify positions at the venue after shutdown.
+
+If a strategy still has a managed exit pending when the grace period ends, the node forces the
+strategy to stop and reports a shutdown error.
+Client disconnection has its own timeout. On normal shutdown, the final drain follows disconnection.
+Submission recovery state belongs to the current session. Startup reconciliation on restart runs
+independently. See
 [submission recovery](execution/reconciliation.md#submission-recovery) for identity and query-budget rules.
 
 ## Hosted event loops
@@ -196,6 +234,18 @@ handling: a hosted node installs no handlers, leaving `SIGINT` and `SIGTERM` to 
 graceful shutdown and returns immediately, so the awaiting task resolves only once shutdown
 finishes. Cancelling that task requests the same shutdown, waits for it, then re-raises the
 cancellation, which keeps `asyncio.timeout` and task groups behaving as their callers expect.
+
+**Trading state control**:
+
+- `set_trading_state(state)` requests a risk-engine trading state change (`ACTIVE`, `REDUCING`, or
+  `HALTED`) without stopping or reconnecting, and fails once the node is stopped. A new request
+  replaces any still-pending request before the node applies it, so rapid transitions can skip
+  intermediate states.
+- Requests pending when startup starts the trader apply before strategies start. While the run loop
+  executes, pending requests apply before each queued execution command is dispatched (commands that
+  already cleared risk still route to execution) and on the 100 ms periodic check.
+- Read `trading_state` to observe the last applied state. Trading state is not enforced when
+  `bypass=true` (see [Trading state](execution/index.md#trading-state)).
 
 The shared [submission recovery shutdown contract](#submission-recovery-at-shutdown) applies to
 hosted nodes. If an awaiting Python task is cancelled, cancellation still propagates after teardown,
@@ -342,6 +392,10 @@ the shutdown grace period.
 
 - `dispatch_busy_ns` covers the five dispatch branches. `maintenance_busy_ns` and
   `external_msgbus_busy_ns` cover non-dispatch loop work.
+- `callback_drains` and `callback_drain_busy_ns` count and time drains at the start of a runner-loop
+  iteration that deliver callbacks or return a dispatch error. Timing ends before any scheduler yield.
+- `dispatch_utilization()` and `loop_utilization()` include callback drain time. Mean dispatch time
+  uses channel dispatch time and message counts.
 - Queue depths are point samples from the maintenance tick while the node is running, and can be
   stale during shutdown grace.
 - Snapshots are lock-free and may not be a consistent cross-field view. Derive rates from successive

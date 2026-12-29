@@ -27,8 +27,8 @@ use crate::{
     types::Quantity,
 };
 
-#[pymethods]
 #[pyo3_stub_gen::derive::gen_stub_pymethods]
+#[pymethods]
 impl PositionStatusReport {
     /// Represents a position status at a point in time.
     ///
@@ -96,12 +96,6 @@ impl PositionStatusReport {
     #[getter]
     #[pyo3(name = "instrument_id")]
     const fn py_instrument_id(&self) -> InstrumentId {
-        self.instrument_id
-    }
-
-    #[getter]
-    #[pyo3(name = "strategy_id")]
-    const fn py_strategy_id(&self) -> InstrumentId {
         self.instrument_id
     }
 
@@ -215,6 +209,7 @@ impl PositionStatusReport {
             }
             None => dict.set_item("venue_position_id", py.None())?,
         }
+
         dict.set_item("position_side", self.position_side.to_string())?;
         dict.set_item("quantity", self.quantity.to_string())?;
         dict.set_item("signed_decimal_qty", self.signed_decimal_qty.to_string())?;
@@ -281,6 +276,16 @@ mod tests {
             assert_eq!(report.avg_px_open_precision, Some(4));
             assert_eq!(report.py_liquidation_price(), liquidation_price);
             assert_eq!(restored, report);
+            let object = Bound::new(py, report).unwrap();
+            assert!(!object.hasattr("strategy_id").unwrap());
+            assert_eq!(
+                object
+                    .getattr("instrument_id")
+                    .unwrap()
+                    .extract::<InstrumentId>()
+                    .unwrap(),
+                InstrumentId::from("AUDUSD.SIM")
+            );
         });
     }
 }

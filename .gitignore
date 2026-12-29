@@ -50,6 +50,8 @@ perf.data.old
 # Rust related
 *target/
 **/*.rs.bk
+/crates/pyo3-stubgen/src/derive/Cargo.lock
+/crates/pyo3-stubgen/src/metadata/Cargo.lock
 
 # Fuzz testing artifacts (cargo-fuzz)
 **/fuzz/**/corpus/
@@ -114,7 +116,6 @@ env/
 !scripts/ci/publish-cli-r2-upload.sh
 !scripts/ci/publish-cli-r2-upload-installer.sh
 !scripts/ci/publish-cli-r2-verify.sh
-!scripts/ci/publish-release-attestation-siblings.sh
 !scripts/ci/publish-release-checksums.sh
 !scripts/ci/publish-wheels-delete-artifacts.sh
 !scripts/ci/publish-wheels-generate-index.sh

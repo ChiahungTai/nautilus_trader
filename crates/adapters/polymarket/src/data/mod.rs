@@ -16,15 +16,20 @@
 //! Live market data client implementation for the Polymarket adapter.
 
 mod auto_load;
+mod book_changes;
 mod dispatch;
 mod effective_deltas;
 mod instruments;
 mod lifecycle;
+mod new_market;
 mod requests;
+mod resolution;
 mod runtime;
 mod subscriptions;
 mod tick_recovery;
 
+#[cfg(test)]
+mod test_fixtures;
 #[cfg(test)]
 mod test_logging;
 
@@ -123,7 +128,7 @@ pub struct PolymarketDataClient {
     clob_public_client: PolymarketClobPublicClient,
     data_api_client: PolymarketDataApiHttpClient,
     ws_client: PolymarketMarketConnectionPool,
-    is_connected: AtomicBool,
+    session_established: AtomicBool,
     cancellation_token: CancellationToken,
     tasks: TaskGroup,
     data_sender: EventSender<DataEvent>,
@@ -204,7 +209,6 @@ impl PolymarketDataClient {
         let configured_fetch_max_concurrency = config.new_market_fetch_max_concurrency;
         let fetch_max_concurrency =
             clamp_new_market_fetch_max_concurrency(configured_fetch_max_concurrency);
-
         if configured_fetch_max_concurrency == 0 {
             log::warn!(
                 "PolymarketDataClientConfig.new_market_fetch_max_concurrency=0 is invalid, clamping to 1"
@@ -214,6 +218,7 @@ impl PolymarketDataClient {
                 "PolymarketDataClientConfig.new_market_fetch_max_concurrency={configured_fetch_max_concurrency} exceeds cap {NEW_MARKET_FETCH_MAX_CONCURRENCY_CAP}, clamping",
             );
         }
+
         config.new_market_fetch_max_concurrency = fetch_max_concurrency;
 
         let polybolt_url = config.reference_prices_url();
@@ -246,7 +251,7 @@ impl PolymarketDataClient {
             clob_public_client,
             data_api_client,
             ws_client,
-            is_connected: AtomicBool::new(false),
+            session_established: AtomicBool::new(false),
             cancellation_token,
             tasks,
             data_sender,
@@ -309,7 +314,7 @@ impl PolymarketDataClient {
     /// Returns `true` when the client is connected.
     #[must_use]
     pub fn is_connected(&self) -> bool {
-        self.is_connected.load(Ordering::Relaxed)
+        self.session_established.load(Ordering::Relaxed)
     }
 
     fn resolve_token_id(&self, instrument_id: InstrumentId) -> anyhow::Result<String> {
@@ -333,6 +338,7 @@ impl PolymarketDataClient {
     fn ensure_live_subscription_allowed(&self, instrument_id: InstrumentId) -> anyhow::Result<()> {
         let now_ns = self.clock.get_time_ns();
         let loaded = self.instruments.load();
+
         let Some(instrument) = loaded.get(&instrument_id) else {
             return Ok(());
         };
@@ -394,7 +400,6 @@ impl PolymarketDataClient {
         }
 
         let cached = cached.is_some();
-
         if !cached && !self.config.auto_load_missing_instruments {
             anyhow::bail!(
                 "Instrument {instrument_id} not found, and `auto_load_missing_instruments` is disabled"
@@ -534,7 +539,7 @@ impl DataClient for PolymarketDataClient {
     }
 
     fn is_connected(&self) -> bool {
-        self.is_connected.load(Ordering::Relaxed)
+        self.session_established.load(Ordering::Relaxed)
     }
 
     fn is_disconnected(&self) -> bool {
@@ -542,13 +547,11 @@ impl DataClient for PolymarketDataClient {
     }
 
     fn request_data(&self, request: RequestCustomData) -> anyhow::Result<()> {
-        request_data(self, request);
-        Ok(())
+        request_data(self, request)
     }
 
     fn request_instruments(&self, request: RequestInstruments) -> anyhow::Result<()> {
-        request_instruments(self, request);
-        Ok(())
+        request_instruments(self, request)
     }
 
     fn request_instrument(&self, request: RequestInstrument) -> anyhow::Result<()> {
@@ -626,7 +629,6 @@ impl DataClient for PolymarketDataClient {
         execute_instrument_subscriptions(&cmd.instrument_ids, |instrument_id| {
             self.ensure_live_subscription_allowed(instrument_id)?;
             let cached = self.instruments.load().contains_key(&instrument_id);
-
             if !cached && !self.config.auto_load_missing_instruments {
                 anyhow::bail!(
                     "Instrument {instrument_id} not found, and `auto_load_missing_instruments` is disabled"
@@ -661,7 +663,6 @@ impl DataClient for PolymarketDataClient {
         execute_instrument_subscriptions(&cmd.instrument_ids, |instrument_id| {
             self.ensure_live_subscription_allowed(instrument_id)?;
             let cached = self.instruments.load().contains_key(&instrument_id);
-
             if !cached && !self.config.auto_load_missing_instruments {
                 anyhow::bail!(
                     "Instrument {instrument_id} not found, and `auto_load_missing_instruments` is disabled"
@@ -689,7 +690,6 @@ impl DataClient for PolymarketDataClient {
         execute_instrument_subscriptions(&cmd.instrument_ids, |instrument_id| {
             self.ensure_live_subscription_allowed(instrument_id)?;
             let cached = self.instruments.load().contains_key(&instrument_id);
-
             if !cached && !self.config.auto_load_missing_instruments {
                 anyhow::bail!(
                     "Instrument {instrument_id} not found, and `auto_load_missing_instruments` is disabled"

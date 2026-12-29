@@ -119,7 +119,7 @@ impl PolymarketPositionTransaction {
     /// times out before a terminal state. A timeout leaves the on-chain outcome
     /// unknown.
     pub async fn wait(self) -> Result<PolymarketPositionOutcome> {
-        let deadline = Instant::now() + self.wait_timeout;
+        let started = Instant::now();
 
         loop {
             match self.relayer.get_transaction(&self.transaction_id).await {
@@ -137,7 +137,7 @@ impl PolymarketPositionTransaction {
                 Err(e) => return Err(e),
             }
 
-            if Instant::now() >= deadline {
+            if started.elapsed() >= self.wait_timeout {
                 return Err(Error::exchange(format!(
                     "Relayer transaction {} wait timed out; terminal state is unknown",
                     self.transaction_id
@@ -386,12 +386,17 @@ impl PolymarketPositionClient {
         self.submit_call(call, "Redeem V2 position").await
     }
 
-    /// Approves `ExchangeV3` trading from the Deposit Wallet holding the assets.
+    /// Requests bounded `ExchangeV3` trading approvals from the Deposit Wallet holding the assets.
     ///
-    /// `collateral_limit` is an explicit pUSD limit covering BUY spend plus fees. The same batch
-    /// enables `ExchangeV3` to transfer V2 positions for SELL orders. It does not redeem positions.
-    /// The Relayer requires unlimited `ExchangeV3` approvals and rejects this bounded request.
-    /// V2 trading from a Deposit Wallet therefore requires existing approvals.
+    /// `collateral_limit` is a positive pUSD amount for BUY spend and fees. The same batch requests
+    /// `ExchangeV3` operator approval on `PositionManager` for SELL orders. The batch contains
+    /// only approval calls. Redeeming positions requires a separate submission.
+    ///
+    /// The Relayer rejects this bounded request. Starting with the December 29, 2026 cutover,
+    /// CLOB BUYs require the full `uint256` maximum even when a partial allowance covers the order
+    /// and fees. Use [Polymarket's wallet flow](https://docs.polymarket.com/trading/wallets-auth#set-up-trading-approvals)
+    /// to authorize that grant explicitly. It lets `ExchangeV3` spend the wallet's pUSD without an
+    /// allowance cap. Router permissions for position operations require a separate grant.
     ///
     /// # Errors
     ///
@@ -506,35 +511,66 @@ impl PolymarketPositionClient {
         metadata: &str,
     ) -> Result<PolymarketPositionTransaction> {
         let mut submission = self.submission.lock().await;
-        if let Some(previous) = submission.as_ref() {
-            let Some(transaction_id) = previous.transaction_id.as_deref() else {
-                return Err(Error::exchange(
-                    "Previous Deposit Wallet submit outcome is unknown; reconcile it before further operations",
-                ));
-            };
 
-            let transaction = self.relayer.get_transaction(transaction_id).await?;
+        let previous_state = if let Some(previous) = submission.as_ref()
+            && let Some(transaction_id) = previous.transaction_id.as_deref()
+        {
+            let transaction = self
+                .relayer
+                .get_transaction(transaction_id)
+                .await
+                .map_err(|e| match e {
+                    Error::Decode(message) => Error::decode(format!(
+                        "No new batch was sent; lookup of previous transaction {transaction_id} failed: {message}"
+                    )),
+                    e => e,
+                })?;
+
             if !transaction.state.is_terminal() {
                 return Err(Error::exchange(format!(
                     "Deposit Wallet transaction {transaction_id} is still pending"
                 )));
             }
-        }
+
+            Some(transaction.state)
+        } else {
+            None
+        };
 
         let nonce = self
             .wallet
             .verify(self.signer.address(), self.deposit_wallet)
             .await?;
-        let now = U256::from(self.clock.get_time_ns().as_u64() / 1_000_000_000);
 
         if let Some(previous) = submission.as_ref()
-            && nonce <= previous.nonce
+            && (previous_state.is_none() || nonce <= previous.nonce)
         {
-            return Err(Error::exchange(
-                "Deposit Wallet nonce has not advanced; reconcile the previous submission before further operations",
-            ));
+            if matches!(
+                previous_state,
+                None | Some(RelayerTransactionState::Failed | RelayerTransactionState::Invalid)
+            ) && nonce == previous.nonce
+                && self
+                    .wallet
+                    .is_expired_unused(self.deposit_wallet, previous.nonce, previous.deadline)
+                    .await?
+            {
+                log::info!(
+                    "Releasing expired Deposit Wallet reservation: wallet={:#x}, nonce={}, deadline={}",
+                    self.deposit_wallet,
+                    previous.nonce,
+                    previous.deadline,
+                );
+                *submission = None;
+            } else {
+                return Err(Error::exchange(if previous_state.is_none() {
+                    "Previous Deposit Wallet submit outcome is unknown; reconcile it before further operations"
+                } else {
+                    "Deposit Wallet nonce has not advanced; reconcile the previous submission before further operations"
+                }));
+            }
         }
 
+        let now = U256::from(self.clock.get_time_ns().as_u64() / 1_000_000_000);
         let deadline = now.saturating_add(U256::from(self.deadline_secs));
 
         let wallet_calls: Vec<_> = calls
@@ -554,6 +590,7 @@ impl PolymarketPositionClient {
         )?;
         *submission = Some(WalletSubmission {
             nonce,
+            deadline,
             transaction_id: None,
         });
 
@@ -588,6 +625,7 @@ impl PolymarketPositionClient {
 
         *submission = Some(WalletSubmission {
             nonce,
+            deadline,
             transaction_id: Some(transaction_id.clone()),
         });
 
@@ -608,6 +646,7 @@ enum PositionMarket {
 #[derive(Debug)]
 struct WalletSubmission {
     nonce: U256,
+    deadline: U256,
     transaction_id: Option<String>,
 }
 

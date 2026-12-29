@@ -89,11 +89,10 @@ impl OrderBookDeltas {
     ) -> anyhow::Result<Self> {
         check_predicate_true(!deltas.is_empty(), "`deltas` cannot be empty")?;
 
-        let mismatch = deltas.iter().enumerate().find(|(_, delta)| {
-            instrument_id != delta.instrument_id
-                && (instrument_id.symbol.as_str() != delta.instrument_id.symbol.as_str()
-                    || instrument_id.venue.as_str() != delta.instrument_id.venue.as_str())
-        });
+        let mismatch = deltas
+            .iter()
+            .enumerate()
+            .find(|(_, delta)| !instrument_id.matches(&delta.instrument_id));
 
         if let Some((index, delta)) = mismatch {
             check_predicate_true(
@@ -106,6 +105,7 @@ impl OrderBookDeltas {
                 ),
             )?;
         }
+
         let last = deltas.last().expect("deltas not empty");
         let flags = last.flags;
         let sequence = last.sequence;
@@ -190,6 +190,7 @@ mod tests {
 
     fn create_test_delta() -> OrderBookDelta {
         let instrument_id = InstrumentId::from("EURUSD.SIM");
+
         OrderBookDelta::new(
             instrument_id,
             BookAction::Add,
@@ -227,6 +228,7 @@ mod tests {
             ts_event,
             ts_init,
         );
+
         let delta2 = OrderBookDelta::new(
             instrument_id,
             BookAction::Add,
@@ -479,6 +481,7 @@ mod tests {
         #[case] expected: bool,
     ) {
         let instrument_id = InstrumentId::from("EURUSD.SIM");
+
         let deltas = actions_and_flags
             .into_iter()
             .map(|(action, flags)| {
@@ -488,6 +491,7 @@ mod tests {
                 delta
             })
             .collect();
+
         let deltas = OrderBookDeltas::new(instrument_id, deltas);
 
         assert_eq!(deltas.is_snapshot(), expected);
@@ -665,6 +669,7 @@ mod tests {
                 UnixNanos::from(1_000_000_000 + i as u64),
                 UnixNanos::from(2_000_000_000 + i as u64),
             );
+
             delta_vec.push(delta);
         }
 
@@ -713,6 +718,7 @@ mod tests {
     #[rstest]
     fn test_order_book_deltas_zero_sequence() {
         let instrument_id = InstrumentId::from("ZERO.TEST");
+
         let delta = OrderBookDelta::new(
             instrument_id,
             BookAction::Add,
@@ -738,6 +744,7 @@ mod tests {
     #[rstest]
     fn test_order_book_deltas_max_values() {
         let instrument_id = InstrumentId::from("MAX.TEST");
+
         let delta = OrderBookDelta::new(
             instrument_id,
             BookAction::Add,
@@ -771,6 +778,7 @@ mod tests {
 
         let delta0 =
             OrderBookDelta::clear(instrument_id, sequence, ts_event.into(), ts_init.into());
+
         let delta1 = OrderBookDelta::new(
             instrument_id,
             BookAction::Add,
@@ -785,6 +793,7 @@ mod tests {
             ts_event.into(),
             ts_init.into(),
         );
+
         let delta2 = OrderBookDelta::new(
             instrument_id,
             BookAction::Add,
@@ -799,6 +808,7 @@ mod tests {
             ts_event.into(),
             ts_init.into(),
         );
+
         let delta3 = OrderBookDelta::new(
             instrument_id,
             BookAction::Add,
@@ -813,6 +823,7 @@ mod tests {
             ts_event.into(),
             ts_init.into(),
         );
+
         let delta4 = OrderBookDelta::new(
             instrument_id,
             BookAction::Add,
@@ -827,6 +838,7 @@ mod tests {
             ts_event.into(),
             ts_init.into(),
         );
+
         let delta5 = OrderBookDelta::new(
             instrument_id,
             BookAction::Add,
@@ -841,6 +853,7 @@ mod tests {
             ts_event.into(),
             ts_init.into(),
         );
+
         let delta6 = OrderBookDelta::new(
             instrument_id,
             BookAction::Add,

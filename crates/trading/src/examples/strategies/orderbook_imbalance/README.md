@@ -1,6 +1,6 @@
 # Order Book Imbalance
 
-`OrderBookImbalance` is one Rust strategy exposed to Python through the built-in strategy registry.
+`OrderBookImbalance` is a Rust strategy that Python can also construct and register.
 Each instance trades one instrument. It is a teaching example and has no demonstrated trading edge.
 
 ## Signal and orders
@@ -21,9 +21,9 @@ cancels any remainder. Other time-in-force values are rejected so orders cannot 
 Size truncates to instrument precision; a result of zero produces no order.
 Prices, sizes, and ratio thresholds use exact decimal arithmetic.
 
-L2 MBP best sizes represent price levels. For L3 MBO, the book API returns the first order at each
-best price, rather than the aggregate level size. The [Databento notebook](../../../../../../examples/backtest/notebooks/databento_test_order_book_deltas.py)
-retains these semantics with an L3 MBO subscription in dry-run mode, sending no order commands.
+For L2 MBP, the strategy compares the total sizes at the best bid and ask. For L3 MBO, it compares
+only the first order's size at each best price. The [Databento notebook](../../../../../../examples/backtest/notebooks/databento_test_order_book_deltas.py)
+runs the strategy with an L3 MBO subscription in dry-run mode, sending no order commands.
 
 ## Rust usage
 
@@ -52,7 +52,7 @@ With the same instrument and simulated venue registered:
 from decimal import Decimal
 
 from nautilus_trader.model import BookType, InstrumentId, Quantity, TimeInForce
-from nautilus_trader.trading import OrderBookImbalanceConfig
+from nautilus_trader.trading import OrderBookImbalance, OrderBookImbalanceConfig
 
 config = OrderBookImbalanceConfig(
     instrument_id=InstrumentId.from_str("BTC-USD-PERP.HYPERLIQUID"),
@@ -62,11 +62,11 @@ config = OrderBookImbalanceConfig(
     book_type=BookType.L2_MBP,
     time_in_force=TimeInForce.IOC,
 )
-engine.add_builtin_strategy("OrderBookImbalance", config)
+engine.add_strategy(OrderBookImbalance(config))
 ```
 
 `LiveNode` uses the same method and configuration. For `BacktestNode`, pass the run ID first:
-`node.add_builtin_strategy(run_id, "OrderBookImbalance", config)`.
+`node.add_strategy(run_id, OrderBookImbalance(config))`.
 
 ## Lifecycle and dry-run mode
 

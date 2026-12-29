@@ -39,10 +39,6 @@ use crate::{
 
 /// Convert a C bytes pointer into an owned `Vec<String>`.
 ///
-/// # Safety
-///
-/// Assumes `ptr` is a valid C string pointer.
-///
 /// # Errors
 ///
 /// Returns an error if the string contains invalid UTF-8 or JSON, or is not an array of strings.
@@ -50,6 +46,10 @@ use crate::{
 /// # Panics
 ///
 /// Panics if `ptr` is null.
+///
+/// # Safety
+///
+/// Assumes `ptr` is a valid C string pointer.
 #[expect(
     clippy::panic_in_result_fn,
     reason = "a null pointer violates the unsafe caller contract"
@@ -77,13 +77,13 @@ pub fn string_vec_to_bytes(strings: &[String]) -> *const c_char {
 
 /// Convert a C bytes pointer into an owned `Option<HashMap<String, Value>>`.
 ///
-/// # Safety
-///
-/// A non-null `ptr` must reference a valid C string.
-///
 /// # Errors
 ///
 /// Returns an error if a non-null string contains invalid UTF-8 or JSON, or is not an object.
+///
+/// # Safety
+///
+/// A non-null `ptr` must reference a valid C string.
 pub unsafe fn optional_bytes_to_json(
     ptr: *const c_char,
 ) -> serde_json::Result<Option<HashMap<String, Value>>> {
@@ -93,14 +93,14 @@ pub unsafe fn optional_bytes_to_json(
 
 /// Convert a C bytes pointer into an owned `Option<HashMap<Ustr, Ustr>>`.
 ///
-/// # Safety
-///
-/// A non-null `ptr` must reference a valid C string.
-///
 /// # Errors
 ///
 /// Returns an error if a non-null string contains invalid UTF-8 or JSON, or is not a
 /// string-valued object.
+///
+/// # Safety
+///
+/// A non-null `ptr` must reference a valid C string.
 pub unsafe fn optional_bytes_to_str_map(
     ptr: *const c_char,
 ) -> serde_json::Result<Option<HashMap<Ustr, Ustr>>> {
@@ -110,14 +110,14 @@ pub unsafe fn optional_bytes_to_str_map(
 
 /// Convert a C bytes pointer into an owned `Option<Vec<String>>`.
 ///
-/// # Safety
-///
-/// A non-null `ptr` must reference a valid C string.
-///
 /// # Errors
 ///
 /// Returns an error if a non-null string contains invalid UTF-8 or JSON, or is not an array of
 /// strings.
+///
+/// # Safety
+///
+/// A non-null `ptr` must reference a valid C string.
 pub unsafe fn optional_bytes_to_str_vec(
     ptr: *const c_char,
 ) -> serde_json::Result<Option<Vec<String>>> {
@@ -142,71 +142,21 @@ where
     serde_json::from_slice(json.to_bytes()).map(Some)
 }
 
-/// Return the decimal precision inferred from the given C string.
-///
-/// # Safety
-///
-/// Assumes `ptr` is a valid C string pointer.
-///
-/// # Panics
-///
-/// Panics if `ptr` is null, contains invalid UTF-8, or has a missing or non-numeric `e-` exponent.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn precision_from_cstr(ptr: *const c_char) -> u8 {
-    abort_on_panic(|| {
-        assert!(!ptr.is_null(), "`ptr` was NULL");
-        // SAFETY: Caller guarantees ptr is valid per function contract
-        let s = unsafe { cstr_as_str(ptr) };
-        precision_from_v1_str(s)
-    })
-}
-
 /// Return the minimum price increment decimal precision inferred from the given C string.
-///
-/// # Safety
-///
-/// Assumes `ptr` is a valid C string pointer.
 ///
 /// # Panics
 ///
 /// Panics if `ptr` is null or contains invalid UTF-8.
+///
+/// # Safety
+///
+/// Assumes `ptr` is a valid C string pointer.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn min_increment_precision_from_cstr(ptr: *const c_char) -> u8 {
     abort_on_panic(|| {
-        assert!(!ptr.is_null(), "`ptr` was NULL");
         // SAFETY: Caller guarantees ptr is valid per function contract
         let s = unsafe { cstr_as_str(ptr) };
         min_increment_precision_from_str(s)
-    })
-}
-
-// TODO: Remove this temporary parser when v1 drops its legacy source-text precision contract
-fn precision_from_v1_str(value: &str) -> u8 {
-    let value = value.trim().to_ascii_lowercase();
-    if value.contains("e-") {
-        let exponent = value
-            .split("e-")
-            .nth(1)
-            .expect("Invalid scientific notation format: missing exponent after 'e-'");
-
-        if let Ok(exponent) = exponent.parse::<u64>() {
-            return u8::try_from(exponent).unwrap_or(u8::MAX);
-        }
-
-        assert!(
-            !exponent.is_empty(),
-            "Invalid scientific notation format: missing exponent after 'e-'"
-        );
-
-        if exponent.chars().all(|c| c.is_ascii_digit()) {
-            return u8::MAX;
-        }
-
-        panic!("Invalid scientific notation exponent '{exponent}': must be a valid number");
-    }
-
-    value.split_once('.').map_or(0, |(_, decimal)| {
-        u8::try_from(decimal.len()).unwrap_or(u8::MAX)
     })
 }
 
@@ -402,20 +352,6 @@ mod tests {
         let ptr = json_str.as_ptr().cast::<c_char>();
         let error = unsafe { optional_bytes_to_json(ptr) }.unwrap_err();
         assert_eq!(error.classify(), serde_json::error::Category::Syntax);
-    }
-
-    #[rstest]
-    #[case("1e8", 0)]
-    #[case("123", 0)]
-    #[case("123.45", 2)]
-    #[case("123.456789", 6)]
-    #[case("2.5e4", 3)]
-    #[case("7.89E1", 4)]
-    #[case("1.23456789e-2", 2)]
-    #[case("1.23456789e-12", 12)]
-    fn test_precision_from_cstr(#[case] input: &str, #[case] expected: u8) {
-        let c_str = CString::new(input).unwrap();
-        assert_eq!(unsafe { precision_from_cstr(c_str.as_ptr()) }, expected);
     }
 
     #[rstest]

@@ -131,6 +131,12 @@ pub const BINANCE_OPTIONS_TESTNET_WS_PRIVATE_URL: &str =
 /// Binance Spot SBE WebSocket stream URL (live exchange).
 pub const BINANCE_SPOT_SBE_WS_URL: &str = "wss://stream-sbe.binance.com/ws";
 
+/// Binance Spot SBE WebSocket stream URL (testnet).
+pub const BINANCE_SPOT_SBE_WS_TESTNET_URL: &str = "wss://stream-sbe.testnet.binance.vision/ws";
+
+/// Binance Spot SBE WebSocket stream URL (demo).
+pub const BINANCE_SPOT_SBE_WS_DEMO_URL: &str = "wss://demo-stream-sbe.binance.com/ws";
+
 /// Binance Spot SBE WebSocket API URL (live exchange).
 pub const BINANCE_SPOT_SBE_WS_API_URL: &str =
     "wss://ws-api.binance.com:443/ws-api/v3?responseFormat=sbe&sbeSchemaId=3&sbeSchemaVersion=5";
@@ -206,6 +212,15 @@ pub struct BinanceRateLimitQuota {
 
 pub(crate) const BINANCE_SPOT_REQUEST_WEIGHT_PER_MINUTE: NonZeroU32 =
     NonZeroU32::new(1_200).expect("non-zero");
+
+pub(crate) const BINANCE_SPOT_DEPTH_DEFAULT: u32 = 100;
+pub(crate) const BINANCE_SPOT_DEPTH_MAX: u32 = 7500;
+pub(crate) const BINANCE_US_SPOT_DEPTH_MAX: u32 = 5000;
+pub(crate) const BINANCE_TRADE_LIMIT_MAX: u32 = 1000;
+pub(crate) const BINANCE_SPOT_KLINE_LIMIT_MAX: u32 = 1000;
+pub(crate) const BINANCE_FUTURES_KLINE_LIMIT_MAX: u32 = 1500;
+pub(crate) const BINANCE_FUTURES_FUNDING_RATE_LIMIT_MAX: u32 = 1000;
+pub(crate) const BINANCE_FUTURES_OPEN_INTEREST_HIST_LIMIT_MAX: u32 = 500;
 
 /// Spot & margin REST limits (default IP weights).
 ///

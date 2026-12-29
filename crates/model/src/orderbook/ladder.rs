@@ -21,13 +21,10 @@ use std::{
     fmt::{Debug, Display},
 };
 
-use nautilus_core::{
-    UnixNanos,
-    correctness::{CorrectnessError, CorrectnessResult},
-};
+use nautilus_core::correctness::{CorrectnessError, CorrectnessResult};
 
 use crate::{
-    data::order::{BookOrder, OrderId},
+    data::order::BookOrder,
     enums::{BookType, OrderSide, RecordFlag},
     orderbook::BookLevel,
     types::{Price, Quantity},
@@ -208,13 +205,6 @@ impl BookLadder {
             return;
         }
 
-        let reusable_level = self.levels.pop_first().map(|(_, level)| level);
-
-        // Clearing an empty B-tree drops the root allocation needed by the replacement
-        if !self.levels.is_empty() {
-            self.levels.clear();
-        }
-
         self.batch_state = L1BatchState::None;
 
         let book_price = order.to_book_price();
@@ -228,31 +218,56 @@ impl BookLadder {
             self.cache.insert(order.order_id, book_price);
         }
 
-        if let Some(mut level) = reusable_level {
+        let single_level = self.levels.len() == 1;
+
+        let level = if let Some(mut entry) = self.levels.first_entry() {
+            let level = entry.get_mut();
             level.price = book_price;
 
             // Same order ID replaces the value without rehashing, as L1 quote and trade
             // ticks reuse side-constant IDs so this hits on every steady-state tick.
-            let same_id = level.orders.len() == 1
-                && level
-                    .orders
-                    .get_index(0)
-                    .is_some_and(|(id, _)| *id == order.order_id);
-
-            if same_id {
-                let (_, existing) = level
-                    .orders
-                    .get_index_mut(0)
-                    .expect("single L1 order exists");
+            if level.orders.len() == 1
+                && let Some((id, existing)) = level.orders.get_index_mut(0)
+                && *id == order.order_id
+            {
                 *existing = order;
             } else {
                 level.orders.clear();
                 level.add(order);
             }
 
-            self.levels.insert(book_price, level);
+            // Price equality alone can hide a change in stored precision
+            let key = entry.key();
+
+            if single_level
+                && key.side == book_price.side
+                && key.value.raw() == book_price.value.raw()
+                && key.value.precision == book_price.value.precision
+            {
+                return;
+            }
+
+            entry.remove()
         } else {
-            self.levels.insert(book_price, BookLevel::from_order(order));
+            BookLevel::from_order(order)
+        };
+
+        // Clearing an empty B-tree drops the root allocation needed by the replacement
+        if !self.levels.is_empty() {
+            self.levels.clear();
+        }
+
+        self.levels.insert(book_price, level);
+    }
+
+    pub(crate) fn add_depth_order(&mut self, order: BookOrder, flags: u8) {
+        if self.book_type != BookType::L1_MBP {
+            self.add(order, flags);
+        } else if self
+            .top()
+            .is_none_or(|best| order.to_book_price() < best.price)
+        {
+            self.replace_l1(order);
         }
     }
 
@@ -293,6 +308,7 @@ impl BookLadder {
             && let Some(existing_level) = self.levels.get_mut(&existing_price)
         {
             existing_level.delete(&order);
+
             if existing_level.is_empty() {
                 self.levels.remove(&existing_price);
             }
@@ -341,7 +357,6 @@ impl BookLadder {
         let is_mbp = RecordFlag::F_MBP.matches(flags);
         let is_snapshot = RecordFlag::F_SNAPSHOT.matches(flags);
         let is_last = RecordFlag::F_LAST.matches(flags);
-
         if is_snapshot && is_last {
             // F_SNAPSHOT|F_LAST: end of snapshot batch
             // Only accumulate if we're in a snapshot batch; otherwise clear to prevent
@@ -441,22 +456,15 @@ impl BookLadder {
     }
 
     /// Deletes an order from the ladder.
-    pub(crate) fn delete(&mut self, order: BookOrder, sequence: u64, ts_event: UnixNanos) {
-        self.remove_order(order.order_id, sequence, ts_event);
-    }
-
-    /// Removes an order by its ID from the ladder.
-    pub(crate) fn remove_order(&mut self, order_id: OrderId, sequence: u64, ts_event: UnixNanos) {
+    pub(crate) fn delete(&mut self, order: BookOrder) {
+        let order_id = order.order_id;
         if let Some(price) = self.cache.get(&order_id).copied()
             && let Some(level) = self.levels.get_mut(&price)
         {
-            // Check if order exists in level before modifying cache
-            if level.orders.contains_key(&order_id) {
-                let level_len_before = level.len();
+            let level_len_before = level.len();
 
-                // Now safe to remove from cache since we know order exists in level
+            if level.orders.shift_remove(&order_id).is_some() {
                 self.cache.remove(&order_id);
-                level.remove_by_id(order_id, sequence, ts_event);
 
                 debug_assert_eq!(
                     level.len(),
@@ -570,7 +578,6 @@ impl BookLadder {
         let mut fills = Vec::new();
         let mut cumulative_denominator = Quantity::zero(order.size.precision);
         let target = order.size;
-
         for level in self.levels.values() {
             if (is_reversed && level.price.value < order.price)
                 || (!is_reversed && level.price.value > order.price)
@@ -586,6 +593,7 @@ impl BookLadder {
                     if remainder.is_positive() {
                         fills.push((book_order.price, remainder));
                     }
+
                     return fills;
                 }
 
@@ -602,9 +610,11 @@ impl BookLadder {
 impl Display for BookLadder {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         writeln!(f, "{}(side={})", stringify!(BookLadder), self.side)?;
+
         for (price, level) in &self.levels {
             writeln!(f, "  {} -> {} orders", price, level.len())?;
         }
+
         Ok(())
     }
 }
@@ -659,11 +669,13 @@ mod tests {
     #[rstest]
     fn test_add_bulk_orders() {
         let mut ladder = BookLadder::new(OrderSide::Buy, BookType::L3_MBO);
+
         let orders = [
             BookOrder::new(OrderSide::Buy, Price::from("10.00"), Quantity::from(20), 1),
             BookOrder::new(OrderSide::Buy, Price::from("10.00"), Quantity::from(30), 2),
             BookOrder::new(OrderSide::Buy, Price::from("10.00"), Quantity::from(50), 3),
         ];
+
         ladder.add_bulk(&orders);
         // All orders share the same price, so there should be one price level.
         assert_eq!(ladder.len(), 1, "Ladder should have one price level");
@@ -724,6 +736,7 @@ mod tests {
         let order1 = BookOrder::new(OrderSide::Sell, Price::from("11.00"), Quantity::from(20), 0);
         let order2 = BookOrder::new(OrderSide::Sell, Price::from("12.00"), Quantity::from(30), 1);
         let order3 = BookOrder::new(OrderSide::Sell, Price::from("12.00"), Quantity::from(50), 2);
+
         let order4 = BookOrder::new(
             OrderSide::Sell,
             Price::from("13.00"),
@@ -810,7 +823,7 @@ mod tests {
         let mut ladder = BookLadder::new(OrderSide::Buy, BookType::L3_MBO);
         let order = BookOrder::new(OrderSide::Buy, Price::from("10.00"), Quantity::from(20), 1);
 
-        ladder.delete(order, 0, 0.into());
+        ladder.delete(order);
 
         assert_eq!(ladder.len(), 0);
     }
@@ -830,11 +843,43 @@ mod tests {
         ladder.add(order, 0);
         let delete = BookOrder::new(side, Price::from(price), Quantity::from(delete_size), 1);
 
-        ladder.delete(delete, 0, 0.into());
+        ladder.delete(delete);
         assert_eq!(ladder.len(), 0);
         assert_eq!(ladder.sizes(), 0.0);
         assert_eq!(ladder.exposures(), 0.0);
         assert_eq!(ladder.top(), None);
+    }
+
+    #[rstest]
+    fn test_delete_order_preserves_fifo_and_cache_at_populated_level() {
+        let side = OrderSide::Buy;
+        let price = Price::from("10.00");
+        let book_price = BookPrice::new(price, side);
+        let mut ladder = BookLadder::new(side, BookType::L3_MBO);
+
+        let orders = [(50, 11), (8, 22), (19, 33), (3, 44)].map(|(id, size)| {
+            let size = Quantity::from(size);
+            BookOrder::new(side, price, size, id)
+        });
+
+        for order in orders {
+            ladder.add(order, 0);
+        }
+
+        ladder.delete(orders[1]);
+        ladder.delete(orders[1]);
+
+        let top = ladder.top().expect("level retains its other orders");
+        let retained = [orders[0], orders[2], orders[3]];
+        let fields = |order: &BookOrder| (order.order_id, order.side, order.price, order.size);
+        assert_eq!(ladder.len(), 1);
+        assert_eq!(top.price, book_price);
+        assert!(top.iter().map(fields).eq(retained.iter().map(fields)));
+        assert_eq!(ladder.cache.len(), retained.len());
+
+        for order in retained {
+            assert_eq!(ladder.cache.get(&order.order_id), Some(&book_price));
+        }
     }
 
     #[rstest]
@@ -934,6 +979,7 @@ mod tests {
         #[case] ladder_side: OrderSide,
     ) {
         let ladder = BookLadder::new(ladder_side, BookType::L3_MBO);
+
         let order = BookOrder {
             price, // <-- Simulate a MARKET order
             size: Quantity::from(500),
@@ -1186,6 +1232,7 @@ mod tests {
             size: Quantity::from(50),
             order_id: side_constant,
         };
+
         ladder.add(order1, batch_flags);
 
         assert_eq!(ladder.len(), 1, "Should have one level after first add");
@@ -1201,6 +1248,7 @@ mod tests {
             size: Quantity::from(60),
             order_id: side_constant,
         };
+
         ladder.add(order2, batch_flags);
 
         assert_eq!(ladder.len(), 1, "Should have only one level");
@@ -1217,6 +1265,7 @@ mod tests {
             size: Quantity::from(70),
             order_id: side_constant,
         };
+
         ladder.add(order3, batch_flags);
 
         assert_eq!(ladder.len(), 1, "Should have only one level");
@@ -1237,6 +1286,7 @@ mod tests {
             size: Quantity::from(50),
             order_id: Price::from("100.00").raw() as u64,
         };
+
         ladder.add(order1, 0);
 
         let order2 = BookOrder {
@@ -1245,6 +1295,7 @@ mod tests {
             size: Quantity::from(60),
             order_id: Price::from("99.00").raw() as u64,
         };
+
         ladder.add(order2, 0);
 
         assert_eq!(ladder.len(), 2, "L2 orders should create multiple levels");
@@ -1267,6 +1318,7 @@ mod tests {
             size: Quantity::from(50),
             order_id: side_constant,
         };
+
         ladder.add(order1, 0);
 
         assert_eq!(ladder.len(), 1);
@@ -1280,6 +1332,7 @@ mod tests {
             size: Quantity::zero(9), // Zero size
             order_id: side_constant,
         };
+
         ladder.add(order2, 0);
 
         // L1 zero-size should clear the top of book
@@ -1305,6 +1358,7 @@ mod tests {
             size: Quantity::zero(9),
             order_id: side_constant,
         };
+
         ladder.add(order, 0);
 
         assert_eq!(ladder.len(), 0, "Empty ladder should remain empty");
@@ -1326,6 +1380,7 @@ mod tests {
             size: Quantity::from(50),
             order_id: 1, // Matches OrderSide::Buy as u64
         };
+
         ladder.add(order1, 0);
 
         assert_eq!(ladder.len(), 1);
@@ -1336,6 +1391,7 @@ mod tests {
             size: Quantity::from(60),
             order_id: 1,
         };
+
         ladder.add(order2, 0);
 
         assert_eq!(ladder.len(), 1, "Order ID 1 must live at exactly one level");
@@ -1366,6 +1422,7 @@ mod tests {
             size: Quantity::from(50),
             order_id: 1,
         };
+
         ladder.add(order1, 0);
 
         let order2 = BookOrder {
@@ -1374,6 +1431,7 @@ mod tests {
             size: Quantity::from(60),
             order_id: 1,
         };
+
         ladder.add(order2, 0);
 
         let zero_update = BookOrder {
@@ -1382,6 +1440,7 @@ mod tests {
             size: Quantity::zero(9),
             order_id: 1,
         };
+
         ladder.update(zero_update, 0);
 
         assert!(
@@ -1392,7 +1451,7 @@ mod tests {
 
         ladder.add(order1, 0);
         ladder.add(order2, 0);
-        ladder.delete(order2, 0, 0.into());
+        ladder.delete(order2);
 
         assert!(ladder.is_empty(), "Delete must not ghost the order");
         assert!(ladder.cache.is_empty());
@@ -1416,12 +1475,14 @@ mod tests {
             size: Quantity::from(50),
             order_id: 1,
         };
+
         let staying = BookOrder {
             side,
             price: Price::from(old_price),
             size: Quantity::from(30),
             order_id: 2,
         };
+
         ladder.add(moved, 0);
         ladder.add(staying, 0);
 
@@ -1485,6 +1546,7 @@ mod tests {
             size: Quantity::from(50),
             order_id: side_constant,
         };
+
         l1_ladder.add(order1, 0);
 
         let order2 = BookOrder {
@@ -1493,6 +1555,7 @@ mod tests {
             size: Quantity::from(60),
             order_id: side_constant, // Same ID
         };
+
         l1_ladder.add(order2, 0);
 
         assert_eq!(l1_ladder.len(), 1, "L1 should have only 1 level");
@@ -1510,6 +1573,7 @@ mod tests {
             size: Quantity::from(50),
             order_id: 1, // Happens to match side constant
         };
+
         l3_ladder.add(order3, 0);
 
         let order4 = BookOrder {
@@ -1518,6 +1582,7 @@ mod tests {
             size: Quantity::from(60),
             order_id: 1,
         };
+
         l3_ladder.add(order4, 0);
 
         assert_eq!(
@@ -1548,6 +1613,7 @@ mod tests {
         let mut ladder = BookLadder::new(side_spec, BookType::L1_MBP);
 
         let batch_size = prices.len();
+
         for (i, price_str) in prices.iter().enumerate() {
             let order = BookOrder {
                 side,
@@ -1555,11 +1621,13 @@ mod tests {
                 size: Quantity::from((i + 1) as u64 * 10),
                 order_id: (i + 100) as u64,
             };
+
             let flags = if i == batch_size - 1 {
                 RecordFlag::F_MBP as u8 | RecordFlag::F_LAST as u8
             } else {
                 RecordFlag::F_MBP as u8
             };
+
             ladder.add(order, flags);
         }
 
@@ -1577,7 +1645,6 @@ mod tests {
         let mut ladder = BookLadder::new(OrderSide::Buy, BookType::L1_MBP);
         let batch_flags = RecordFlag::F_MBP as u8 | RecordFlag::F_LAST as u8;
         let prices = ["100.00", "101.00", "102.00", "103.00", "104.00"];
-
         for (i, price_str) in prices.iter().enumerate() {
             let order = BookOrder {
                 side: OrderSide::Buy.into(),
@@ -1585,6 +1652,7 @@ mod tests {
                 size: Quantity::from(10),
                 order_id: (i + 1) as u64,
             };
+
             ladder.add(order, batch_flags);
         }
 
@@ -1617,6 +1685,7 @@ mod tests {
             size: Quantity::from(50),
             order_id: side_constant,
         };
+
         ladder.add(order1, 0); // flags=0 means replacement mode
 
         assert_eq!(ladder.len(), 1);
@@ -1634,6 +1703,7 @@ mod tests {
             size: Quantity::from(60),
             order_id: side_constant,
         };
+
         ladder.add(order2, 0); // flags=0 means replacement mode
 
         assert_eq!(ladder.len(), 1);
@@ -1673,11 +1743,13 @@ mod tests {
                 size: Quantity::from(10),
                 order_id: (i + 100) as u64,
             };
+
             let flags = if i == batch1_prices.len() - 1 {
                 RecordFlag::F_MBP as u8 | RecordFlag::F_LAST as u8
             } else {
                 RecordFlag::F_MBP as u8
             };
+
             ladder.add(order, flags);
         }
 
@@ -1696,11 +1768,13 @@ mod tests {
                 size: Quantity::from(20),
                 order_id: (i + 200) as u64,
             };
+
             let flags = if i == batch2_prices.len() - 1 {
                 RecordFlag::F_MBP as u8 | RecordFlag::F_LAST as u8
             } else {
                 RecordFlag::F_MBP as u8
             };
+
             ladder.add(order, flags);
         }
 
@@ -1720,12 +1794,14 @@ mod tests {
 
         // Add order with F_MBP flags (uses price-hash order_id via pre_process_order)
         let batch_flags = RecordFlag::F_MBP as u8 | RecordFlag::F_LAST as u8;
+
         let order = BookOrder {
             side: OrderSide::Buy.into(),
             price: Price::from("100.00"),
             size: Quantity::from(50),
             order_id: 12345, // Price-hash ID
         };
+
         ladder.add(order, batch_flags);
         assert_eq!(ladder.len(), 1);
 
@@ -1736,6 +1812,7 @@ mod tests {
             size: Quantity::zero(9),
             order_id: OrderSide::Buy as u64, // Side-constant ID (different!)
         };
+
         ladder.add(clear_order, 0);
 
         // Should be cleared despite order_id mismatch
@@ -1767,6 +1844,7 @@ mod tests {
                 size: Quantity::from(10),
                 order_id: (i + 100) as u64,
             };
+
             ladder.add(order, flags);
 
             assert_eq!(
@@ -1796,6 +1874,7 @@ mod tests {
             size: Quantity::from(10),
             order_id: 100,
         };
+
         ladder.add(order1, RecordFlag::F_MBP as u8);
 
         // Delta 2 (F_MBP|F_LAST): in_l1_batch=true so doesn't clear,
@@ -1806,6 +1885,7 @@ mod tests {
             size: Quantity::from(20),
             order_id: 101,
         };
+
         ladder.add(order2, RecordFlag::F_MBP as u8 | RecordFlag::F_LAST as u8);
 
         assert_eq!(ladder.len(), 1);
@@ -1830,11 +1910,13 @@ mod tests {
                 size: Quantity::from(10),
                 order_id: (i + 100) as u64,
             };
+
             let flags = if i == batch_size - 1 {
                 RecordFlag::F_SNAPSHOT as u8 | RecordFlag::F_LAST as u8
             } else {
                 RecordFlag::F_SNAPSHOT as u8
             };
+
             ladder.add(order, flags);
         }
 
@@ -1864,11 +1946,13 @@ mod tests {
                 size: Quantity::from(10),
                 order_id: (i + 100) as u64,
             };
+
             let flags = if i == batch_size - 1 {
                 RecordFlag::F_SNAPSHOT as u8 | RecordFlag::F_LAST as u8
             } else {
                 RecordFlag::F_SNAPSHOT as u8
             };
+
             ladder.add(order, flags);
         }
 
@@ -1989,13 +2073,16 @@ mod tests {
                 size: Quantity::from(10),
                 order_id: (i + 100) as u64,
             };
+
             let flags = if i == prices.len() - 1 {
                 RecordFlag::F_MBP as u8 | RecordFlag::F_LAST as u8
             } else {
                 RecordFlag::F_MBP as u8
             };
+
             mbp_ladder.add(order, flags);
         }
+
         assert_eq!(
             mbp_ladder.top().unwrap().price.value,
             Price::from("101.00"),
@@ -2011,13 +2098,16 @@ mod tests {
                 size: Quantity::from(10),
                 order_id: (i + 200) as u64,
             };
+
             let flags = if i == prices.len() - 1 {
                 RecordFlag::F_SNAPSHOT as u8 | RecordFlag::F_LAST as u8
             } else {
                 RecordFlag::F_SNAPSHOT as u8
             };
+
             snapshot_ladder.add(order, flags);
         }
+
         assert_eq!(
             snapshot_ladder.top().unwrap().price.value,
             Price::from("101.00"),
@@ -2037,6 +2127,7 @@ mod tests {
             size: Quantity::from(10),
             order_id: 100,
         };
+
         ladder.add(stale_order, RecordFlag::F_MBP as u8);
         assert_eq!(ladder.top().unwrap().price.value, Price::from("101.00"));
 
@@ -2051,11 +2142,13 @@ mod tests {
                 size: Quantity::from(10),
                 order_id: (i + 200) as u64,
             };
+
             let flags = if i == 2 {
                 RecordFlag::F_SNAPSHOT as u8 | RecordFlag::F_LAST as u8
             } else {
                 RecordFlag::F_SNAPSHOT as u8
             };
+
             ladder.add(order, flags);
         }
 
@@ -2078,13 +2171,16 @@ mod tests {
                 size: Quantity::from(10),
                 order_id: (i + 100) as u64,
             };
+
             let flags = if i == 2 {
                 RecordFlag::F_SNAPSHOT as u8 | RecordFlag::F_LAST as u8
             } else {
                 RecordFlag::F_SNAPSHOT as u8
             };
+
             ladder.add(order, flags);
         }
+
         assert_eq!(ladder.top().unwrap().price.value, Price::from("102.00"));
 
         // Second batch with worse prices
@@ -2095,13 +2191,16 @@ mod tests {
                 size: Quantity::from(20),
                 order_id: (i + 200) as u64,
             };
+
             let flags = if i == 2 {
                 RecordFlag::F_SNAPSHOT as u8 | RecordFlag::F_LAST as u8
             } else {
                 RecordFlag::F_SNAPSHOT as u8
             };
+
             ladder.add(order, flags);
         }
+
         assert_eq!(
             ladder.top().unwrap().price.value,
             Price::from("97.00"),
@@ -2120,12 +2219,14 @@ mod tests {
             size: Quantity::from(10),
             order_id: 1,
         };
+
         let mbp_order2 = BookOrder {
             side: OrderSide::Buy.into(),
             price: Price::from("101.00"),
             size: Quantity::from(10),
             order_id: 2,
         };
+
         ladder.add(mbp_order1, RecordFlag::F_MBP as u8);
         ladder.add(
             mbp_order2,
@@ -2141,6 +2242,7 @@ mod tests {
             size: Quantity::from(20),
             order_id: 100,
         };
+
         ladder.add(
             snapshot_order,
             RecordFlag::F_SNAPSHOT as u8 | RecordFlag::F_LAST as u8,
@@ -2155,51 +2257,79 @@ mod tests {
     }
 
     #[rstest]
-    fn test_replace_l1_same_id_updates_price_in_place() {
+    #[case::changed_price(OrderSide::Buy, "10.00")]
+    #[case::same_price(OrderSide::Buy, "11.00")]
+    #[case::changed_precision(OrderSide::Buy, "11.000")]
+    #[case::changed_side(OrderSide::Sell, "11.00")]
+    fn test_replace_l1_same_id_updates_price_in_place(
+        #[case] side: OrderSide,
+        #[case] price: &str,
+    ) {
         let mut ladder = BookLadder::new(OrderSide::Buy, BookType::L1_MBP);
-        let first = BookOrder::new(OrderSide::Buy, Price::from("10.00"), Quantity::from(20), 1);
+        let first = BookOrder::new(side, Price::from(price), Quantity::from(20), 1);
         ladder.replace_l1(first);
         assert_eq!(ladder.len(), 1);
 
-        let second = BookOrder::new(OrderSide::Buy, Price::from("11.00"), Quantity::from(30), 1);
+        let second = BookOrder::new(
+            OrderSide::Buy,
+            Price::from("11.00"),
+            Quantity::from("30.50"),
+            1,
+        );
+
+        ladder.set_batch_state_code(1).unwrap();
         ladder.replace_l1(second);
 
         assert_eq!(ladder.len(), 1);
-        let top = ladder.top().unwrap();
-        assert_eq!(top.price.value, Price::from("11.00"));
-        assert_eq!(top.len(), 1);
-        let orders = top.get_orders();
-        assert_eq!(orders.len(), 1);
-        assert_eq!(orders[0].order_id, 1);
-        assert_eq!(orders[0].price, Price::from("11.00"));
-        assert_eq!(orders[0].size, Quantity::from(30));
+        assert_eq!(ladder.batch_state_code(), 0);
         assert_eq!(ladder.cache.len(), 1);
-        assert_eq!(ladder.cache.get(&1).unwrap().value, Price::from("11.00"));
+        let (key, top) = ladder.levels.first_key_value().unwrap();
+        for price in [key, &top.price, &ladder.cache[&1]] {
+            assert_eq!(price.side, OrderSide::Buy);
+            assert_eq!(price.value.raw(), second.price.raw());
+            assert_eq!(price.value.precision, 2);
+        }
+
+        assert_eq!(top.len(), 1);
+        let order = top.first().unwrap();
+        assert_eq!(order.side, Some(OrderSide::Buy));
+        assert_eq!(order.order_id, 1);
+        assert_eq!(order.price, second.price);
+        assert_eq!(order.price.precision, 2);
+        assert_eq!(order.size, second.size);
+        assert_eq!(order.size.precision, 2);
     }
 
     #[rstest]
-    fn test_replace_l1_different_id_falls_back_to_clear_and_add() {
+    #[case::same_price("10.00")]
+    #[case::changed_price("11.00")]
+    fn test_replace_l1_different_id_falls_back_to_clear_and_add(#[case] replacement_price: &str) {
         let mut ladder = BookLadder::new(OrderSide::Buy, BookType::L1_MBP);
         let first = BookOrder::new(OrderSide::Buy, Price::from("10.00"), Quantity::from(20), 1);
         ladder.replace_l1(first);
 
-        let second = BookOrder::new(OrderSide::Buy, Price::from("11.00"), Quantity::from(30), 2);
+        let price = Price::from(replacement_price);
+        let second = BookOrder::new(OrderSide::Buy, price, Quantity::from(30), 2);
         ladder.replace_l1(second);
 
         assert_eq!(ladder.len(), 1);
         let top = ladder.top().unwrap();
-        assert_eq!(top.price.value, Price::from("11.00"));
+        assert_eq!(top.price.value, price);
         assert_eq!(top.len(), 1);
-        let orders = top.get_orders();
-        assert_eq!(orders.len(), 1);
-        assert_eq!(orders[0].order_id, 2);
+        let order = &top.orders[&2];
+        assert_eq!(order.order_id, 2);
+        assert_eq!(order.side, Some(OrderSide::Buy));
+        assert_eq!(order.price, price);
+        assert_eq!(order.size, second.size);
         assert_eq!(ladder.cache.len(), 1);
         assert!(!ladder.cache.contains_key(&1));
-        assert_eq!(ladder.cache.get(&2).unwrap().value, Price::from("11.00"));
+        assert_eq!(ladder.cache.get(&2).unwrap().value, price);
     }
 
     #[rstest]
-    fn test_replace_l1_clears_other_orders_and_levels() {
+    #[case::same_price("10.00")]
+    #[case::changed_price("11.00")]
+    fn test_replace_l1_clears_other_orders_and_levels(#[case] replacement_price: &str) {
         let mut ladder = BookLadder::new(OrderSide::Buy, BookType::L1_MBP);
         let price = BookPrice::new(Price::from("10.00"), OrderSide::Buy);
         let mut level = BookLevel::new(price);
@@ -2225,18 +2355,26 @@ mod tests {
         ladder.cache.insert(stale.order_id, stale_price);
         assert_eq!(ladder.top().unwrap().len(), 2);
 
-        let replacement =
-            BookOrder::new(OrderSide::Buy, Price::from("11.00"), Quantity::from(30), 1);
+        let replacement = BookOrder::new(
+            OrderSide::Buy,
+            Price::from(replacement_price),
+            Quantity::from(30),
+            1,
+        );
+
         ladder.replace_l1(replacement);
 
         assert_eq!(ladder.len(), 1);
         let top = ladder.top().unwrap();
-        assert_eq!(top.price.value, Price::from("11.00"));
+        assert_eq!(top.price.value, Price::from(replacement_price));
         assert_eq!(top.len(), 1);
         let orders = top.get_orders();
         assert_eq!(orders.len(), 1);
         assert_eq!(orders[0].order_id, 1);
         assert_eq!(ladder.cache.len(), 1);
-        assert_eq!(ladder.cache.get(&1).unwrap().value, Price::from("11.00"));
+        assert_eq!(
+            ladder.cache.get(&1).unwrap().value,
+            Price::from(replacement_price)
+        );
     }
 }

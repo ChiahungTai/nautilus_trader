@@ -43,10 +43,14 @@ mod identifiers;
 /// [`InstrumentId::parse_parent_components`]: nautilus_model::identifiers::InstrumentId::parse_parent_components
 pub const PARAMS_IS_PARENT: &str = "is_parent";
 
+/// Params key for the contract transitions of a continuous future bar request or subscription.
+pub const PARAMS_CONTINUOUS_FUTURE_TRANSITIONS: &str = "continuous_future_transitions";
+
 // Re-exports
 pub use identifiers::{
-    IdentifierCountError, IntoBarTypes, IntoInstrumentIds, QuoteRouting, ensure_routable_bar_types,
-    ensure_routable_instrument_ids, ensure_subscription_routes, quote_routing,
+    IdentifierCountError, IntoBarTypes, IntoInstrumentIds, QuoteRouting, SpreadQuoteParams,
+    ensure_routable_bar_types, ensure_routable_instrument_ids, ensure_subscription_routes,
+    ensure_valid_quote_bar_params, quote_routing,
 };
 pub use request::{
     RequestBars, RequestBookDeltas, RequestBookDepth, RequestBookSnapshot, RequestCustomData,
@@ -156,8 +160,8 @@ impl SubscribeCommand {
     /// # Errors
     ///
     /// Returns an error if an identifier or bar list is invalid or trade routes are mixed.
-    /// For non-external clients, also rejects mixed quote routes and unsupported lists with
-    /// multiple IDs containing synthetic members.
+    /// For non-external clients, also rejects a non-boolean `aggregate_spread_quotes`, mixed
+    /// quote routes, and unsupported lists with multiple IDs containing synthetic members.
     pub fn validate_routing(&self, cache: &Cache) -> anyhow::Result<()> {
         if let Some(bar_types) = self.bar_types() {
             ensure_routable_bar_types(bar_types, self.client_id().is_some())?;
@@ -1017,10 +1021,9 @@ impl RequestCommand {
             Self::Trades(cmd) => first_venue(&cmd.instrument_ids),
             Self::FundingRates(cmd) => first_venue(&cmd.instrument_ids),
             Self::OptionChainReferencePrice(cmd) => Some(&cmd.series_id.venue),
-            // TODO: Extract the below somewhere
             Self::Bars(cmd) => match cmd.bar_types.first()? {
-                BarType::Standard { instrument_id, .. } => Some(&instrument_id.venue),
-                BarType::Composite { instrument_id, .. } => Some(&instrument_id.venue),
+                BarType::Standard { instrument_id, .. }
+                | BarType::Composite { instrument_id, .. } => Some(&instrument_id.venue),
             },
             Self::Join(_) => None,
         }
@@ -1160,7 +1163,6 @@ impl<'de> Deserialize<'de> for DataResponseEnvelope {
 
         let wire = Wire::deserialize(deserializer)?;
         let completed = wire.completed || wire.failure_reason.is_some();
-
         if wire.response.is_none() && !completed {
             return Err(serde::de::Error::custom(
                 "a payload-free response must complete its request",
@@ -1402,6 +1404,34 @@ mod tests {
 
     use super::*;
 
+    #[rstest]
+    #[case::standard("AUD/USD.SIM-1-MINUTE-LAST-EXTERNAL", "SIM")]
+    #[case::composite("ESM4.GLBX-5-MINUTE-LAST-INTERNAL@1-MINUTE-EXTERNAL", "GLBX")]
+    fn test_bar_request_uses_first_venue(#[case] bar_type: &str, #[case] venue: &str) {
+        let mut request = RequestBars::new(
+            vec![
+                BarType::from(bar_type),
+                BarType::from("AAPL.XNAS-1-MINUTE-LAST-EXTERNAL"),
+            ],
+            None,
+            None,
+            None,
+            None,
+            UUID4::new(),
+            UnixNanos::default(),
+            None,
+        );
+
+        assert_eq!(
+            RequestCommand::Bars(request.clone()).venue(),
+            Some(&Venue::from(venue))
+        );
+
+        request.bar_types.clear();
+
+        assert_eq!(RequestCommand::Bars(request).venue(), None);
+    }
+
     #[rstest::rstest]
     fn failure_envelopes_complete_the_request() {
         let response = QuotesResponse::new(
@@ -1414,6 +1444,7 @@ mod tests {
             UnixNanos::from(29),
             None,
         );
+
         let source = UUID4::new();
         let intermediate =
             DataResponseEnvelope::new(DataResponse::Quotes(response), false, Some(source));
@@ -1867,6 +1898,7 @@ mod tests {
             Some(UUID4::new()),
             Some(serde_json::from_value(serde_json::json!({"route": 59})).unwrap()),
         );
+
         let same = command.with_bar_types([second, first]);
         let mut other = serde_json::to_value(command.with_bar_types(second)).unwrap();
 

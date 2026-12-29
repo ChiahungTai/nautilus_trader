@@ -14,29 +14,22 @@ remainder can stay unfilled if the market moves away from the first fill price.
 ## Example
 
 **Example**: create a *Market-To-Limit* order on the Interactive Brokers
-[IdealPro](https://ibkr.info/node/1708) Forex ECN to BUY 200,000 USD using JPY.
+[IdealPro](https://www.interactivebrokers.com/support/faq/content/idealpro-35783809) Forex ECN to BUY 200,000 USD using JPY.
 
 ```rust tab="Rust"
 use nautilus_model::{
-    enums::{OrderSide, TimeInForce},
+    enums::OrderSide,
     identifiers::InstrumentId,
     types::Quantity,
 };
 
-let order = self.order().market_to_limit(
-    InstrumentId::from("USD/JPY.IDEALPRO"),
-    OrderSide::Buy,
-    Quantity::from(200_000),
-    Some(TimeInForce::Gtc), // optional (default GTC)
-    None,                   // expire_time
-    Some(false),            // reduce_only (default false)
-    None,                   // quote_quantity (default false)
-    None,                   // display_qty (default full display)
-    None,                   // exec_algorithm_id
-    None,                   // exec_algorithm_params
-    None,                   // tags
-    None,                   // client_order_id
-);
+let order = self
+    .order()
+    .market_to_limit()
+    .instrument_id(InstrumentId::from("USD/JPY.IDEALPRO"))
+    .order_side(OrderSide::Buy)
+    .quantity(Quantity::from(200_000)) // time_in_force defaults to GTC
+    .call();
 ```
 
 ```python tab="Python"
@@ -58,7 +51,7 @@ order: MarketToLimitOrder = self.order_factory.market_to_limit(
 ```
 
 See the
-[`MarketToLimitOrder` API reference](/docs/python-api-latest/model/orders.html#nautilus_trader.model.MarketToLimitOrder)
+[`MarketToLimitOrder` API reference](/docs/python-api-latest/model/index.html#nautilus_trader.model.MarketToLimitOrder)
 for further details.
 
 ## Related guides

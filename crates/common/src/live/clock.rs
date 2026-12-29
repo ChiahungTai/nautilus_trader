@@ -70,6 +70,7 @@ impl LiveClock {
     fn replace_existing_timer_if_needed(&mut self, name: &Ustr) {
         replace_existing_timer(&mut self.timers, name);
     }
+
     fn register_timer(
         &mut self,
         name: Ustr,
@@ -105,6 +106,7 @@ impl LiveClock {
             fire_immediately,
             sender,
         );
+
         timer.start();
 
         self.clear_expired_timers();
@@ -456,12 +458,14 @@ mod tests {
         ) -> (Arc<Self>, mpsc::Receiver<()>, mpsc::Sender<()>) {
             let (paused_tx, paused_rx) = mpsc::channel();
             let (release_tx, release_rx) = mpsc::channel();
+
             let sender = Arc::new(Self {
                 collector: CollectingSender::new(events),
                 paused_tx,
                 release_rx: Mutex::new(release_rx),
                 pause_once: AtomicBool::new(true),
             });
+
             (sender, paused_rx, release_tx)
         }
     }
@@ -521,6 +525,7 @@ mod tests {
             .collect();
 
         assert!(!diffs.is_empty());
+
         for diff in diffs {
             assert_eq!(diff, slow_interval);
         }
@@ -632,8 +637,9 @@ mod tests {
 
         let name = Ustr::from("expiring");
         let interval_ns = DurationNanos::from_millis(10);
-        let start_time = clock.timestamp_ns();
-        let stop_time = start_time + DurationNanos::from_millis(30);
+        // A late start preserves a first tick at the inclusive stop boundary
+        let stop_time = clock.timestamp_ns();
+        let start_time = stop_time - interval_ns;
 
         clock
             .set_timer_ns(
@@ -642,7 +648,7 @@ mod tests {
                 Some(start_time),
                 Some(stop_time),
                 None,
-                None,
+                Some(true),
                 None,
             )
             .unwrap();
@@ -654,8 +660,11 @@ mod tests {
         assert!(clock.timer_exists(&name));
         release_tx.send(()).expect("timer send should release");
 
-        // Wait for the timer task to run past its stop time and finish
         wait_until(|| clock.timer_count() == 0, Duration::from_secs(2));
+
+        let events = events.lock();
+        assert_eq!(events.len(), 1);
+        assert_eq!(events[0].0.ts_event, stop_time);
 
         // An expired timer is purged only lazily on the next set/cancel call,
         // so the entry still sits in the map; the introspection surfaces
@@ -705,6 +714,7 @@ mod tests {
 
         clock.cancel_timers();
     }
+
     #[rstest]
     fn test_live_clock_registers_deadline_schedule_with_default_callback_and_inclusive_stop() {
         let events = Arc::new(Mutex::new(Vec::new()));
@@ -721,6 +731,7 @@ mod tests {
             )
             .unwrap(),
         );
+
         clock
             .set_timer_schedule("deadline", schedule, Some(first), None, None, None)
             .unwrap();

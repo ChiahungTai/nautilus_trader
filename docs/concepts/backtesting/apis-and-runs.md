@@ -184,7 +184,8 @@ under different schedules without changing the instrument definition.
 Set `chunk_size` to a value in `[1, 1_000_000]` to enable streaming. Leave it as `None` to load all
 data at once.
 
-`BacktestNode` also provides methods for adding actors and built-in strategies to a built run.
+To add constructed components to a built run, call `add_actor`, `add_strategy`, or
+`add_exec_algorithm` on `BacktestNode`. Each method takes the run config ID first.
 
 Rust callers can register external catalog backends with `extend_catalog_factories` and select
 the resulting registry through the node builder. Select a factory by setting the data config's
@@ -205,6 +206,19 @@ streaming runs. The builder defaults to the built-in registry; `BacktestNode::ne
 
 The kernel uses its built-in factories for `BacktestEngineConfig.catalogs` and streaming output;
 the node's selected registry applies only to `BacktestDataConfig` loading.
+
+### Instrument definition replay
+
+- `BacktestNode` uses the latest catalog definition whose `ts_init` is at or before the run's
+  `start`. If all definitions are later, the node uses the earliest definition.
+- If `start` is `None`, `run()` uses the first replay event's `ts_init` to select the definition
+  before starting strategies. When the choice depends on replay data, `build()` exposes the
+  earliest definition in the cache for setup.
+- Definitions that differ only in event timestamps count as the same definition. Conflicting
+  definitions for the same instrument at the selected timestamp cause an error at registration.
+- To apply later definitions during replay, add a `BacktestDataConfig` with
+  `data_type=NautilusDataType.Instrument`. The node applies definitions within the run and data
+  config time bounds at their `ts_init`.
 
 ### Order book delta replay
 
@@ -256,6 +270,10 @@ config = BacktestEngineConfig(shutdown_on_error=True)
 The backtest loop observes the request, stops the trader and engines, and returns results collected
 up to that point. It does not abort the process.
 
+When the first accepted shutdown command provides a reason, read it from
+`engine.get_result().summary.get("shutdown.reason")`. For an error-triggered shutdown, the reason
+includes the error message and any traceback, even when logging is bypassed.
+
 With `shutdown_on_error=True`:
 
 - Rust logger error records still request shutdown when component filters or `bypass_logging=True`
@@ -284,6 +302,9 @@ see [shutdown semantics](execution-flow.md#shutdown-semantics).
 Reset restores the instrument definitions present at the start of the run and retains new
 registrations made with `add_instrument()`. It removes other definitions introduced during the run,
 including definitions from replayed data.
+
+For definitions selected from an inferred replay start, reset restores the provisional cache
+definition. The next `BacktestNode.run()` selects and registers the starting definition again.
 
 Sequential client order IDs and order list IDs repeat when the strategy creates them at the same
 simulated times and in the same order. Explicitly seeded [built-in fill models](fill-models.md)

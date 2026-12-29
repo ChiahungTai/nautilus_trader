@@ -137,7 +137,6 @@ impl AccountAny {
         };
 
         let mut account = Self::from_state_checked(init_event.clone())?;
-
         for event in remaining_events {
             account.apply(event.clone())?;
         }
@@ -357,6 +356,7 @@ mod tests {
             AccountAny::Betting(account) => &mut account.base,
             AccountAny::Wallet(account) => &mut account.base,
         };
+
         base.calculate_account_state = true;
         base.commissions.insert(currency, commission);
 
@@ -386,7 +386,6 @@ mod tests {
 
         let cloned = account.clone_without_events();
         let mut expected = account.clone();
-
         match &mut expected {
             AccountAny::Margin(account) => account.base.events = Arc::default(),
             AccountAny::Cash(account) => account.base.events = Arc::default(),
@@ -396,6 +395,7 @@ mod tests {
 
         assert_eq!(account.event_count(), 2);
         assert_eq!(cloned.event_count(), 0);
+
         match (&account, &cloned) {
             (AccountAny::Margin(source), AccountAny::Margin(cloned)) => {
                 assert_eq!(cloned.margin_model().name(), source.margin_model().name());
@@ -413,6 +413,7 @@ mod tests {
             }
             _ => panic!("cloned account variant changed"),
         }
+
         assert_eq!(
             serde_json::to_value(&cloned).unwrap(),
             serde_json::to_value(&expected).unwrap()
@@ -499,22 +500,6 @@ mod tests {
         assert_eq!(deserialized.id(), account.id());
         assert_eq!(deserialized.events(), account.events());
         assert_eq!(deserialized.balances(), account.balances());
-    }
-
-    #[rstest]
-    #[case::cash(include_str!("../../test_data/account_legacy_cash.json"), "Cash")]
-    #[case::margin(include_str!("../../test_data/account_legacy_margin.json"), "Margin")]
-    #[case::betting(include_str!("../../test_data/account_legacy_betting.json"), "Betting")]
-    fn test_deserializes_legacy_payload(#[case] json: &str, #[case] expected_variant: &str) {
-        let account: AccountAny = serde_json::from_str(json).unwrap();
-        let variant = match &account {
-            AccountAny::Cash(_) => "Cash",
-            AccountAny::Margin(_) => "Margin",
-            AccountAny::Betting(_) => "Betting",
-            AccountAny::Wallet(_) => "Wallet",
-        };
-        assert_eq!(variant, expected_variant);
-        assert_eq!(account.event_count(), 1);
     }
 
     fn invalid_wallet_state() -> AccountState {

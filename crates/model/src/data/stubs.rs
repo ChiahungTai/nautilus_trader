@@ -96,6 +96,7 @@ pub fn stub_delta() -> OrderBookDelta {
     let ts_init = 2;
 
     let order = BookOrder::new(side, price, size, order_id);
+
     OrderBookDelta::new(
         instrument_id,
         action,
@@ -116,6 +117,7 @@ pub fn stub_deltas() -> OrderBookDeltas {
     let ts_init = 2;
 
     let delta0 = OrderBookDelta::clear(instrument_id, sequence, ts_event.into(), ts_init.into());
+
     let delta1 = OrderBookDelta::new(
         instrument_id,
         BookAction::Add,
@@ -130,6 +132,7 @@ pub fn stub_deltas() -> OrderBookDeltas {
         ts_event.into(),
         ts_init.into(),
     );
+
     let delta2 = OrderBookDelta::new(
         instrument_id,
         BookAction::Add,
@@ -144,6 +147,7 @@ pub fn stub_deltas() -> OrderBookDeltas {
         ts_event.into(),
         ts_init.into(),
     );
+
     let delta3 = OrderBookDelta::new(
         instrument_id,
         BookAction::Add,
@@ -158,6 +162,7 @@ pub fn stub_deltas() -> OrderBookDeltas {
         ts_event.into(),
         ts_init.into(),
     );
+
     let delta4 = OrderBookDelta::new(
         instrument_id,
         BookAction::Add,
@@ -172,6 +177,7 @@ pub fn stub_deltas() -> OrderBookDeltas {
         ts_event.into(),
         ts_init.into(),
     );
+
     let delta5 = OrderBookDelta::new(
         instrument_id,
         BookAction::Add,
@@ -186,6 +192,7 @@ pub fn stub_deltas() -> OrderBookDeltas {
         ts_event.into(),
         ts_init.into(),
     );
+
     let delta6 = OrderBookDelta::new(
         instrument_id,
         BookAction::Add,
@@ -214,59 +221,7 @@ pub fn stub_depth10() -> OrderBookDepth {
 /// Creates a depth snapshot with the requested number of levels per side.
 #[must_use]
 pub fn stub_depth(levels: usize) -> OrderBookDepth {
-    let instrument_id = InstrumentId::from("AAPL.XNAS");
-    let flags = 0;
-    let sequence = 0;
-    let ts_event = 1;
-    let ts_init = 2;
-
-    let mut bids = Vec::with_capacity(levels);
-    let mut asks = Vec::with_capacity(levels);
-
-    let mut price = 99.00;
-    let mut quantity = 100.0;
-
-    for i in 0..levels {
-        bids.push(BookOrder::new(
-            OrderSide::Buy,
-            Price::new(price, 2),
-            Quantity::new(quantity, 0),
-            (i + 1) as u64,
-        ));
-
-        price -= 1.0;
-        quantity += 100.0;
-    }
-
-    let mut price = 100.00;
-    let mut quantity = 100.0;
-
-    for i in 0..levels {
-        asks.push(BookOrder::new(
-            OrderSide::Sell,
-            Price::new(price, 2),
-            Quantity::new(quantity, 0),
-            (i + levels + 1) as u64,
-        ));
-
-        price += 1.0;
-        quantity += 100.0;
-    }
-
-    let bid_counts = vec![1; levels];
-    let ask_counts = vec![1; levels];
-
-    OrderBookDepth::new(
-        instrument_id,
-        bids,
-        asks,
-        bid_counts,
-        ask_counts,
-        flags,
-        sequence,
-        ts_event.into(),
-        ts_init.into(),
-    )
+    OrderBookDepth::stub(levels)
 }
 
 #[fixture]
@@ -324,12 +279,15 @@ pub fn stub_bar() -> Bar {
         symbol: Symbol::new("AUD/USD"),
         venue: Venue::new("SIM"),
     };
+
     let bar_spec = BarSpecification::new(1, BarAggregation::Minute, PriceType::Bid);
+
     let bar_type = BarType::Standard {
         instrument_id,
         spec: bar_spec,
         aggregation_source: AggregationSource::External,
     };
+
     Bar {
         bar_type,
         open: Price::from("1.00002"),
@@ -345,6 +303,7 @@ pub fn stub_bar() -> Bar {
 #[fixture]
 pub fn stub_instrument_status() -> InstrumentStatus {
     let instrument_id = InstrumentId::from("MSFT.XNAS");
+
     InstrumentStatus::new(
         instrument_id,
         MarketStatusAction::Trading,
@@ -361,6 +320,7 @@ pub fn stub_instrument_status() -> InstrumentStatus {
 #[fixture]
 pub fn stub_instrument_close() -> InstrumentClose {
     let instrument_id = InstrumentId::from("MSFT.XNAS");
+
     InstrumentClose::new(
         instrument_id,
         Price::from("100.50"),
@@ -477,18 +437,23 @@ impl CustomDataTrait for StubCustomData {
     fn type_name(&self) -> &'static str {
         "StubCustomData"
     }
+
     fn as_any(&self) -> &dyn std::any::Any {
         self
     }
+
     fn ts_event(&self) -> UnixNanos {
         self.ts_init
     }
+
     fn to_json(&self) -> anyhow::Result<String> {
         Ok(serde_json::to_string(self)?)
     }
+
     fn clone_arc(&self) -> Arc<dyn CustomDataTrait> {
         Arc::new(self.clone())
     }
+
     fn eq_arc(&self, other: &dyn CustomDataTrait) -> bool {
         if let Some(o) = other.as_any().downcast_ref::<Self>() {
             self == o
@@ -500,6 +465,7 @@ impl CustomDataTrait for StubCustomData {
     fn type_name_static() -> &'static str {
         "StubCustomData"
     }
+
     fn from_json(value: serde_json::Value) -> anyhow::Result<Arc<dyn CustomDataTrait>> {
         let parsed: Self = serde_json::from_value(value)?;
         Ok(Arc::new(parsed))
@@ -520,10 +486,12 @@ pub fn stub_custom_data(
     identifier: Option<String>,
 ) -> CustomData {
     ensure_stub_custom_data_registered();
+
     let inner = StubCustomData {
         ts_init: UnixNanos::from(ts_init),
         value,
     };
+
     let data_type = DataType::new("StubCustomData", metadata, identifier);
     CustomData::new(Arc::new(inner), data_type)
 }

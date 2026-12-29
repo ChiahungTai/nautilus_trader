@@ -20,7 +20,7 @@
 //! - [`CoinbaseHttpClient`]: domain wrapper with instrument caching and Nautilus type conversions.
 
 use std::{
-    collections::HashMap,
+    collections::{HashMap, HashSet},
     num::NonZeroU32,
     sync::{Arc, LazyLock},
 };
@@ -30,6 +30,8 @@ use arc_swap::ArcSwap;
 use jiff::{Timestamp, tz::Offset};
 use nautilus_core::{
     AtomicMap, UnixNanos,
+    datetime::NANOSECONDS_IN_SECOND,
+    serialization::deserialize_decimal_or_zero,
     time::{AtomicTime, get_atomic_clock_realtime},
 };
 use nautilus_model::{
@@ -49,6 +51,7 @@ use nautilus_network::{
     retry::{RetryConfig, RetryManager},
 };
 use rust_decimal::Decimal;
+use serde::Deserialize;
 use serde_json::Value;
 use tokio_util::sync::CancellationToken;
 use url::form_urlencoded;
@@ -64,24 +67,24 @@ use crate::{
         },
         credential::CoinbaseCredential,
         enums::{
-            CoinbaseEnvironment, CoinbaseMarginType, CoinbaseOrderSide, CoinbaseProductType,
-            CoinbaseStopDirection,
+            CoinbaseEnvironment, CoinbaseMarginType, CoinbaseOrderSide, CoinbaseOrderStatus,
+            CoinbaseProductType, CoinbaseStopDirection,
         },
         parse::format_rfc3339_from_nanos,
         urls,
     },
     http::{
-        error::{Error, Result},
+        error::{Error, FillPageError, Result},
         models::{
             Account, AccountsResponse, CancelOrdersResponse, CfmBalanceSummary,
             CfmBalanceSummaryResponse, CfmPositionResponse, CfmPositionsResponse,
             CreateOrderResponse, EditOrderResponse, Fill, FillsResponse, Order, OrderResponse,
-            OrdersListResponse, ProductsResponse,
+            OrdersListResponse, Product, ProductsResponse,
         },
         parse::{
             parse_account_state, parse_cfm_account_state, parse_cfm_margin_balances,
             parse_cfm_position_status_report, parse_fill_report, parse_instrument,
-            parse_order_status_report,
+            parse_order_status_report, parse_order_status_report_with_times,
         },
         query::{
             CancelOrdersRequest, CreateOrderRequest, EditOrderRequest, FillListQuery, LimitFok,
@@ -114,9 +117,7 @@ pub fn default_retry_config() -> RetryConfig {
 
 /// Returns the retry configuration for the Coinbase data client.
 ///
-/// Historical requests spawn detached tasks outside the client's
-/// cancellation token; `max_retries = 0` keeps them bounded by a single
-/// HTTP timeout so a shut-down client cannot keep emitting `DataResponse`s.
+/// The data client disables retries and uses the HTTP client's timeout for each operation.
 #[must_use]
 pub fn data_client_retry_config() -> RetryConfig {
     RetryConfig {
@@ -465,7 +466,26 @@ impl CoinbaseRawHttpClient {
 
     /// Gets market trades for a product via the public endpoint.
     pub async fn get_market_trades(&self, product_id: &str, limit: u32) -> Result<Value> {
-        let query = format!("limit={limit}");
+        self.get_market_trades_in_range(product_id, limit, None, None)
+            .await
+    }
+
+    async fn get_market_trades_in_range(
+        &self,
+        product_id: &str,
+        limit: u32,
+        start_secs: Option<u64>,
+        end_secs: Option<u64>,
+    ) -> Result<Value> {
+        let mut query = format!("limit={limit}");
+        if let Some(start) = start_secs {
+            query.push_str(&format!("&start={start}"));
+        }
+
+        if let Some(end) = end_secs {
+            query.push_str(&format!("&end={end}"));
+        }
+
         self.get_public_with_query(&format!("/market/products/{product_id}/ticker"), &query)
             .await
     }
@@ -572,13 +592,19 @@ impl CoinbaseRawHttpClient {
     ///
     /// Returns the deserialized [`Account`] vector. Domain callers compose
     /// this with [`parse_account_state`] to build a Nautilus [`AccountState`].
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if a page request or decoding fails, or if a page with
+    /// `has_next` set to `true` has a missing, empty, or previously seen cursor.
     pub async fn fetch_all_accounts(&self) -> Result<Vec<Account>> {
         let mut all = Vec::new();
         let mut cursor: Option<String> = None;
+        let mut seen_cursors = HashSet::new();
 
         loop {
             let mut pairs: Vec<(&str, &str)> = vec![(QUERY_KEY_LIMIT, ACCOUNTS_PAGE_LIMIT)];
-            if let Some(c) = cursor.as_deref().filter(|s| !s.is_empty()) {
+            if let Some(c) = cursor.as_deref() {
                 pairs.push((QUERY_KEY_CURSOR, c));
             }
             let query_str = encode_query(&pairs);
@@ -588,9 +614,16 @@ impl CoinbaseRawHttpClient {
 
             all.extend(response.accounts);
 
-            if !response.has_next || response.cursor.is_empty() {
+            if !response.has_next {
                 break;
             }
+
+            if response.cursor.is_empty() || !seen_cursors.insert(response.cursor.clone()) {
+                return Err(Error::decode(
+                    "Coinbase account list cursor did not advance",
+                ));
+            }
+
             cursor = Some(response.cursor);
         }
 
@@ -603,48 +636,61 @@ impl CoinbaseRawHttpClient {
     /// filter applied to each page (the venue endpoint does not accept that
     /// parameter directly). Stops once the configured `limit` is reached.
     pub async fn fetch_all_orders(&self, query: &OrderListQuery) -> Result<Vec<Order>> {
-        let mut collected: Vec<Order> = Vec::new();
-        let mut cursor: Option<String> = None;
+        let status = query.open_only.then_some(ORDER_STATUS_OPEN);
+        let mut orders = Vec::new();
+        self.collect_order_pages(query, status, false, &mut orders)
+            .await?;
+        Ok(orders)
+    }
+
+    pub(crate) async fn fetch_orders_for_reconciliation(
+        &self,
+        query: &OrderListQuery,
+        status: Option<CoinbaseOrderStatus>,
+    ) -> Result<Vec<Order>> {
+        let status = status.as_ref().map(AsRef::as_ref);
+        let mut orders = Vec::new();
+        self.collect_order_pages(query, status, true, &mut orders)
+            .await?;
+        Ok(orders)
+    }
+
+    pub(crate) async fn collect_order_pages(
+        &self,
+        query: &OrderListQuery,
+        status: Option<&str>,
+        require_complete: bool,
+        collected: &mut Vec<Order>,
+    ) -> Result<()> {
+        let mut cursor = String::new();
+        let mut seen_cursors = HashSet::new();
+        let start = query
+            .start
+            .map(|ts| ts.display_with_offset(Offset::UTC).to_string());
+        let end = query
+            .end
+            .map(|ts| ts.display_with_offset(Offset::UTC).to_string());
+        let limit = query.limit.map(|limit| limit.to_string());
+
+        let filters = [
+            (QUERY_KEY_PRODUCT_IDS, query.product_id.as_deref()),
+            (QUERY_KEY_ORDER_STATUS, status),
+            (QUERY_KEY_START_DATE, start.as_deref()),
+            (QUERY_KEY_END_DATE, end.as_deref()),
+            (QUERY_KEY_LIMIT, limit.as_deref()),
+        ];
 
         loop {
-            let start_str = query
-                .start
-                .map(|s| s.display_with_offset(Offset::UTC).to_string());
-            let end_str = query
-                .end
-                .map(|e| e.display_with_offset(Offset::UTC).to_string());
-            let limit_str = query.limit.map(|l| l.to_string());
-
-            let mut pairs: Vec<(&str, &str)> = Vec::new();
-
-            // Coinbase accepts `product_ids` as a repeated array parameter on
-            // `/orders/historical/batch`; the singular form is silently ignored.
-            if let Some(pid) = query.product_id.as_deref() {
-                pairs.push((QUERY_KEY_PRODUCT_IDS, pid));
-            }
-
-            if query.open_only {
-                pairs.push((QUERY_KEY_ORDER_STATUS, ORDER_STATUS_OPEN));
-            }
-
-            if let Some(s) = start_str.as_deref() {
-                pairs.push((QUERY_KEY_START_DATE, s));
-            }
-
-            if let Some(e) = end_str.as_deref() {
-                pairs.push((QUERY_KEY_END_DATE, e));
-            }
-
-            if let Some(l) = limit_str.as_deref() {
-                pairs.push((QUERY_KEY_LIMIT, l));
-            }
-
-            if let Some(c) = cursor.as_deref().filter(|s| !s.is_empty()) {
-                pairs.push((QUERY_KEY_CURSOR, c));
-            }
-
+            let cursor_filter = (!cursor.is_empty()).then_some(cursor.as_str());
+            let pairs: Vec<_> = filters
+                .into_iter()
+                .chain([(QUERY_KEY_CURSOR, cursor_filter)])
+                .filter_map(|(key, value)| value.map(|value| (key, value)))
+                .collect();
             let query_str = encode_query(&pairs);
             let json = self.get_orders(&query_str).await?;
+            validate_order_page(&json, require_complete)?;
+
             let response: OrdersListResponse =
                 serde_json::from_value(json).map_err(Error::Serde)?;
 
@@ -664,61 +710,103 @@ impl CoinbaseRawHttpClient {
                 break;
             }
 
-            if !response.has_next || response.cursor.is_empty() {
+            if !response.has_next || (!require_complete && response.cursor.is_empty()) {
                 break;
             }
-            cursor = Some(response.cursor);
+
+            if response.cursor.is_empty() || !seen_cursors.insert(response.cursor.clone()) {
+                return Err(Error::decode("Coinbase order list cursor did not advance"));
+            }
+
+            cursor = response.cursor;
         }
 
-        Ok(collected)
+        Ok(())
     }
 
     /// Fetches every fill matching the query, following cursor pagination.
     pub async fn fetch_all_fills(&self, query: &FillListQuery) -> Result<Vec<Fill>> {
-        let mut collected: Vec<Fill> = Vec::new();
-        let mut cursor: Option<String> = None;
+        let mut fills = Vec::new();
+        self.collect_fill_pages(query, None, false, &mut fills)
+            .await
+            .map_err(Error::from)?;
+        Ok(fills)
+    }
+
+    pub(crate) async fn collect_fill_pages(
+        &self,
+        query: &FillListQuery,
+        product_type: Option<CoinbaseProductType>,
+        require_complete: bool,
+        collected: &mut Vec<Fill>,
+    ) -> std::result::Result<(), FillPageError> {
+        let product_type = product_type.map(|kind| kind.to_string());
+        let product_id = query.product_id.as_deref();
+        let order_id = query.venue_order_id.as_deref();
+        let start = query
+            .start
+            .map(|ts| ts.display_with_offset(Offset::UTC).to_string());
+        let end = query
+            .end
+            .map(|ts| ts.display_with_offset(Offset::UTC).to_string());
+        let limit = query.limit.map(|limit| limit.to_string());
+
+        // List Fills rejects combined selectors, so use `order_ids` and filter the product locally
+        let selector = match order_id {
+            Some(_) => (QUERY_KEY_ORDER_IDS, order_id),
+            None => (QUERY_KEY_PRODUCT_IDS, product_id),
+        };
+
+        let filters = [
+            selector,
+            ("product_types", product_type.as_deref()),
+            (QUERY_KEY_START_SEQUENCE_TIMESTAMP, start.as_deref()),
+            (QUERY_KEY_END_SEQUENCE_TIMESTAMP, end.as_deref()),
+            (QUERY_KEY_LIMIT, limit.as_deref()),
+        ];
+
+        let mut cursor = String::new();
+        let mut seen_cursors = HashSet::new();
 
         loop {
-            let start_str = query
-                .start
-                .map(|s| s.display_with_offset(Offset::UTC).to_string());
-            let end_str = query
-                .end
-                .map(|e| e.display_with_offset(Offset::UTC).to_string());
-            let limit_str = query.limit.map(|l| l.to_string());
-
-            let mut pairs: Vec<(&str, &str)> = Vec::new();
-
-            // `/orders/historical/fills` takes repeated array filters for
-            // product and order IDs. Singular keys are accepted by the server
-            // but silently ignored, which would scan the full fill history.
-            if let Some(pid) = query.product_id.as_deref() {
-                pairs.push((QUERY_KEY_PRODUCT_IDS, pid));
-            }
-
-            if let Some(vid) = query.venue_order_id.as_deref() {
-                pairs.push((QUERY_KEY_ORDER_IDS, vid));
-            }
-
-            if let Some(s) = start_str.as_deref() {
-                pairs.push((QUERY_KEY_START_SEQUENCE_TIMESTAMP, s));
-            }
-
-            if let Some(e) = end_str.as_deref() {
-                pairs.push((QUERY_KEY_END_SEQUENCE_TIMESTAMP, e));
-            }
-
-            if let Some(l) = limit_str.as_deref() {
-                pairs.push((QUERY_KEY_LIMIT, l));
-            }
-
-            if let Some(c) = cursor.as_deref().filter(|s| !s.is_empty()) {
-                pairs.push((QUERY_KEY_CURSOR, c));
-            }
-
+            let cursor_filter = (!cursor.is_empty()).then_some(cursor.as_str());
+            let pairs: Vec<_> = filters
+                .into_iter()
+                .chain([(QUERY_KEY_CURSOR, cursor_filter)])
+                .filter_map(|(key, value)| value.map(|value| (key, value)))
+                .collect();
             let query_str = encode_query(&pairs);
             let json = self.get_fills(&query_str).await?;
-            let response: FillsResponse = serde_json::from_value(json).map_err(Error::Serde)?;
+            if json["proof_token_required"] == true {
+                return Err(Error::decode("Coinbase fill list requires a proof token").into());
+            }
+
+            let mut response = if require_complete {
+                FillsResponse::deserialize(&json).map_err(|decode_error| {
+                    if let Some(error) = fill_commission_decode_error(&json) {
+                        return FillPageError::Commission(error);
+                    }
+
+                    let fills = json["fills"]
+                        .as_array()
+                        .into_iter()
+                        .flatten()
+                        .filter_map(|row| Fill::deserialize(row).ok())
+                        .collect();
+                    FillPageError::Malformed {
+                        error: decode_error,
+                        fills,
+                    }
+                })?
+            } else {
+                serde_json::from_value::<FillsResponse>(json).map_err(Error::Serde)?
+            };
+
+            if let (Some(order_id), Some(product_id)) = (order_id, product_id) {
+                response.fills.retain(|fill| {
+                    fill.order_id == order_id && fill.product_id.as_str() == product_id
+                });
+            }
 
             collected.extend(response.fills);
 
@@ -732,10 +820,15 @@ impl CoinbaseRawHttpClient {
             if response.cursor.is_empty() {
                 break;
             }
-            cursor = Some(response.cursor);
+
+            if !seen_cursors.insert(response.cursor.clone()) {
+                return Err(Error::decode("Coinbase fill list cursor did not advance").into());
+            }
+
+            cursor = response.cursor;
         }
 
-        Ok(collected)
+        Ok(())
     }
 
     /// Creates a new order via `POST /orders`.
@@ -776,6 +869,33 @@ impl CoinbaseRawHttpClient {
         let json = self.post("/orders/edit", &body).await?;
         serde_json::from_value(json).map_err(Error::Serde)
     }
+}
+
+fn fill_commission_decode_error(page: &Value) -> Option<serde_json::Error> {
+    page["fills"]
+        .as_array()?
+        .iter()
+        .filter_map(|fill| fill.get("commission"))
+        .find_map(|commission| deserialize_decimal_or_zero(commission).err())
+}
+
+fn validate_order_page(page: &Value, require_complete: bool) -> Result<()> {
+    if page["proof_token_required"] == true {
+        return Err(Error::decode("Coinbase order list requires a proof token"));
+    }
+
+    if require_complete
+        && page.get("has_next").is_none()
+        && page["cursor"]
+            .as_str()
+            .is_some_and(|cursor| !cursor.is_empty())
+    {
+        return Err(Error::decode(
+            "Coinbase order list returned a cursor without has_next",
+        ));
+    }
+
+    Ok(())
 }
 
 /// Provides a domain-level HTTP client for the Coinbase Advanced Trade API.
@@ -958,6 +1078,21 @@ impl CoinbaseHttpClient {
         self.inner.get_market_trades(product_id, limit).await
     }
 
+    pub(crate) async fn get_market_trades_in_range(
+        &self,
+        product_id: &str,
+        limit: u32,
+        start: Option<UnixNanos>,
+        end: Option<UnixNanos>,
+    ) -> Result<Value> {
+        // Widen fractional bounds because the ticker endpoint accepts whole seconds
+        let start_secs = start.map(|ts| ts.as_seconds());
+        let end_secs = end.map(|ts| ts.as_u64().div_ceil(NANOSECONDS_IN_SECOND));
+        self.inner
+            .get_market_trades_in_range(product_id, limit, start_secs, end_secs)
+            .await
+    }
+
     /// Gets best bid/ask for one or more products.
     pub async fn get_best_bid_ask(&self, product_ids: &[&str]) -> Result<Value> {
         self.inner.get_best_bid_ask(product_ids).await
@@ -1025,16 +1160,38 @@ impl CoinbaseHttpClient {
         product_type: Option<CoinbaseProductType>,
     ) -> anyhow::Result<Vec<InstrumentAny>> {
         let ts_init = self.ts_now();
-        let json = self
-            .inner
-            .get_products()
-            .await
-            .map_err(|e| anyhow::anyhow!("Failed to fetch products: {e}"))?;
-        let response: ProductsResponse =
-            serde_json::from_value(json).map_err(|e| anyhow::anyhow!(e))?;
+        let products = self.fetch_products(None).await?;
+        Ok(self.load_products(&products, product_type, ts_init))
+    }
 
-        let mut instruments = Vec::with_capacity(response.products.len());
-        for product in &response.products {
+    pub(crate) async fn fetch_products(
+        &self,
+        product_type: Option<CoinbaseProductType>,
+    ) -> anyhow::Result<Vec<Product>> {
+        let json = match product_type {
+            Some(kind) => {
+                let query = format!("product_type={kind}");
+                self.inner
+                    .get_public_with_query("/market/products", &query)
+                    .await
+            }
+            None => self.inner.get_products().await,
+        }
+        .context("Failed to fetch products")?;
+
+        let response: ProductsResponse = serde_json::from_value(json)?;
+        Ok(response.products)
+    }
+
+    pub(crate) fn load_products(
+        &self,
+        products: &[Product],
+        product_type: Option<CoinbaseProductType>,
+        ts_init: UnixNanos,
+    ) -> Vec<InstrumentAny> {
+        let mut instruments = Vec::with_capacity(products.len());
+
+        for product in products {
             if let Some(filter) = product_type
                 && product.product_type != filter
             {
@@ -1053,8 +1210,8 @@ impl CoinbaseHttpClient {
         }
 
         self.cache_instruments(&instruments);
-        self.record_product_aliases(&response.products);
-        Ok(instruments)
+        self.record_product_aliases(products);
+        instruments
     }
 
     /// Requests a single instrument by product ID.
@@ -1104,14 +1261,17 @@ impl CoinbaseHttpClient {
 
     /// Requests the current account state.
     ///
-    /// Builds a cash-type [`AccountState`] from `/accounts` with one balance
-    /// per currency. Follows Coinbase's cursor pagination so multi-wallet
-    /// accounts are reported in full. `reported` is set to `true` since the
-    /// values come from the venue.
+    /// Follows Coinbase's cursor pagination on `/accounts` and returns a reported
+    /// cash-type [`AccountState`]. See [`parse_account_state`] for wallet filtering
+    /// and aggregation. An empty wallet list produces one zero USD balance.
     ///
     /// # Errors
     ///
-    /// Returns an error if the HTTP request fails or the response cannot be parsed.
+    /// Returns an error if:
+    /// - An accounts request fails or its response cannot be deserialized.
+    /// - A page with `has_next` set to `true` has a missing, empty, or previously seen cursor.
+    /// - A non-empty wallet list contains no usable wallets.
+    /// - An aggregated balance cannot be built.
     pub async fn request_account_state(
         &self,
         account_id: AccountId,
@@ -1133,52 +1293,67 @@ impl CoinbaseHttpClient {
     ///
     /// # Errors
     ///
-    /// Returns an error if the HTTP request fails, the order cannot be found, or the response
-    /// cannot be parsed.
+    /// Returns an error if:
+    /// - Neither order ID is provided.
+    /// - The HTTP request fails.
+    /// - The order cannot be found.
+    /// - The response cannot be parsed.
+    /// - The response order ID differs from the requested `venue_order_id`.
     pub async fn request_order_status_report(
         &self,
         account_id: AccountId,
         client_order_id: Option<ClientOrderId>,
         venue_order_id: Option<VenueOrderId>,
     ) -> anyhow::Result<OrderStatusReport> {
-        let venue_order_id = match (venue_order_id, client_order_id) {
-            (Some(vid), _) => vid,
-            (None, Some(cid)) => {
-                // Fall back to batched query when only the client order ID is known
-                let query = OrderListQuery {
-                    client_order_id_filter: Some(cid.as_str().to_string()),
-                    ..Default::default()
-                };
-                let orders = self
-                    .inner
-                    .fetch_all_orders(&query)
-                    .await
-                    .map_err(|e| anyhow::anyhow!("Failed to fetch orders: {e}"))?;
-                let order = orders
-                    .into_iter()
-                    .next()
-                    .ok_or_else(|| anyhow::anyhow!("No order found for client_order_id={cid}"))?;
-                let instrument = self.get_or_fetch_instrument(order.product_id).await?;
-                let ts_init = self.ts_now();
-                return parse_order_status_report(&order, &instrument, account_id, ts_init);
-            }
+        let order = match (venue_order_id, client_order_id) {
+            (Some(vid), _) => self.fetch_order(vid).await?,
+            (None, Some(cid)) => self
+                .fetch_orders_by_client_id(cid)
+                .await?
+                .into_iter()
+                .next()
+                .ok_or_else(|| anyhow::anyhow!("No order found for client_order_id={cid}"))?,
             (None, None) => {
                 anyhow::bail!("Either client_order_id or venue_order_id is required")
             }
         };
 
+        let instrument = self.get_or_fetch_instrument(order.product_id).await?;
+        parse_order_status_report(&order, &instrument, account_id, self.ts_now())
+    }
+
+    pub(crate) async fn fetch_order(&self, venue_order_id: VenueOrderId) -> anyhow::Result<Order> {
         let json = self
             .inner
             .get_order(venue_order_id.as_str())
             .await
-            .map_err(|e| anyhow::anyhow!("Failed to fetch order: {e}"))?;
-        let response: OrderResponse =
-            serde_json::from_value(json).map_err(|e| anyhow::anyhow!(e))?;
-        let instrument = self
-            .get_or_fetch_instrument(response.order.product_id)
-            .await?;
-        let ts_init = self.ts_now();
-        parse_order_status_report(&response.order, &instrument, account_id, ts_init)
+            .map_err(|e| {
+                let context = format!("Failed to fetch order: {e}");
+                anyhow::Error::new(e).context(context)
+            })?;
+
+        let response: OrderResponse = serde_json::from_value(json)?;
+        anyhow::ensure!(
+            response.order.order_id == venue_order_id.as_str(),
+            "Coinbase Get Order response venue order ID mismatch for {venue_order_id}: returned {}",
+            response.order.order_id,
+        );
+        Ok(response.order)
+    }
+
+    pub(crate) async fn fetch_orders_by_client_id(
+        &self,
+        client_order_id: ClientOrderId,
+    ) -> anyhow::Result<Vec<Order>> {
+        let query = OrderListQuery {
+            client_order_id_filter: Some(client_order_id.as_str().to_string()),
+            ..Default::default()
+        };
+
+        self.inner.fetch_all_orders(&query).await.map_err(|e| {
+            let context = format!("Failed to fetch orders: {e}");
+            anyhow::Error::new(e).context(context)
+        })
     }
 
     /// Requests order status reports, optionally filtered by instrument, open
@@ -1205,9 +1380,19 @@ impl CoinbaseHttpClient {
             client_order_id_filter: None,
         };
 
+        self.fetch_order_status_reports(account_id, &query, None)
+            .await
+    }
+
+    pub(crate) async fn fetch_order_status_reports(
+        &self,
+        account_id: AccountId,
+        query: &OrderListQuery,
+        fills_since: Option<UnixNanos>,
+    ) -> anyhow::Result<Vec<OrderStatusReport>> {
         let orders = self
             .inner
-            .fetch_all_orders(&query)
+            .fetch_all_orders(query)
             .await
             .map_err(|e| anyhow::anyhow!("Failed to fetch orders: {e}"))?;
 
@@ -1223,8 +1408,9 @@ impl CoinbaseHttpClient {
                 }
             };
 
-            match parse_order_status_report(order, &instrument, account_id, ts_init) {
-                Ok(report) => reports.push(report),
+            match parse_order_status_report_with_times(order, &instrument, account_id, ts_init) {
+                Ok((_, ts_fill, _)) if fills_since.is_some_and(|start| ts_fill < start) => {}
+                Ok((report, _, _)) => reports.push(report),
                 Err(e) => log::warn!("Failed to parse order {}: {e}", order.order_id),
             }
         }
@@ -1608,15 +1794,18 @@ pub fn map_order_side(side: OrderSide) -> CoinbaseOrderSide {
 /// Builds the Coinbase [`OrderConfiguration`] payload from Nautilus order
 /// parameters.
 ///
-/// Caller supplies the order type, side, quantity, optional price/trigger,
-/// time-in-force, optional expire time (required for GTD), `post_only`
-/// flag, and whether the quantity is denominated in the quote currency
-/// (only meaningful for MARKET orders).
+/// Maps `quantity` to `base_size` when `is_quote_quantity` is false. Only
+/// `MARKET` buys accept `is_quote_quantity = true`, which maps to `quote_size`.
 ///
 /// # Errors
 ///
-/// Returns an error if the requested combination is not supported by Coinbase (e.g. `STOP_MARKET`,
-/// IOC LIMIT, missing required field).
+/// Returns an error if:
+/// - The order type, time in force, or quantity unit is unsupported.
+/// - `reduce_only` is true.
+/// - `post_only` is true for any order other than `LIMIT` with `GTC` or `GTD`.
+/// - A `LIMIT` or `STOP_LIMIT` order lacks `price`.
+/// - A `STOP_LIMIT` order lacks `trigger_price`.
+/// - A `GTD` order lacks `expire_time`.
 #[allow(clippy::too_many_arguments)]
 pub fn build_order_configuration(
     order_type: OrderType,
@@ -1630,125 +1819,149 @@ pub fn build_order_configuration(
     is_quote_quantity: bool,
     reduce_only: bool,
 ) -> anyhow::Result<OrderConfiguration> {
-    let qty = quantity.as_decimal();
-    let price = price.map(|p| p.as_decimal());
-    let trigger = trigger_price.map(|p| p.as_decimal());
-
     anyhow::ensure!(
         !reduce_only,
         "Reduce-only orders are not supported by Coinbase Advanced Trade"
     );
 
-    match order_type {
-        OrderType::Market => {
-            // Coinbase exposes `market_market_ioc` and `market_market_fok` for
-            // MARKET orders. Nautilus' default GTC is mapped to IOC (mirroring
-            // the Bybit adapter pattern); explicit IOC and FOK are honored;
-            // DAY / GTD are rejected.
-            //
-            // Note: a MARKET order built with TIF=GTC will execute as IOC at
-            // Coinbase. Backtest replays of the same order through the
-            // matching engine treat it differently. Strategies that need
-            // strict backtest/live parity should construct MarketOrders with
-            // TIF=IOC or TIF=FOK explicitly.
-            let params = if is_quote_quantity {
-                MarketParams {
-                    quote_size: Some(qty),
-                    base_size: None,
-                }
-            } else {
-                MarketParams {
-                    quote_size: None,
-                    base_size: Some(qty),
-                }
-            };
-
-            match time_in_force {
-                TimeInForce::Ioc | TimeInForce::Gtc => {
-                    Ok(OrderConfiguration::MarketIoc(MarketIoc {
-                        market_market_ioc: params,
-                    }))
-                }
-                TimeInForce::Fok => Ok(OrderConfiguration::MarketFok(MarketFok {
-                    market_market_fok: params,
-                })),
-                _ => {
-                    anyhow::bail!(
-                        "Unsupported TIF {time_in_force} for MARKET on Coinbase (use IOC or FOK)"
-                    )
-                }
+    let kind =
+        order_configuration_kind(order_type, time_in_force).ok_or_else(|| match order_type {
+            OrderType::Market => anyhow::anyhow!(
+                "Unsupported TIF {time_in_force} for MARKET on Coinbase (use IOC or FOK)"
+            ),
+            OrderType::Limit | OrderType::StopLimit => {
+                anyhow::anyhow!("Unsupported TIF {time_in_force} for {order_type} on Coinbase")
             }
-        }
-        OrderType::Limit => {
-            let limit_price =
-                price.ok_or_else(|| anyhow::anyhow!("LIMIT order requires a price"))?;
+            other => anyhow::anyhow!("Unsupported order type for Coinbase: {other}"),
+        })?;
 
-            match time_in_force {
-                TimeInForce::Gtc => Ok(OrderConfiguration::LimitGtc(LimitGtc {
-                    limit_limit_gtc: LimitGtcParams {
-                        base_size: qty,
-                        limit_price,
-                        post_only,
-                    },
-                })),
-                TimeInForce::Gtd => {
-                    let expire = expire_time
-                        .ok_or_else(|| anyhow::anyhow!("GTD LIMIT requires expire_time"))?;
-                    Ok(OrderConfiguration::LimitGtd(LimitGtd {
-                        limit_limit_gtd: LimitGtdParams {
-                            base_size: qty,
-                            limit_price,
-                            end_time: format_rfc3339_from_nanos(expire)?,
-                            post_only,
-                        },
-                    }))
-                }
-                TimeInForce::Fok => Ok(OrderConfiguration::LimitFok(LimitFok {
-                    limit_limit_fok: LimitFokParams {
-                        base_size: qty,
-                        limit_price,
-                    },
-                })),
-                _ => anyhow::bail!("Unsupported TIF {time_in_force} for LIMIT on Coinbase"),
-            }
-        }
-        OrderType::StopLimit => {
-            let limit_price =
-                price.ok_or_else(|| anyhow::anyhow!("STOP_LIMIT order requires a price"))?;
-            let stop_price = trigger
-                .ok_or_else(|| anyhow::anyhow!("STOP_LIMIT order requires trigger_price"))?;
-            let direction = match side {
-                OrderSide::Buy => CoinbaseStopDirection::StopUp,
-                OrderSide::Sell => CoinbaseStopDirection::StopDown,
-            };
+    anyhow::ensure!(
+        !is_quote_quantity || supports_quote_quantity(order_type, side),
+        "The Coinbase adapter supports quote quantity only for MARKET BUY orders"
+    );
 
-            match time_in_force {
-                TimeInForce::Gtc => Ok(OrderConfiguration::StopLimitGtc(StopLimitGtc {
-                    stop_limit_stop_limit_gtc: StopLimitGtcParams {
-                        base_size: qty,
-                        limit_price,
-                        stop_price,
-                        stop_direction: direction,
-                    },
-                })),
-                TimeInForce::Gtd => {
-                    let expire = expire_time
-                        .ok_or_else(|| anyhow::anyhow!("GTD STOP_LIMIT requires expire_time"))?;
-                    Ok(OrderConfiguration::StopLimitGtd(StopLimitGtd {
-                        stop_limit_stop_limit_gtd: StopLimitGtdParams {
-                            base_size: qty,
-                            limit_price,
-                            stop_price,
-                            stop_direction: direction,
-                            end_time: format_rfc3339_from_nanos(expire)?,
-                        },
-                    }))
-                }
-                _ => anyhow::bail!("Unsupported TIF {time_in_force} for STOP_LIMIT on Coinbase"),
-            }
-        }
-        other => anyhow::bail!("Unsupported order type for Coinbase: {other}"),
+    let qty = quantity.as_decimal();
+
+    let market_params = || MarketParams {
+        quote_size: is_quote_quantity.then_some(qty),
+        base_size: (!is_quote_quantity).then_some(qty),
+    };
+
+    let limit_price = || {
+        price
+            .map(|p| p.as_decimal())
+            .ok_or_else(|| anyhow::anyhow!("{order_type} order requires a price"))
+    };
+
+    let stop_price = || {
+        trigger_price
+            .map(|p| p.as_decimal())
+            .ok_or_else(|| anyhow::anyhow!("STOP_LIMIT order requires trigger_price"))
+    };
+
+    let stop_direction = match side {
+        OrderSide::Buy => CoinbaseStopDirection::StopUp,
+        OrderSide::Sell => CoinbaseStopDirection::StopDown,
+    };
+
+    let end_time = || {
+        let expire =
+            expire_time.ok_or_else(|| anyhow::anyhow!("GTD {order_type} requires expire_time"))?;
+        format_rfc3339_from_nanos(expire)
+    };
+
+    let configuration = match kind {
+        OrderConfigurationKind::MarketIoc => OrderConfiguration::MarketIoc(MarketIoc {
+            market_market_ioc: market_params(),
+        }),
+        OrderConfigurationKind::MarketFok => OrderConfiguration::MarketFok(MarketFok {
+            market_market_fok: market_params(),
+        }),
+        OrderConfigurationKind::LimitGtc => OrderConfiguration::LimitGtc(LimitGtc {
+            limit_limit_gtc: LimitGtcParams {
+                base_size: qty,
+                limit_price: limit_price()?,
+                post_only,
+            },
+        }),
+        OrderConfigurationKind::LimitGtd => OrderConfiguration::LimitGtd(LimitGtd {
+            limit_limit_gtd: LimitGtdParams {
+                base_size: qty,
+                limit_price: limit_price()?,
+                end_time: end_time()?,
+                post_only,
+            },
+        }),
+        OrderConfigurationKind::LimitFok => OrderConfiguration::LimitFok(LimitFok {
+            limit_limit_fok: LimitFokParams {
+                base_size: qty,
+                limit_price: limit_price()?,
+            },
+        }),
+        OrderConfigurationKind::StopLimitGtc => OrderConfiguration::StopLimitGtc(StopLimitGtc {
+            stop_limit_stop_limit_gtc: StopLimitGtcParams {
+                base_size: qty,
+                limit_price: limit_price()?,
+                stop_price: stop_price()?,
+                stop_direction,
+            },
+        }),
+        OrderConfigurationKind::StopLimitGtd => OrderConfiguration::StopLimitGtd(StopLimitGtd {
+            stop_limit_stop_limit_gtd: StopLimitGtdParams {
+                base_size: qty,
+                limit_price: limit_price()?,
+                stop_price: stop_price()?,
+                stop_direction,
+                end_time: end_time()?,
+            },
+        }),
+    };
+
+    anyhow::ensure!(
+        !post_only || kind.supports_post_only(),
+        "Post-only orders on Coinbase require LIMIT with GTC or GTD"
+    );
+
+    Ok(configuration)
+}
+
+pub(crate) enum OrderConfigurationKind {
+    MarketIoc,
+    MarketFok,
+    LimitGtc,
+    LimitGtd,
+    LimitFok,
+    StopLimitGtc,
+    StopLimitGtd,
+}
+
+impl OrderConfigurationKind {
+    pub(crate) const fn supports_post_only(&self) -> bool {
+        matches!(self, Self::LimitGtc | Self::LimitGtd)
     }
+}
+
+pub(crate) const fn order_configuration_kind(
+    order_type: OrderType,
+    time_in_force: TimeInForce,
+) -> Option<OrderConfigurationKind> {
+    match (order_type, time_in_force) {
+        // The Nautilus default GTC uses Coinbase's market IOC configuration
+        (OrderType::Market, TimeInForce::Gtc | TimeInForce::Ioc) => {
+            Some(OrderConfigurationKind::MarketIoc)
+        }
+        (OrderType::Market, TimeInForce::Fok) => Some(OrderConfigurationKind::MarketFok),
+        (OrderType::Limit, TimeInForce::Gtc) => Some(OrderConfigurationKind::LimitGtc),
+        (OrderType::Limit, TimeInForce::Gtd) => Some(OrderConfigurationKind::LimitGtd),
+        (OrderType::Limit, TimeInForce::Fok) => Some(OrderConfigurationKind::LimitFok),
+        (OrderType::StopLimit, TimeInForce::Gtc) => Some(OrderConfigurationKind::StopLimitGtc),
+        (OrderType::StopLimit, TimeInForce::Gtd) => Some(OrderConfigurationKind::StopLimitGtd),
+        _ => None,
+    }
+}
+
+pub(crate) const fn supports_quote_quantity(order_type: OrderType, side: OrderSide) -> bool {
+    matches!((order_type, side), (OrderType::Market, OrderSide::Buy))
 }
 
 #[cfg(test)]
@@ -1759,6 +1972,64 @@ mod tests {
     use rstest::rstest;
 
     use super::*;
+
+    #[rstest]
+    #[case::unknown_asset("FUTURES_ASSET_TYPE_INDICES", false)]
+    #[case::non_crypto_asset("FUTURES_ASSET_TYPE_ENERGY", false)]
+    #[case::non_crypto_flag("FUTURES_ASSET_TYPE_CRYPTO", true)]
+    #[tokio::test]
+    async fn test_instrument_requests_skip_unsupported_futures_asset(
+        #[case] futures_asset_type: &str,
+        #[case] non_crypto: bool,
+    ) {
+        let fixture = include_str!("../../test_data/http_products_future.json");
+        let mut response: Value = serde_json::from_str(fixture).unwrap();
+        let products = response["products"].as_array_mut().unwrap();
+        let mut unsupported = products[1].clone();
+        unsupported["product_id"] = serde_json::json!("UNSUPPORTED-CDE");
+        unsupported["fcm_trading_session_details"]["session_state"] =
+            serde_json::json!("FCM_TRADING_SESSION_STATE_CLOSE");
+        unsupported["future_product_details"]["futures_asset_type"] =
+            serde_json::json!(futures_asset_type);
+        unsupported["future_product_details"]["non_crypto"] = serde_json::json!(non_crypto);
+        products[1]["future_product_details"]
+            .as_object_mut()
+            .unwrap()
+            .remove("futures_asset_type");
+        products.push(unsupported.clone());
+        response["num_products"] = serde_json::json!(3);
+
+        let router = axum::Router::new()
+            .route(
+                "/api/v3/brokerage/market/products",
+                axum::routing::get(move || async { axum::Json(response) }),
+            )
+            .route(
+                "/api/v3/brokerage/market/products/UNSUPPORTED-CDE",
+                axum::routing::get(move || async { axum::Json(unsupported) }),
+            );
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = listener.local_addr().unwrap();
+        let server = tokio::spawn(async move { axum::serve(listener, router).await.unwrap() });
+        let client = CoinbaseHttpClient::new(CoinbaseEnvironment::Live, 5, None, None).unwrap();
+        client.set_base_url(format!("http://{addr}"));
+
+        let instruments = client
+            .request_instruments(Some(CoinbaseProductType::Future))
+            .await
+            .unwrap();
+        let result = client.request_instrument("UNSUPPORTED-CDE").await;
+        server.abort();
+
+        assert_eq!(instruments.len(), 2);
+        assert_eq!(instruments[0].raw_symbol().as_str(), "BIP-20DEC30-CDE");
+        assert_eq!(instruments[1].raw_symbol().as_str(), "BIT-24APR26-CDE");
+        assert_eq!(
+            result.unwrap_err().to_string(),
+            "Unsupported futures asset for 'UNSUPPORTED-CDE'"
+        );
+        assert_eq!(client.instruments().len(), 2);
+    }
 
     #[tokio::test]
     async fn test_report_lookup_uses_definition_accepted_while_fetch_was_in_flight() {
@@ -2076,6 +2347,31 @@ mod tests {
             OrderConfiguration::LimitGtc(l) => assert!(l.limit_limit_gtc.post_only),
             other => panic!("expected LimitGtc, was {other:?}"),
         }
+    }
+
+    #[rstest]
+    #[case::missing_expiry(None, "GTD STOP_LIMIT requires expire_time")]
+    #[case::with_expiry(
+        Some(UnixNanos::from(1_800_000_000_000_000_000)),
+        "Post-only orders on Coinbase require LIMIT with GTC or GTD"
+    )]
+    fn test_build_order_configuration_stop_limit_gtd_post_only(
+        #[case] expire_time: Option<UnixNanos>,
+        #[case] message: &str,
+    ) {
+        let result = build_order_configuration(
+            OrderType::StopLimit,
+            OrderSide::Buy,
+            Quantity::from("1"),
+            Some(Price::from("100.00")),
+            Some(Price::from("99.00")),
+            TimeInForce::Gtd,
+            expire_time,
+            true,
+            false,
+            false,
+        );
+        assert_eq!(result.unwrap_err().to_string(), message);
     }
 
     #[rstest]

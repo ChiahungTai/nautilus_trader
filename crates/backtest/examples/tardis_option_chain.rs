@@ -42,9 +42,9 @@ use nautilus_execution::models::fee::{
 use nautilus_model::{
     data::{
         NautilusDataType, QuoteTick,
-        option_chain::{OptionChainSlice, StrikeRange},
+        option_chain::{OptionChainLegSource, OptionChainSlice, StrikeRange},
     },
-    enums::{AccountType, BookType, OmsType, OrderSide, TimeInForce},
+    enums::{AccountType, BookType, OmsType, OrderSide},
     identifiers::{InstrumentId, OptionSeriesId, StrategyId, Venue},
     instruments::InstrumentAny,
     types::{Price, Quantity},
@@ -138,7 +138,7 @@ impl OptionChainBacktest {
         let mut best: Option<(f64, SelectedOption)> = None;
 
         for (strike, data) in slice.calls.iter().chain(slice.puts.iter()) {
-            let Some(greeks) = data.greeks.as_ref() else {
+            let (Some(quote), Some(greeks)) = (data.quote, data.greeks.as_ref()) else {
                 continue;
             };
             let distance = (greeks.delta.abs() - target).abs();
@@ -146,9 +146,9 @@ impl OptionChainBacktest {
                 continue;
             }
             let selected = SelectedOption {
-                instrument_id: data.quote.instrument_id,
+                instrument_id: quote.instrument_id,
                 strike: *strike,
-                quote: data.quote,
+                quote,
                 delta: Some(greeks.delta),
             };
 
@@ -167,12 +167,16 @@ impl OptionChainBacktest {
     fn select_by_strike(&self, slice: &OptionChainSlice, strike: Price) -> Option<SelectedOption> {
         slice
             .get_call(&strike)
-            .or_else(|| slice.get_put(&strike))
-            .map(|data| SelectedOption {
-                instrument_id: data.quote.instrument_id,
-                strike,
-                quote: data.quote,
-                delta: data.greeks.as_ref().map(|greeks| greeks.delta),
+            .into_iter()
+            .chain(slice.get_put(&strike))
+            .find_map(|data| {
+                let quote = data.quote?;
+                Some(SelectedOption {
+                    instrument_id: quote.instrument_id,
+                    strike,
+                    quote,
+                    delta: data.greeks.as_ref().map(|greeks| greeks.delta),
+                })
             })
     }
 
@@ -185,39 +189,25 @@ impl OptionChainBacktest {
         );
 
         let trade_size = self.trade_size;
-        let maker_order = self.order().limit(
-            selected.instrument_id,
-            OrderSide::Buy,
-            trade_size,
-            selected.quote.bid_price,
-            Some(TimeInForce::Gtc),
-            None,
-            Some(true),
-            None,
-            None,
-            None,
-            None,
-            None,
-            None,
-            None,
-            None,
-            None,
-        );
-        self.submit_order(maker_order, None, None, None)?;
+        let maker_order = self
+            .order()
+            .limit()
+            .instrument_id(selected.instrument_id)
+            .order_side(OrderSide::Buy)
+            .quantity(trade_size)
+            .price(selected.quote.bid_price)
+            .post_only(true)
+            .call();
+        self.submit_order_with(maker_order).call()?;
 
-        let taker_order = self.order().market(
-            selected.instrument_id,
-            OrderSide::Buy,
-            trade_size,
-            Some(TimeInForce::Gtc),
-            None,
-            None,
-            None,
-            None,
-            None,
-            None,
-        );
-        self.submit_order(taker_order, None, None, None)?;
+        let taker_order = self
+            .order()
+            .market()
+            .instrument_id(selected.instrument_id)
+            .order_side(OrderSide::Buy)
+            .quantity(trade_size)
+            .call();
+        self.submit_order_with(taker_order).call()?;
 
         self.orders_submitted = true;
         Ok(())
@@ -232,6 +222,8 @@ impl DataActor for OptionChainBacktest {
             self.series_id,
             self.strike_range.clone(),
             Some(1_000),
+            None,
+            OptionChainLegSource::Quotes,
             None,
             None,
         )?;
@@ -478,12 +470,14 @@ fn first_quoted_contract(slice: &OptionChainSlice) -> Option<SelectedOption> {
         .calls
         .iter()
         .chain(slice.puts.iter())
-        .next()
-        .map(|(strike, data)| SelectedOption {
-            instrument_id: data.quote.instrument_id,
-            strike: *strike,
-            quote: data.quote,
-            delta: data.greeks.as_ref().map(|greeks| greeks.delta),
+        .find_map(|(strike, data)| {
+            let quote = data.quote?;
+            Some(SelectedOption {
+                instrument_id: quote.instrument_id,
+                strike: *strike,
+                quote,
+                delta: data.greeks.as_ref().map(|greeks| greeks.delta),
+            })
         })
 }
 

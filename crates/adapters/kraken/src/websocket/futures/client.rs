@@ -76,6 +76,17 @@ use crate::{
 /// Topics use colon format: `feed:symbol` (e.g., `trades:PF_ETHUSD`).
 pub const KRAKEN_FUTURES_WS_TOPIC_DELIMITER: char = ':';
 
+pub(crate) struct FuturesExecutionMessage {
+    pub(crate) message: KrakenFuturesWsMessage,
+    pub(crate) fills_ready: bool,
+}
+
+enum Output {
+    Messages,
+    Books,
+    Execution(tokio::sync::mpsc::UnboundedSender<FuturesExecutionMessage>),
+}
+
 /// WebSocket client for the Kraken Futures v1 streaming API.
 #[derive(Debug)]
 pub struct KrakenFuturesWebSocketClient {
@@ -307,14 +318,23 @@ impl KrakenFuturesWebSocketClient {
 
     /// Connects to the WebSocket server.
     pub async fn connect(&mut self) -> Result<(), KrakenWsError> {
-        self.connect_inner(false).await
+        self.connect_inner(Output::Messages).await
     }
 
     pub(crate) async fn connect_books(&mut self) -> Result<(), KrakenWsError> {
-        self.connect_inner(true).await
+        self.connect_inner(Output::Books).await
     }
 
-    async fn connect_inner(&mut self, manage_books: bool) -> Result<(), KrakenWsError> {
+    pub(crate) async fn connect_execution(
+        &mut self,
+    ) -> Result<tokio::sync::mpsc::UnboundedReceiver<FuturesExecutionMessage>, KrakenWsError> {
+        let (tx, rx) = tokio::sync::mpsc::unbounded_channel();
+        self.connect_inner(Output::Execution(tx)).await?;
+        Ok(rx)
+    }
+
+    async fn connect_inner(&mut self, output: Output) -> Result<(), KrakenWsError> {
+        let manage_books = matches!(output, Output::Books);
         let connect_lock = Arc::clone(&self.connect_lock);
         let _connect_guard = connect_lock.lock().await;
 
@@ -328,6 +348,7 @@ impl KrakenFuturesWebSocketClient {
                 ))
             })?;
         }
+
         let handler_spawner = self.handler_tasks.spawner().map_err(|e| {
             KrakenWsError::ConnectionError(format!(
                 "Failed to acquire WebSocket handler task spawner: {e}"
@@ -386,12 +407,11 @@ impl KrakenFuturesWebSocketClient {
         let (out_tx, out_rx) = tokio::sync::mpsc::unbounded_channel();
         let (book_tx, book_rx) = tokio::sync::mpsc::unbounded_channel();
         let (book_cmd_tx, book_cmd_rx) = tokio::sync::mpsc::unbounded_channel();
-        self.out_rx = (!manage_books).then_some(Arc::new(out_rx));
+        self.out_rx = matches!(output, Output::Messages).then_some(Arc::new(out_rx));
         self.book_out_rx = manage_books.then_some(book_rx);
         *self.book_cmd_tx.write() = manage_books.then_some(book_cmd_tx);
 
         let (cmd_tx, cmd_rx) = tokio::sync::mpsc::unbounded_channel::<FuturesHandlerCommand>();
-
         if let Err(e) = cmd_tx.send(FuturesHandlerCommand::SetClient(ws_client)) {
             return Err(KrakenWsError::ConnectionError(format!(
                 "Failed to send WebSocketClient to handler: {e}"
@@ -429,12 +449,15 @@ impl KrakenFuturesWebSocketClient {
                 handler.manage_books(book_cmd_rx, book_tx.clone());
             }
 
-            let send = |msg, stream| {
-                if manage_books {
-                    book_tx.send(BookMessage::Data(msg, stream)).is_ok()
-                } else {
-                    out_tx.send(msg).is_ok()
-                }
+            let send = |message, stream, fills_ready| match &output {
+                Output::Messages => out_tx.send(message).is_ok(),
+                Output::Books => book_tx.send(BookMessage::Data(message, stream)).is_ok(),
+                Output::Execution(tx) => tx
+                    .send(FuturesExecutionMessage {
+                        message,
+                        fills_ready,
+                    })
+                    .is_ok(),
             };
 
             let mut pending_resubscribe = false;
@@ -445,6 +468,7 @@ impl KrakenFuturesWebSocketClient {
                         if signal.load(Ordering::Relaxed) {
                             continue;
                         }
+
                         log::info!("WebSocket reconnected");
 
                         subscriptions.reset_after_reconnect();
@@ -489,7 +513,7 @@ impl KrakenFuturesWebSocketClient {
                             }
                         }
 
-                        if !send(KrakenFuturesWsMessage::Reconnected, None) {
+                        if !send(KrakenFuturesWsMessage::Reconnected, None, false) {
                             log::debug!("Output channel closed");
                             break;
                         }
@@ -537,7 +561,7 @@ impl KrakenFuturesWebSocketClient {
                     }
                     Some(msg) => {
                         let stream = handler.book_stream(&msg);
-                        if !send(msg, stream) {
+                        if !send(msg, stream, handler.fills_ready()) {
                             log::debug!("Output channel closed");
                             break;
                         }
@@ -556,6 +580,7 @@ impl KrakenFuturesWebSocketClient {
             if let Some(control) = &self.socket_control {
                 control.deregister();
             }
+
             self.out_rx = None;
             return Err(KrakenWsError::ConnectionError(format!(
                 "Failed to register WebSocket handler task: {e}"
@@ -630,7 +655,6 @@ impl KrakenFuturesWebSocketClient {
     ) -> Result<(), KrakenWsError> {
         let symbol = instrument_id.symbol;
         let key = format!("mark:{symbol}");
-
         if !self.subscriptions.add_reference(&key) {
             return Ok(());
         }
@@ -647,7 +671,6 @@ impl KrakenFuturesWebSocketClient {
     ) -> Result<(), KrakenWsError> {
         let symbol = instrument_id.symbol;
         let key = format!("mark:{symbol}");
-
         if !self.subscriptions.remove_reference(&key) {
             return Ok(());
         }
@@ -664,7 +687,6 @@ impl KrakenFuturesWebSocketClient {
     ) -> Result<(), KrakenWsError> {
         let symbol = instrument_id.symbol;
         let key = format!("index:{symbol}");
-
         if !self.subscriptions.add_reference(&key) {
             return Ok(());
         }
@@ -681,7 +703,6 @@ impl KrakenFuturesWebSocketClient {
     ) -> Result<(), KrakenWsError> {
         let symbol = instrument_id.symbol;
         let key = format!("index:{symbol}");
-
         if !self.subscriptions.remove_reference(&key) {
             return Ok(());
         }
@@ -698,7 +719,6 @@ impl KrakenFuturesWebSocketClient {
     ) -> Result<(), KrakenWsError> {
         let symbol = instrument_id.symbol;
         let key = format!("funding:{symbol}");
-
         if !self.subscriptions.add_reference(&key) {
             return Ok(());
         }
@@ -715,7 +735,6 @@ impl KrakenFuturesWebSocketClient {
     ) -> Result<(), KrakenWsError> {
         let symbol = instrument_id.symbol;
         let key = format!("funding:{symbol}");
-
         if !self.subscriptions.remove_reference(&key) {
             return Ok(());
         }
@@ -731,7 +750,6 @@ impl KrakenFuturesWebSocketClient {
     pub async fn subscribe_quotes(&self, instrument_id: InstrumentId) -> Result<(), KrakenWsError> {
         let symbol = instrument_id.symbol;
         let key = format!("quotes:{symbol}");
-
         if !self.subscriptions.add_reference(&key) {
             return Ok(());
         }
@@ -750,7 +768,6 @@ impl KrakenFuturesWebSocketClient {
     ) -> Result<(), KrakenWsError> {
         let symbol = instrument_id.symbol;
         let key = format!("quotes:{symbol}");
-
         if !self.subscriptions.remove_reference(&key) {
             return Ok(());
         }
@@ -764,7 +781,6 @@ impl KrakenFuturesWebSocketClient {
     pub async fn subscribe_trades(&self, instrument_id: InstrumentId) -> Result<(), KrakenWsError> {
         let symbol = instrument_id.symbol;
         let key = format!("trades:{symbol}");
-
         if !self.subscriptions.add_reference(&key) {
             return Ok(());
         }
@@ -788,7 +804,6 @@ impl KrakenFuturesWebSocketClient {
     ) -> Result<(), KrakenWsError> {
         let symbol = instrument_id.symbol;
         let key = format!("trades:{symbol}");
-
         if !self.subscriptions.remove_reference(&key) {
             return Ok(());
         }
@@ -834,7 +849,6 @@ impl KrakenFuturesWebSocketClient {
 
     async fn ensure_ticker_subscribed(&self, symbol: Symbol) -> Result<(), KrakenWsError> {
         let ticker_key = format!("ticker:{symbol}");
-
         if !self.subscriptions.add_reference(&ticker_key) {
             return Ok(());
         }
@@ -853,7 +867,6 @@ impl KrakenFuturesWebSocketClient {
 
     async fn maybe_unsubscribe_ticker(&self, symbol: Symbol) -> Result<(), KrakenWsError> {
         let ticker_key = format!("ticker:{symbol}");
-
         if !self.subscriptions.remove_reference(&ticker_key) {
             return Ok(());
         }
@@ -904,7 +917,6 @@ impl KrakenFuturesWebSocketClient {
 
     async fn ensure_book_subscribed(&self, symbol: Symbol) -> Result<(), KrakenWsError> {
         let book_key = format!("book:{symbol}");
-
         if !self.subscriptions.add_reference(&book_key) {
             return Ok(());
         }
@@ -923,7 +935,6 @@ impl KrakenFuturesWebSocketClient {
 
     async fn maybe_unsubscribe_book(&self, symbol: Symbol) -> Result<(), KrakenWsError> {
         let book_key = format!("book:{symbol}");
-
         if !self.subscriptions.remove_reference(&book_key) {
             return Ok(());
         }
@@ -1058,7 +1069,6 @@ impl KrakenFuturesWebSocketClient {
         _strategy_id: StrategyId,
     ) {
         let truncated = truncate_cl_ord_id(&client_order_id);
-
         if truncated != client_order_id.as_str() {
             self.truncated_id_map.insert(truncated, client_order_id);
         }
@@ -1124,6 +1134,7 @@ impl KrakenFuturesWebSocketClient {
             feed,
             product_ids,
         };
+
         let payload = SecretString::from(
             serde_json::to_string(&request).map_err(|e| KrakenWsError::JsonError(e.to_string()))?,
         );
@@ -1134,6 +1145,7 @@ impl KrakenFuturesWebSocketClient {
                 payload: payload.clone(),
             })
             .map_err(|e| KrakenWsError::ChannelError(e.to_string()))?;
+
         Ok(payload)
     }
 
@@ -1147,6 +1159,7 @@ impl KrakenFuturesWebSocketClient {
             feed,
             product_ids,
         };
+
         let payload = SecretString::from(
             serde_json::to_string(&request).map_err(|e| KrakenWsError::JsonError(e.to_string()))?,
         );
@@ -1165,6 +1178,7 @@ impl KrakenFuturesWebSocketClient {
         let credential = self.credential.as_ref().ok_or_else(|| {
             KrakenWsError::AuthenticationError("API credentials required".to_string())
         })?;
+
         let original_challenge = self
             .original_challenge
             .read()
@@ -1175,6 +1189,7 @@ impl KrakenFuturesWebSocketClient {
                     "Must authenticate before subscribing to private feeds".to_string(),
                 )
             })?;
+
         let signed_challenge = self.signed_challenge.read().await.clone().ok_or_else(|| {
             KrakenWsError::AuthenticationError(
                 "Must authenticate before subscribing to private feeds".to_string(),
@@ -1188,6 +1203,7 @@ impl KrakenFuturesWebSocketClient {
             original_challenge,
             signed_challenge,
         });
+
         let payload = SecretString::from(
             serde_json::to_string(&*request)
                 .map_err(|e| KrakenWsError::JsonError(e.to_string()))?,
@@ -1200,6 +1216,7 @@ impl KrakenFuturesWebSocketClient {
                 payload: payload.clone(),
             })
             .map_err(|e| KrakenWsError::ChannelError(e.to_string()))?;
+
         Ok(payload)
     }
 }
@@ -1234,6 +1251,7 @@ fn build_challenge_payload(credential: &KrakenCredential) -> serde_json::Result<
         event: KrakenFuturesEvent::Challenge,
         api_key: credential.api_key().into(),
     });
+
     serde_json::to_string(&*request).map(SecretString::from)
 }
 
@@ -1807,6 +1825,7 @@ mod tests {
                 std::future::pending::<()>().await;
             })
             .expect("handler task should register");
+
         started_rx.await.expect("handler task started");
         let clone = client.clone();
 

@@ -130,15 +130,15 @@ thread_local! {
 }
 
 /// Read-only access to the owning node's cache.
-#[pyclass(name = "ClientCache", module = "nautilus_trader.live", frozen)]
 #[pyo3_stub_gen::derive::gen_stub_pyclass(module = "nautilus_trader.live")]
+#[pyclass(name = "ClientCache", module = "nautilus_trader.live", frozen)]
 #[derive(Debug)]
 pub struct PyClientCache {
     id: u64,
 }
 
-#[pymethods]
 #[pyo3_stub_gen::derive::gen_stub_pymethods]
+#[pymethods]
 impl PyClientCache {
     #[pyo3(name = "instrument")]
     fn py_instrument(
@@ -433,13 +433,13 @@ impl PyClientCache {
 }
 
 /// Queues typed client output on its owner thread.
+#[pyo3_stub_gen::derive::gen_stub_pyclass(module = "nautilus_trader.live")]
 #[pyclass(
     name = "_ClientOutput",
     module = "nautilus_trader.live",
     frozen,
     from_py_object
 )]
-#[pyo3_stub_gen::derive::gen_stub_pyclass(module = "nautilus_trader.live")]
 #[derive(Clone, Debug)]
 pub struct ClientOutput {
     state: Arc<Mutex<OutputState>>,
@@ -458,8 +458,8 @@ struct OutputState {
     venue: Option<Venue>,
 }
 
-#[pymethods]
 #[pyo3_stub_gen::derive::gen_stub_pymethods]
+#[pymethods]
 impl ClientOutput {
     #[new]
     fn py_new() -> Self {
@@ -1088,6 +1088,7 @@ impl PythonClients {
 
             let result = (|| {
                 owner.runtime.call_method0(py, "dispose")?;
+
                 if owner.runtime.getattr(py, "complete")?.extract::<bool>(py)? {
                     return Ok(true);
                 }
@@ -1279,6 +1280,7 @@ impl PythonClients {
 
                 let venue = client.getattr(py, "venue")?.extract::<Option<Venue>>(py)?;
                 let output = client.getattr(py, "_output")?.extract::<ClientOutput>(py)?;
+
                 if client
                     .getattr(py, "cache")?
                     .extract::<PyRef<'_, PyClientCache>>(py)?
@@ -2439,6 +2441,10 @@ fn mass_status_matches(
             .flatten()
             .all(|report| report.account_id == account_id)
         && report
+            .position_settlements()
+            .iter()
+            .all(|report| report.account_id == account_id)
+        && report
             .position_reports()
             .values()
             .flatten()
@@ -2753,6 +2759,7 @@ class Runtime:
             );
 
             client.request_quotes(request).unwrap();
+
             if disposed {
                 client.output.invalidate();
             }
@@ -3335,6 +3342,7 @@ class Runtime:
 
         Python::attach(|py| {
             let client_id = ClientId::from(if foreign_client { "OTHER" } else { "HISTORY" });
+
             let correlation_id = if foreign_client {
                 root
             } else {

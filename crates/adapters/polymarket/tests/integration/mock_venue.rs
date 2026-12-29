@@ -210,7 +210,10 @@ pub(super) struct TestServerState {
     pub(super) single_order_get_count: Arc<AtomicUsize>,
     pub(super) single_order_request_gate: Arc<RequestGate>,
     pub(super) trades_response_override: Arc<tokio::sync::Mutex<Option<Value>>>,
+    pub(super) trades_response_status: Arc<tokio::sync::Mutex<StatusCode>>,
     pub(super) trades_response_by_id: Arc<tokio::sync::Mutex<HashMap<String, (StatusCode, Value)>>>,
+    pub(super) trades_response_by_market:
+        Arc<tokio::sync::Mutex<HashMap<String, (StatusCode, Value)>>>,
     pub(super) trades_filter_after: Arc<AtomicBool>,
     pub(super) positions_response_override: Arc<tokio::sync::Mutex<Option<Value>>>,
     pub(super) user_frames: tokio::sync::broadcast::Sender<String>,
@@ -299,7 +302,9 @@ impl Default for TestServerState {
             single_order_get_count: Arc::new(AtomicUsize::new(0)),
             single_order_request_gate: Arc::new(RequestGate::default()),
             trades_response_override: Arc::new(tokio::sync::Mutex::new(None)),
+            trades_response_status: Arc::new(tokio::sync::Mutex::new(StatusCode::OK)),
             trades_response_by_id: Arc::new(tokio::sync::Mutex::new(HashMap::new())),
+            trades_response_by_market: Arc::new(tokio::sync::Mutex::new(HashMap::new())),
             trades_filter_after: Arc::new(AtomicBool::new(false)),
             positions_response_override: Arc::new(tokio::sync::Mutex::new(None)),
             book_response_status: Arc::new(tokio::sync::Mutex::new(StatusCode::OK)),
@@ -355,6 +360,7 @@ impl TestServerState {
         } else {
             "order"
         };
+
         message["event_type"] = Value::String(event_type.to_string());
         self.send_user(message).await;
     }
@@ -434,10 +440,30 @@ async fn handle_get_trades(
         .and_then(|value| value.parse::<u64>().ok());
     state.trade_queries.lock().await.push(query.clone());
     let trade_id = query.get("id").cloned();
+    let market = query.get("market").cloned();
+    let has_maker_address = query.contains_key("maker_address");
     *state.last_query.lock().await = query;
+
+    // The venue fails wide reads that omit `maker_address`
+    let status = match (&trade_id, &market, has_maker_address) {
+        (None, None, false) => StatusCode::INTERNAL_SERVER_ERROR,
+        (None, None, true) => *state.trades_response_status.lock().await,
+        _ => StatusCode::OK,
+    };
+
+    if status != StatusCode::OK {
+        let body = json!({"error": status.canonical_reason()});
+        return (status, Json(body)).into_response();
+    }
 
     if let Some(trade_id) = &trade_id
         && let Some((status, body)) = state.trades_response_by_id.lock().await.get(trade_id)
+    {
+        return (*status, Json(body.clone())).into_response();
+    }
+
+    if let Some(market) = &market
+        && let Some((status, body)) = state.trades_response_by_market.lock().await.get(market)
     {
         return (*status, Json(body.clone())).into_response();
     }
@@ -466,6 +492,7 @@ async fn handle_get_trades(
 
         return Json(page).into_response();
     }
+
     Json(load_json("http_trades_page.json")).into_response()
 }
 
@@ -533,7 +560,6 @@ async fn handle_post_order(
     *state.order_post_count.lock().await += 1;
 
     let request = serde_json::from_slice::<Value>(&body).ok();
-
     if let Some(request) = &request {
         *state.last_body.lock().await = Some(request.clone());
     }
@@ -549,6 +575,7 @@ async fn handle_post_order(
         )
             .into_response();
     }
+
     drop(remaining_500);
 
     let status = *state.order_response_status.lock().await;
@@ -600,6 +627,7 @@ async fn handle_post_orders(
         .iter()
         .map(|(k, v)| (k.as_str().to_string(), v.to_str().unwrap_or("").to_string()))
         .collect();
+
     let post_count = {
         let mut count = state.batch_order_post_count.lock().await;
         *count += 1;
@@ -620,6 +648,7 @@ async fn handle_post_orders(
 
     let status = *state.batch_order_response_status.lock().await;
     let resp = state.batch_order_response.lock().await;
+
     let body = resp.clone().unwrap_or_else(|| {
         // Namespace by POST count so order IDs are globally unique across chunks, matching the
         // venue (each order receives a distinct ID); a per-chunk index alone would collide.
@@ -632,12 +661,14 @@ async fn handle_post_orders(
                 })
             })
             .collect();
+
         Value::Array(entries)
     });
 
     if let Some(responses) = body.as_array() {
         record_open_order_ids(&state, responses).await;
     }
+
     (status, Json(body)).into_response()
 }
 
@@ -648,7 +679,6 @@ async fn handle_delete_order(
 ) -> Response {
     *state.last_path.lock().await = uri.path().to_string();
     *state.cancel_delete_count.lock().await += 1;
-
     if let Ok(v) = serde_json::from_slice::<Value>(&body) {
         *state.last_body.lock().await = Some(v);
     }
@@ -679,7 +709,6 @@ async fn handle_delete_orders(
     }
 
     state.batch_cancel_request_gate.wait().await;
-
     let status = if let Some(status) = state
         .batch_cancel_response_statuses
         .lock()
@@ -690,6 +719,7 @@ async fn handle_delete_orders(
     } else {
         *state.batch_cancel_response_status.lock().await
     };
+
     let body = if state.batch_cancel_echo_rejections.load(Ordering::Acquire) {
         let not_canceled = request
             .as_ref()
@@ -713,6 +743,7 @@ async fn handle_delete_orders(
             .clone()
             .unwrap_or_else(|| load_json("http_batch_cancel_response.json"))
     };
+
     record_canceled_order_ids(&state, &body).await;
     let mut response = (status, Json(body)).into_response();
     response.headers_mut().extend(
@@ -806,7 +837,6 @@ async fn handle_cancel_market_orders(
 ) -> Response {
     *state.last_path.lock().await = uri.path().to_string();
     *state.market_cancel_delete_count.lock().await += 1;
-
     if let Ok(value) = serde_json::from_slice::<Value>(&body) {
         *state.last_body.lock().await = Some(value);
     }
@@ -915,6 +945,7 @@ async fn handle_heartbeat(
     if let Ok(value) = serde_json::from_slice::<Value>(&body) {
         *state.last_body.lock().await = Some(value);
     }
+
     state
         .heartbeat_post_times
         .lock()
@@ -922,7 +953,6 @@ async fn handle_heartbeat(
         .push(tokio::time::Instant::now());
     state.heartbeat_post_count.fetch_add(1, Ordering::AcqRel);
     state.heartbeat_request_gate.wait().await;
-
     if state
         .heartbeat_resynchronize_remaining
         .try_update(Ordering::AcqRel, Ordering::Acquire, |remaining| {
@@ -942,6 +972,7 @@ async fn handle_heartbeat(
     } else {
         *state.heartbeat_response_status.lock().await
     };
+
     let response = state.heartbeat_response.lock().await.clone();
     let mut response = (status, Json(response)).into_response();
     response

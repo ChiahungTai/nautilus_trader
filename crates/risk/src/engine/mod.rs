@@ -35,7 +35,10 @@ use nautilus_common::{
     },
     msgbus,
     msgbus::{MessagingSwitchboard, TypedHandler, TypedIntoHandler, get_message_bus},
-    runner::{TradingCommandMessage, try_get_trading_cmd_sender},
+    runner::{
+        TradingCommandMessage, capture_trading_cmd, trading_cmd_is_dispatching,
+        try_get_trading_cmd_sender, with_deferred_trading_commands,
+    },
     throttler::Throttler,
 };
 use nautilus_core::{UUID4, WeakCell};
@@ -45,8 +48,8 @@ use nautilus_execution::trailing::{
 use nautilus_model::{
     accounts::{Account, AccountAny},
     enums::{
-        AggregationSource, ContingencyType, OrderSide, OrderStatus, OrderType, PositionSide,
-        PriceType, TimeInForce, TradingState, TrailingOffsetType, TriggerType,
+        ContingencyType, OrderSide, OrderStatus, OrderType, PositionSide, PriceType, TimeInForce,
+        TradingState, TrailingOffsetType, TriggerType,
     },
     events::{
         OrderDenied, OrderDeniedReason, OrderEventAny, OrderModifyDenied, OrderPriceField,
@@ -63,6 +66,7 @@ use ustr::Ustr;
 
 type SubmitCommandFn = Box<dyn Fn(TradingCommand)>;
 type ModifyOrderFn = Box<dyn Fn(ModifyOrder)>;
+type TradingStateObserverFn = Box<dyn Fn(TradingState)>;
 
 /// Central risk management engine that validates and controls trading operations.
 ///
@@ -76,6 +80,8 @@ pub struct RiskEngine {
     cache: Rc<RefCell<Cache>>,
     portfolio: Portfolio,
     trading_state: TradingState,
+    trading_state_observer: Option<(u64, TradingStateObserverFn)>,
+    next_trading_state_observer_id: u64,
     config: RiskEngineConfig,
     max_notional_per_order: AHashMap<InstrumentId, Decimal>,
     throttler_submit: Throttler<TradingCommand, SubmitCommandFn>,
@@ -112,12 +118,15 @@ impl RiskEngine {
         let throttler_modify =
             Self::create_modify_throttler(&config, Rc::clone(&clock), Rc::clone(&cache));
         let max_notional_per_order = config.max_notional_per_order.clone();
+        let trading_state = config.initial_trading_state;
 
         Self {
             clock,
             cache,
             portfolio,
-            trading_state: TradingState::Active,
+            trading_state,
+            trading_state_observer: None,
+            next_trading_state_observer_id: 1,
             config,
             max_notional_per_order,
             throttler_submit,
@@ -149,18 +158,16 @@ impl RiskEngine {
         // event-loop iteration, preventing a synchronous `deny_order()` from
         // dispatching an `OrderDenied` back into a strategy that still holds a
         // mutable borrow - which would otherwise panic on `RefCell` re-entrancy.
-        // If no sender is installed, the queued endpoint falls back to direct dispatch.
         msgbus::register_trading_command_endpoint(
             MessagingSwitchboard::risk_engine_queue_execute(),
             TypedIntoHandler::from(move |cmd: TradingCommand| {
+                let endpoint = MessagingSwitchboard::risk_engine_execute();
                 if let Some(sender) = try_get_trading_cmd_sender() {
-                    sender.execute(TradingCommandMessage::new(
-                        MessagingSwitchboard::risk_engine_execute(),
-                        cmd,
-                    ));
+                    sender.execute(TradingCommandMessage::new(endpoint, cmd));
+                } else if trading_cmd_is_dispatching() {
+                    capture_trading_cmd(TradingCommandMessage::new(endpoint, cmd));
                 } else {
-                    let endpoint = MessagingSwitchboard::risk_engine_execute();
-                    msgbus::send_trading_command(endpoint, cmd);
+                    with_deferred_trading_commands(|| msgbus::send_trading_command(endpoint, cmd));
                 }
             }),
         );
@@ -179,9 +186,8 @@ impl RiskEngine {
         msgbus::subscribe_order_events(
             "events.order.*".into(),
             TypedHandler::from(move |event: &OrderEventAny| {
-                // Risk-generated events can publish while `execute` still owns the engine,
-                // and processing is observational, so skipping reentrant events is safe.
-                // TODO: Revisit this if order-event processing gains stateful behavior
+                // Risk can publish while `execute` holds the mutable borrow.
+                // Skipping these events affects only the event count and debug log.
                 if let Some(rc) = weak_order_events.upgrade()
                     && let Ok(mut engine) = rc.try_borrow_mut()
                 {
@@ -394,7 +400,7 @@ impl RiskEngine {
         self.handle_command(command);
     }
 
-    /// Processes an order event for risk monitoring and state updates.
+    /// Counts an order event and logs it when debug logging is enabled.
     #[expect(
         clippy::needless_pass_by_value,
         reason = "message bus dispatch passes owned order events"
@@ -412,9 +418,47 @@ impl RiskEngine {
         self.handle_position_event(event);
     }
 
+    /// Registers a direct observer notified whenever the trading state changes.
+    ///
+    /// Returns an opaque token required to clear the registration via
+    /// [`Self::clear_trading_state_observer`].
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if a trading state observer is already registered.
+    pub fn set_trading_state_observer(
+        &mut self,
+        observer: TradingStateObserverFn,
+    ) -> Result<u64, &'static str> {
+        if self.trading_state_observer.is_some() {
+            return Err("A trading state observer is already registered");
+        }
+
+        let token = self.next_trading_state_observer_id;
+        self.next_trading_state_observer_id = self.next_trading_state_observer_id.wrapping_add(1);
+        self.trading_state_observer = Some((token, observer));
+        Ok(token)
+    }
+
+    /// Clears the registered trading state observer when `token` matches the active registration.
+    pub fn clear_trading_state_observer(&mut self, token: u64) -> bool {
+        if self
+            .trading_state_observer
+            .as_ref()
+            .is_some_and(|(active, _)| *active == token)
+        {
+            self.trading_state_observer = None;
+            return true;
+        }
+
+        false
+    }
+
     /// Sets the trading state for risk control enforcement.
     ///
-    /// [`TradingState::Halted`] denies all new submit and modify commands.
+    /// [`TradingState::Halted`] denies all new submit and modify commands. Subscribers on the
+    /// `events.risk` topic run synchronously while the risk engine is mutably borrowed, so
+    /// Rust handlers must not borrow `RiskEngine` directly from that callback.
     pub fn set_trading_state(&mut self, state: TradingState) {
         if state == self.trading_state {
             log::warn!("No change to trading state: already set to {state:?}");
@@ -422,6 +466,10 @@ impl RiskEngine {
         }
 
         self.trading_state = state;
+
+        if let Some((_, observer)) = &self.trading_state_observer {
+            observer(state);
+        }
 
         let ts_now = self.clock.borrow().timestamp_ns();
         let trader_id = get_message_bus().borrow().trader_id;
@@ -432,7 +480,14 @@ impl RiskEngine {
 
         msgbus::publish_any(MessagingSwitchboard::risk_events_topic(), &event);
 
-        log::info!("Trading state set to {state:?}");
+        if self.config.bypass && state != TradingState::Active {
+            log::warn!(
+                "Trading state set to {state:?} while risk engine bypass is enabled; \
+                 submissions and modifications remain bypassed"
+            );
+        } else {
+            log::info!("Trading state set to {state:?}");
+        }
     }
 
     /// Sets the maximum notional value per order for the specified instrument.
@@ -462,8 +517,8 @@ impl RiskEngine {
         self.command_count = 0;
         self.event_count = 0;
 
-        if self.trading_state != TradingState::Active {
-            self.set_trading_state(TradingState::Active);
+        if self.trading_state != self.config.initial_trading_state {
+            self.set_trading_state(self.config.initial_trading_state);
         }
 
         log::info!("Reset");
@@ -471,6 +526,7 @@ impl RiskEngine {
 
     /// Disposes of the risk engine, releasing resources.
     pub fn dispose(&mut self) {
+        self.trading_state_observer = None;
         log::info!("Disposed");
     }
 
@@ -503,7 +559,7 @@ impl RiskEngine {
         self.command_count
     }
 
-    /// Returns the total count of order events received by the engine.
+    /// Returns the number of order and position events processed since the last reset.
     #[must_use]
     pub const fn event_count(&self) -> u64 {
         self.event_count
@@ -553,6 +609,10 @@ impl RiskEngine {
         );
 
         map.insert("debug".to_string(), self.config.debug.to_string());
+        map.insert(
+            "initial_trading_state".to_string(),
+            self.config.initial_trading_state.to_string(),
+        );
         map
     }
 
@@ -582,6 +642,14 @@ impl RiskEngine {
     }
 
     fn handle_submit_order(&mut self, command: SubmitOrder) {
+        if self
+            .cache
+            .borrow()
+            .is_order_closed(&command.client_order_id)
+        {
+            return;
+        }
+
         if self.config.bypass {
             Self::send_to_execution(TradingCommand::SubmitOrder(command));
             return;
@@ -1366,9 +1434,10 @@ impl RiskEngine {
 
         for order in orders {
             let price = match order {
-                OrderAny::Market(_) | OrderAny::MarketToLimit(_) => {
-                    self.market_order_price(instrument.id(), order.order_side())
-                }
+                OrderAny::Market(_) | OrderAny::MarketToLimit(_) => self
+                    .cache
+                    .borrow()
+                    .market_order_price(&instrument.id(), order.order_side()),
                 _ => None,
             };
 
@@ -1617,46 +1686,6 @@ impl RiskEngine {
         }
 
         increase
-    }
-
-    fn market_order_price(
-        &self,
-        instrument_id: InstrumentId,
-        order_side: OrderSide,
-    ) -> Option<Price> {
-        let price_type = match order_side {
-            OrderSide::Buy => PriceType::Ask,
-            OrderSide::Sell => PriceType::Bid,
-        };
-
-        let cache = self.cache.borrow();
-
-        if let Some(price) = cache.price(&instrument_id, price_type) {
-            return Some(price);
-        }
-
-        if let Some(price) = cache.price(&instrument_id, PriceType::Last) {
-            return Some(price);
-        }
-
-        let bar_price = |price_type| {
-            cache
-                .bar_types(
-                    Some(&instrument_id),
-                    Some(&price_type),
-                    AggregationSource::External,
-                )
-                .into_iter()
-                .filter_map(|bar_type| {
-                    cache
-                        .bar(bar_type)
-                        .map(|bar| (bar.ts_init, *bar_type, bar.close))
-                })
-                .max_by_key(|(ts_init, bar_type, _)| (*ts_init, *bar_type))
-                .map(|(_, _, price)| price)
-        };
-
-        bar_price(price_type).or_else(|| bar_price(PriceType::Last))
     }
 
     #[allow(

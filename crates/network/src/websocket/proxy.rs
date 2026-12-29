@@ -36,7 +36,8 @@ use std::{
 
 use base64::{Engine as _, engine::general_purpose::STANDARD as BASE64};
 use nautilus_core::{consts::NAUTILUS_USER_AGENT, string::secret::REDACTED};
-use rustls::{ClientConfig, RootCertStore, pki_types::ServerName};
+use nautilus_cryptography::tls::create_tls_config;
+use rustls::pki_types::ServerName;
 use tokio::io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt, ReadBuf};
 use tokio_rustls::{TlsConnector, client::TlsStream};
 use url::Url;
@@ -425,24 +426,19 @@ where
         TransportError::Handshake("proxy CONNECT response was not valid UTF-8".to_string())
     })?;
 
-    let status_line = text.lines().next().ok_or_else(|| {
-        TransportError::Handshake("proxy CONNECT response missing status line".to_string())
-    })?;
+    let malformed = || {
+        TransportError::Handshake("proxy CONNECT response has a malformed status line".to_string())
+    };
 
     // Expect: `HTTP/1.1 200 Connection established` (or any 2xx).
+    let status_line = text.lines().next().ok_or_else(malformed)?;
     let mut parts = status_line.splitn(3, ' ');
-
-    let version = parts.next().ok_or_else(|| {
-        TransportError::Handshake("proxy CONNECT response has a malformed status line".to_string())
-    })?;
 
     // The version gates the status branch below: without this check a malformed line such as
     // `NOT-HTTP 503 ...` would yield a retryable `ProxyConnectRejected` rather than staying a
     // permanent handshake failure.
-    if !matches!(version, "HTTP/1.0" | "HTTP/1.1") {
-        return Err(TransportError::Handshake(
-            "proxy CONNECT response has a malformed status line".to_string(),
-        ));
+    if !matches!(parts.next(), Some("HTTP/1.0" | "HTTP/1.1")) {
+        return Err(malformed());
     }
 
     // Parsed as a `StatusCode` rather than a bare `u16` for the same reason the version is
@@ -450,11 +446,7 @@ where
     // HTTP does not, normalizing `0503` to `503`.
     let status_code = parts
         .next()
-        .ok_or_else(|| {
-            TransportError::Handshake(
-                "proxy CONNECT response has a malformed status line".to_string(),
-            )
-        })?
+        .ok_or_else(malformed)?
         .parse::<http::StatusCode>()
         .map_err(|_| {
             TransportError::Handshake(
@@ -475,14 +467,7 @@ async fn wrap_tls<S>(stream: S, server_name: &str) -> Result<TlsStream<S>, Trans
 where
     S: AsyncRead + AsyncWrite + Unpin,
 {
-    let mut root_store = RootCertStore::empty();
-    root_store.extend(webpki_roots::TLS_SERVER_ROOTS.iter().cloned());
-
-    let config = ClientConfig::builder()
-        .with_root_certificates(root_store)
-        .with_no_client_auth();
-
-    let connector = TlsConnector::from(std::sync::Arc::new(config));
+    let connector = TlsConnector::from(create_tls_config());
     let domain = ServerName::try_from(server_name.to_string())
         .map_err(|e| TransportError::Tls(format!("invalid DNS name '{server_name}': {e}")))?;
 

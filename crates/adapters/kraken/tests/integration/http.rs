@@ -30,7 +30,7 @@ use axum::{
     Router,
     body::Body,
     extract::{Query, Request},
-    http::{HeaderMap, StatusCode},
+    http::{HeaderMap, StatusCode, header},
     response::Response,
 };
 use jiff::Timestamp;
@@ -277,6 +277,7 @@ async fn mock_asset_pairs(aclass_base: Option<&str>, state: Arc<TestServerState>
         Some("tokenized_asset") => "http_asset_pairs_tokenized.json",
         _ => "http_asset_pairs.json",
     };
+
     let mut data = load_test_data(filename);
 
     if aclass_base != Some("tokenized_asset")
@@ -299,6 +300,7 @@ async fn mock_asset_pairs(aclass_base: Option<&str>, state: Arc<TestServerState>
         let duplicate = data["result"]["AAPLxUSD"].clone();
         data["result"]["AAPLSPVUSD"] = duplicate;
     }
+
     Response::builder()
         .status(StatusCode::OK)
         .header("content-type", "application/json")
@@ -398,7 +400,6 @@ async fn mock_futures_instruments(state: Arc<TestServerState>) -> Response {
     }
 
     let mut data = load_test_data("http_futures_instruments.json");
-
     if state
         .futures_instruments_over_precision
         .load(Ordering::Relaxed)
@@ -437,7 +438,6 @@ async fn mock_futures_tickers() -> Response {
 async fn mock_futures_candles(req: Request) -> Response {
     let path = req.uri().path();
     let parts: Vec<&str> = path.split('/').collect();
-
     if parts.len() >= 6 {
         let tick_type = parts[4];
         let filename = match tick_type {
@@ -464,7 +464,6 @@ async fn mock_futures_candles(req: Request) -> Response {
 async fn mock_open_orders(state: Arc<TestServerState>) -> Response {
     let count = state.open_orders_count.fetch_add(1, Ordering::SeqCst) + 1;
     let limit = state.rate_limit_after.load(Ordering::SeqCst);
-
     if count > limit {
         return mock_rate_limit_error().await;
     }
@@ -632,7 +631,6 @@ async fn mock_futures_historical_funding_rates() -> Response {
 
 async fn mock_handler(req: Request, state: Arc<TestServerState>) -> Response {
     let path = req.uri().path();
-
     if path.starts_with("/derivatives/api/v3/") || path.starts_with("/derivatives/api/v4/") {
         // Strip query string for matching (some endpoints embed params in the path)
         let match_path = path.split('?').next().unwrap_or(path);
@@ -814,6 +812,7 @@ async fn mock_spot_balance() -> Response {
     let data = std::fs::read_to_string("test_data/http_spot_balance.json").unwrap_or_else(|_| {
         r#"{"error":[],"result":{"ZUSD":"10000.00","XXBT":"0.5","ETH":"2.0"}}"#.to_string()
     });
+
     Response::builder()
         .status(StatusCode::OK)
         .header("content-type", "application/json")
@@ -897,11 +896,13 @@ async fn mock_spot_trade_volume(req: Request, state: Arc<TestServerState>) -> Re
             if omitted_fee.as_deref() == Some(fee_key) {
                 continue;
             }
+
             fees.insert(fee_key.to_string(), serde_json::json!({"fee": "0.1900"}));
             if omitted_maker_fee.as_deref() != Some(fee_key) {
                 fees_maker.insert(fee_key.to_string(), serde_json::json!({"fee": "0.0300"}));
             }
         }
+
         serde_json::json!({
             "error": [],
             "result": {"fees": fees, "fees_maker": fees_maker}
@@ -910,10 +911,12 @@ async fn mock_spot_trade_volume(req: Request, state: Arc<TestServerState>) -> Re
         // Mirror the array form: one fee entry per requested pair, same rates as before.
         let mut fees = serde_json::Map::new();
         let mut fees_maker = serde_json::Map::new();
+
         for pair in body["pair"].as_str().unwrap_or("XBTUSDT").split(',') {
             fees.insert(pair.to_string(), serde_json::json!({"fee": "0.2900"}));
             fees_maker.insert(pair.to_string(), serde_json::json!({"fee": "0.1700"}));
         }
+
         serde_json::json!({
             "error": [],
             "result": {"fees": fees, "fees_maker": fees_maker}
@@ -949,7 +952,6 @@ async fn start_test_server() -> (SocketAddr, Arc<TestServerState>) {
     let app = create_router(state.clone());
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
     let addr = listener.local_addr().unwrap();
-
     tokio::spawn(async move {
         axum::serve(listener, app).await.unwrap();
     });
@@ -1013,6 +1015,7 @@ async fn test_spot_data_client_request_instrument_refetches_when_cached() {
         Duration::from_secs(5),
     )
     .await;
+
     let events = drain_data_events(&mut rx, Duration::from_millis(200)).await;
     let response = instrument_response(&events).expect("instrument response");
     assert_eq!(response.correlation_id, first_request_id);
@@ -1183,6 +1186,7 @@ async fn test_futures_data_client_request_instrument_refetches_when_cached() {
         Duration::from_secs(5),
     )
     .await;
+
     let events = drain_data_events(&mut rx, Duration::from_millis(200)).await;
     let response = instrument_response(&events).expect("instrument response");
     assert_eq!(response.correlation_id, first_request_id);
@@ -1259,6 +1263,7 @@ async fn test_futures_data_client_does_not_cache_partial_catalog() {
         Duration::from_secs(5),
     )
     .await;
+
     let events = drain_data_events(&mut rx, Duration::from_millis(200)).await;
     assert!(instrument_response(&events).is_some());
     let cached_count = client.instruments().len();
@@ -1849,7 +1854,6 @@ async fn test_spot_domain_request_trades_missing_cached_instrument_returns_parse
 
     let instrument_id = InstrumentId::from("UNKNOWN.KRAKEN");
     let result = client.request_trades(instrument_id, None, None, None).await;
-
     match result {
         Err(KrakenHttpError::ParseError(message)) => {
             assert_eq!(message, format!("{INSTRUMENT_NOT_FOUND}: {instrument_id}"));
@@ -2887,6 +2891,228 @@ async fn test_futures_raw_cancel_order() {
     assert_eq!(response.cancel_status.status, KrakenSendStatus::Cancelled);
 }
 
+/// The base URL of a venue answering every request with `body`.
+async fn serve_response(body: &str) -> String {
+    let body = body.to_string();
+    let app = Router::new().fallback(move || {
+        let body = body.clone();
+        async move { ([(header::CONTENT_TYPE, "application/json")], body) }
+    });
+
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let addr = listener.local_addr().unwrap();
+
+    tokio::spawn(async move {
+        axum::serve(listener, app).await.unwrap();
+    });
+
+    format!("http://{addr}")
+}
+
+/// A futures client, with the test instrument cached, of a venue answering every request with
+/// `body`.
+async fn futures_client_answered_with(body: &str) -> KrakenFuturesHttpClient {
+    let client = KrakenFuturesHttpClient::with_credentials(
+        "test".to_string(),
+        "test".to_string(),
+        KrakenEnvironment::Live,
+        Some(serve_response(body).await),
+        10,
+        None,
+        None,
+        None,
+        None,
+        5,
+    )
+    .unwrap();
+
+    client.cache_instrument(create_test_futures_instrument());
+    client
+}
+
+/// A raw futures client of a venue answering every request with `body`.
+async fn futures_raw_client_answered_with(body: &str) -> KrakenFuturesRawHttpClient {
+    KrakenFuturesRawHttpClient::with_credentials(
+        "test".to_string(),
+        "test".to_string(),
+        KrakenEnvironment::Live,
+        Some(serve_response(body).await),
+        10,
+        None,
+        None,
+        None,
+        None,
+        5,
+    )
+    .unwrap()
+}
+
+/// Every order endpoint whose response model requires a status reports the codes of Kraken's error
+/// body.
+#[rstest]
+#[case::one_code(
+    r#"{"result":"error","error":"apiLimitExceeded","serverTime":"2026-12-27T00:00:00.000Z"}"#,
+    &["apiLimitExceeded"]
+)]
+#[case::repeated_code(
+    r#"{"result":"error","error":"apiLimitExceeded","errors":["apiLimitExceeded"]}"#,
+    &["apiLimitExceeded"]
+)]
+#[case::more_codes(
+    r#"{"result":"error","error":"apiLimitExceeded","errors":["Server Error"]}"#,
+    &["apiLimitExceeded", "Server Error"]
+)]
+#[tokio::test]
+async fn test_futures_raw_order_endpoints_report_error_codes(
+    #[case] body: &str,
+    #[case] expected: &[&str],
+) {
+    let client = futures_raw_client_answered_with(body).await;
+
+    let errors = [
+        client.submit_orders_batch(vec![]).await.unwrap_err(),
+        client.edit_orders_batch(vec![]).await.unwrap_err(),
+        client
+            .cancel_order(Some("V-1".to_string()), None)
+            .await
+            .unwrap_err(),
+        client.cancel_all_orders(None).await.unwrap_err(),
+    ];
+
+    for error in errors {
+        let KrakenHttpError::ApiError(codes) = error else {
+            panic!("expected an API error, was {error:?}");
+        };
+
+        assert_eq!(codes, expected);
+    }
+}
+
+/// A body that is not Kraken's error body alone stays unparsed, since it may report on an order.
+#[rstest]
+#[case::empty_code(r#"{"result":"error","error":""}"#)]
+#[case::no_code(r#"{"result":"error","errors":["authenticationError"]}"#)]
+#[case::code_under_success(r#"{"result":"success","error":"authenticationError"}"#)]
+#[case::code_beside_an_unreadable_item(
+    r#"{"result":"error","error":"authenticationError","batchStatus":[{"order_tag":"0"}]}"#
+)]
+#[tokio::test]
+async fn test_futures_raw_batch_leaves_another_body_unparsed(#[case] body: &str) {
+    let client = futures_raw_client_answered_with(body).await;
+
+    let error = client.submit_orders_batch(vec![]).await.unwrap_err();
+
+    assert!(matches!(error, KrakenHttpError::ParseError(_)), "{error:?}");
+}
+
+/// Items beside an error code are returned for each to settle its own order.
+#[rstest]
+#[tokio::test]
+async fn test_futures_raw_batch_returns_the_items_beside_an_error_code() {
+    let client = futures_raw_client_answered_with(
+        r#"{"result":"error","error":"authenticationError","batchStatus":[{"order_tag":"0","status":"placed","order_id":"F-1"}]}"#,
+    )
+    .await;
+
+    let response = client.submit_orders_batch(vec![]).await.unwrap();
+
+    assert_eq!(response.result, KrakenApiResult::Error);
+    assert_eq!(response.batch_status.len(), 1);
+    assert_eq!(response.batch_status[0].status, "placed");
+}
+
+/// A cancel succeeds only when Kraken reports success and says it canceled the order.
+#[rstest]
+#[case::canceled("success", "cancelled", true)]
+#[case::filled("success", "filled", false)]
+#[case::not_found("success", "notFound", false)]
+#[case::error_result("error", "cancelled", false)]
+#[tokio::test]
+async fn test_futures_domain_cancel_order_requires_a_cancelled_status(
+    #[case] result: &str,
+    #[case] status: &str,
+    #[case] canceled: bool,
+) {
+    let body = format!(
+        r#"{{"result":"{result}","cancelStatus":{{"status":"{status}","order_id":"V-1"}}}}"#
+    );
+    let client = futures_client_answered_with(&body).await;
+
+    let result = client
+        .cancel_order(
+            AccountId::from("KRAKEN-001"),
+            InstrumentId::from("PF_XBTUSD.KRAKEN"),
+            None,
+            Some(VenueOrderId::from("V-1")),
+        )
+        .await;
+
+    let expected = if canceled {
+        Ok(())
+    } else {
+        Err(format!("Order cancellation failed: {status}"))
+    };
+
+    assert_eq!(result.map_err(|e| e.to_string()), expected);
+}
+
+#[rstest]
+#[tokio::test]
+async fn test_futures_domain_cancel_orders_batch_counts_beside_a_filled_order() {
+    let client = futures_client_answered_with(
+        r#"{"result":"success","batchStatus":[{"order_id":"V-1","status":"cancelled"},{"order_id":"V-2","status":"filled"}]}"#,
+    )
+    .await;
+
+    let count = client
+        .cancel_orders_batch(vec![VenueOrderId::from("V-1"), VenueOrderId::from("V-2")])
+        .await
+        .unwrap();
+
+    assert_eq!(count, 1);
+}
+
+/// The statuses the batch methods return carry the code of Kraken's error body.
+#[rstest]
+#[tokio::test]
+async fn test_futures_domain_batches_report_the_error_code() {
+    let client =
+        futures_client_answered_with(r#"{"result":"error","error":"apiLimitExceeded"}"#).await;
+    let instrument_id = InstrumentId::from("PF_XBTUSD.KRAKEN");
+
+    let submitted = client
+        .submit_orders_batch(vec![(
+            instrument_id,
+            ClientOrderId::new("batch-error-1"),
+            ModelOrderSide::Buy,
+            ModelOrderType::Limit,
+            Quantity::from("1"),
+            TimeInForce::Gtc,
+            Some(Price::from("45000")),
+            None,
+            None,
+            false,
+            false,
+        )])
+        .await
+        .unwrap();
+    let edited = client
+        .edit_orders_batch(vec![(
+            instrument_id,
+            None,
+            Some(VenueOrderId::from("V-1")),
+            Some(Quantity::from("1")),
+            None,
+            None,
+        )])
+        .await
+        .unwrap();
+
+    let submitted: Vec<_> = submitted.into_iter().map(|status| status.status).collect();
+    assert_eq!(submitted, ["batch_error: API error: apiLimitExceeded"]);
+    assert_eq!(edited, ["batch_error: API error: apiLimitExceeded"]);
+}
+
 #[rstest]
 #[tokio::test]
 async fn test_spot_raw_rate_limit_error() {
@@ -2921,6 +3147,7 @@ async fn test_spot_raw_rate_limit_error() {
     .unwrap();
 
     let mut last_error = None;
+
     for _ in 0..10 {
         match client.get_open_orders(None, None).await {
             Ok(_) => {}
@@ -2987,7 +3214,6 @@ async fn test_futures_domain_request_trades_missing_cached_instrument_returns_pa
 
     let instrument_id = InstrumentId::from("UNKNOWN.KRAKEN");
     let result = client.request_trades(instrument_id, None, None, None).await;
-
     match result {
         Err(KrakenHttpError::ParseError(message)) => {
             assert_eq!(message, format!("{INSTRUMENT_NOT_FOUND}: {instrument_id}"));
@@ -3035,11 +3261,13 @@ async fn test_futures_domain_request_trades() {
         .request_trades(instrument_id, None, None, None)
         .await
         .expect("Failed to request futures trades");
+
     {
         let query = state.last_executions_query.lock().await;
         let sort = query.as_ref().and_then(|params| params.get("sort"));
         assert_eq!(sort.map(String::as_str), Some("desc"));
     }
+
     // The `sort=desc` page is reversed back to ascending chronological order
     assert!(
         trades.len() >= 2,
@@ -3068,6 +3296,7 @@ async fn test_futures_domain_request_trades() {
         result.is_ok(),
         "Failed to request anchored futures trades: {result:?}"
     );
+
     {
         let query = state.last_executions_query.lock().await;
         let sort = query.as_ref().and_then(|params| params.get("sort"));
@@ -3168,7 +3397,6 @@ async fn test_futures_domain_request_instruments_rejects_partial_catalog() {
     .unwrap();
 
     let error = client.request_instruments().await.unwrap_err();
-
     match error {
         KrakenHttpError::ParseError(message) => assert_eq!(
             message,
@@ -4416,6 +4644,7 @@ fn spot_trades_history_json(pairs: &[&str]) -> String {
             )
         })
         .collect();
+
     format!(
         r#"{{"error":[],"result":{{"trades":{{{}}},"count":{}}}}}"#,
         entries.join(","),
@@ -4433,6 +4662,7 @@ fn spot_closed_orders_json(pairs: &[&str]) -> String {
             )
         })
         .collect();
+
     format!(
         r#"{{"error":[],"result":{{"closed":{{{}}},"count":{}}}}}"#,
         entries.join(","),
@@ -5006,6 +5236,7 @@ fn make_open_positions_json(lots: &[(&str, &str, Decimal, Decimal)]) -> String {
             )
         })
         .collect();
+
     format!(r#"{{"error":[],"result":{{{}}}}}"#, entries.join(","))
 }
 
@@ -5018,6 +5249,7 @@ fn make_open_positions_json_with_costs(lots: &[(&str, &str, &str, Decimal, Decim
             )
         })
         .collect();
+
     format!(r#"{{"error":[],"result":{{{}}}}}"#, entries.join(","))
 }
 

@@ -1,4 +1,4 @@
-FROM public.ecr.aws/docker/library/rust:1.100.1-slim-bookworm@sha256:e7e97f5b70b6b2ddad4aa07a235d2cf56863618ea254483aebf9e93fbac6f3bc AS rust-toolchain
+FROM public.ecr.aws/docker/library/rust:1.101.0-slim-bookworm@sha256:caa025454039d15b7ee1b7b546feda744fd691614fb9a9299c92b33459e0d7de AS rust-toolchain
 
 # Pin to specific digest for supply-chain security (python:3.13-slim as of 2026-08-23).
 # Keep the version tag: scripts/ci/check-docker-toolchain-pins.bash treats it as the
@@ -30,7 +30,7 @@ COPY --from=rust-toolchain /usr/local/cargo /usr/local/cargo
 COPY --from=rust-toolchain /usr/local/rustup /usr/local/rustup
 
 # Install UV
-COPY --from=ghcr.io/astral-sh/uv:0.13.10@sha256:a3ea1357342c1a4bf9a0c53a3deb1b55379aefa037338d8113d5771efa01774f \
+COPY --from=ghcr.io/astral-sh/uv:0.14.0@sha256:63f073253f2826c7776cfd6072c08003422c4ada0ed87c7edc734ad2358f2c7f \
   /uv /uvx /root/.local/bin/
 
 COPY python/pyproject.toml python/uv.lock ./python/
@@ -39,7 +39,6 @@ RUN cd python && uv sync --locked --group dev --no-install-project
 COPY .cargo/config.toml ./.cargo/
 COPY Cargo.toml Cargo.lock ./
 COPY crates ./crates
-COPY patches ./patches
 COPY examples/tutorials ./examples/tutorials
 COPY README.md ./
 COPY scripts/package-version.sh ./scripts/

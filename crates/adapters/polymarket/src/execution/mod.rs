@@ -116,7 +116,7 @@ pub struct PolymarketExecutionClient {
     void_observer: Option<TypedHandler<OrderEventAny>>,
     decline_observer: Option<TypedHandler<OrderEventAny>>,
     instrument_subscription: Option<InstrumentSubscription>,
-    shared_token_instruments: Arc<AtomicMap<Ustr, InstrumentAny>>,
+    shared_token_instruments: Arc<AtomicMap<Ustr, Arc<InstrumentAny>>>,
     neg_risk_index: Arc<AtomicMap<InstrumentId, bool>>,
     instruments_pending: Rc<RefCell<Option<Vec<InstrumentAny>>>>,
     pending_submits: PendingSubmitTracker,
@@ -193,7 +193,7 @@ impl PolymarketExecutionClient {
             max_delay_ms: config.retry_delay_max_ms,
             backoff_factor: 2.0,
             jitter_ms: 1_000,
-            operation_timeout_ms: Some(config.http_timeout_secs * 1_000),
+            operation_timeout_ms: None,
             immediate_first: false,
             max_elapsed_ms: Some(180_000),
         };
@@ -222,6 +222,7 @@ impl PolymarketExecutionClient {
 
         let clock = get_atomic_clock_realtime();
         let pusd = get_pusd_currency();
+
         let emitter = ExecutionEventEmitter::new(
             clock,
             core.trader_id,
@@ -332,7 +333,7 @@ impl PolymarketExecutionClient {
     }
 
     fn apply_instrument(
-        shared_token_instruments: &AtomicMap<Ustr, InstrumentAny>,
+        shared_token_instruments: &AtomicMap<Ustr, Arc<InstrumentAny>>,
         neg_risk_index: &AtomicMap<InstrumentId, bool>,
         instruments_pending: &RefCell<Option<Vec<InstrumentAny>>>,
         instrument: InstrumentAny,
@@ -352,7 +353,7 @@ impl PolymarketExecutionClient {
 #[async_trait(?Send)]
 impl ExecutionClient for PolymarketExecutionClient {
     fn is_connected(&self) -> bool {
-        self.core.is_connected()
+        self.core.session_established()
             && !self.settlement.client_faulted()
             && (!self.config.heartbeat_enabled
                 || self
@@ -382,6 +383,10 @@ impl ExecutionClient for PolymarketExecutionClient {
 
     fn position_reconciliation_tolerance(&self) -> Decimal {
         crate::common::consts::POSITION_RECONCILIATION_TOLERANCE
+    }
+
+    fn requires_authoritative_fills(&self) -> bool {
+        true
     }
 
     fn allows_reconciliation_overfill(&self, order: &OrderAny, report: &FillReport) -> bool {
@@ -667,7 +672,6 @@ mod tests {
     #[tokio::test]
     async fn test_gate_report_rechecks_settlement_after_venue_reads() {
         let settlement = SettlementRegistry::new(AccountId::from("POLYMARKET-001"));
-
         let result = gate_report(|| settlement.ensure_resolved(None, "mass status"), async {
             settlement.quarantine_invalid_trade("trade-quarantined-during-read");
             Ok(())

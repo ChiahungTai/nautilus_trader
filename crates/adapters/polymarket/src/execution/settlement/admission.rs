@@ -20,7 +20,7 @@
 //! of the local clock. Failed evidence admits complete owned-leg identity without fill economics.
 //! Status-only order or position reports cannot construct fill economics through this boundary.
 
-use std::fmt::Display;
+use std::{fmt::Display, sync::Arc};
 
 use anyhow::Context;
 use nautilus_core::{
@@ -48,8 +48,9 @@ use crate::{
     },
     execution::{
         parse::{
-            composite_trade_id_value, compute_commission, compute_commission_unrounded,
-            determine_order_side, instrument_fee_exponent, instrument_taker_fee, parse_timestamp,
+            checked_taker_trade_id, composite_trade_id_value, compute_commission,
+            compute_commission_unrounded, determine_order_side, instrument_fee_exponent,
+            instrument_taker_fee, parse_timestamp, parse_trade_match_time,
         },
         reconciliation::{
             checked_venue_order_id, validate_instrument_binding, validate_price_evidence,
@@ -85,7 +86,7 @@ pub(crate) struct AdmissionContext<'a> {
     pub user_address: &'a str,
     pub api_key: &'a str,
     pub pusd: Currency,
-    pub instruments: &'a AtomicMap<Ustr, InstrumentAny>,
+    pub instruments: &'a AtomicMap<Ustr, Arc<InstrumentAny>>,
     pub fee_bases: Option<&'a dyn TakerFeeBasisLookup>,
 }
 
@@ -156,6 +157,7 @@ impl AdmittedLeg {
             ts_init,
             client_order_id: None,
             venue_position_id: None,
+            is_settlement: false,
         }
     }
 }
@@ -215,7 +217,6 @@ fn admit_owned_legs(
 
     let failed = trade.status == PolymarketTradeStatus::Failed;
     let mut legs = Vec::new();
-
     if trade.trader_side == PolymarketLiquiditySide::Taker && is_selected(trade.taker_order_id) {
         legs.push(admit_owned_taker_leg(&trade, ctx, failed)?);
     }
@@ -278,7 +279,8 @@ fn admit_owned_legs(
 /// their exact wire precision rather than the instrument precision. A price off the instrument
 /// precision only by settlement rounding snaps to it on both transports. `match_time_source`
 /// keeps the raw `match_time` for validation messages, and `ts_event` is the venue match
-/// timestamp parsed from it, with the WebSocket `timestamp` as fallback.
+/// timestamp parsed from it, refined by REST `match_time_micro` and falling back to the
+/// WebSocket `timestamp`.
 /// Counterparty executions used to aggregate a taker fill allow historical price precision on
 /// both transports; the resulting fill must preserve the settlement notional.
 struct NormalizedTrade<'a> {
@@ -349,7 +351,7 @@ fn normalize_rest(trade: &PolymarketTradeReport) -> NormalizedTrade<'_> {
         maker_orders: &trade.maker_orders,
         from_rest: true,
         match_time_source: &trade.match_time,
-        ts_event: parse_timestamp(&trade.match_time),
+        ts_event: parse_trade_match_time(trade),
     }
 }
 
@@ -372,10 +374,11 @@ fn admit_owned_taker_leg(
         .instruments
         .get_cloned(&trade.asset_id)
         .ok_or(AdmissionError::UnknownInstrument(trade.asset_id))?;
+
     let matches = if failed {
         Vec::new()
     } else {
-        validate_taker_matches(trade, &instrument, ctx)?
+        validate_taker_matches(trade, &instrument, ctx).map_err(AdmissionError::Invalid)?
     };
 
     admit_taker_leg(trade, &instrument, ctx, failed, &matches).map_err(AdmissionError::Invalid)
@@ -391,7 +394,8 @@ fn admit_taker_leg(
     validate_instrument_binding(instrument, trade.market, trade.outcome)?;
 
     let venue_order_id = checked_venue_order_id(trade.taker_order_id, "taker trade")?;
-    let trade_id = checked_trade_id(trade.id, "taker trade")?;
+    let trade_id = checked_taker_trade_id(trade.id, venue_order_id)
+        .with_context(|| format!("taker trade has invalid trade ID {:?}", trade.id))?;
     let order_side = OrderSide::from(trade.side);
 
     let (last_qty, last_px, commission, taker_fee_basis) = if failed {
@@ -404,13 +408,6 @@ fn admit_taker_leg(
             size_prec,
             &format!("taker trade {} size", trade.id),
             false,
-        )?;
-        let last_px = validate_price(
-            trade,
-            trade.taker_price,
-            trade.taker_size,
-            instrument,
-            &format!("taker trade {} price", trade.id),
         )?;
         // Fee inputs are the wire size and price; snapped last_px can cross the 5-decimal floor
         let retained = ctx
@@ -426,7 +423,15 @@ fn admit_taker_leg(
             }
         };
 
+        // With counterparty evidence the top-level price is unused, and the venue can report it as 1
         let (last_px, commission) = if matches.is_empty() {
+            let last_px = validate_price(
+                trade,
+                trade.taker_price,
+                trade.taker_size,
+                instrument,
+                &format!("taker trade {} price", trade.id),
+            )?;
             let commission = compute_commission(
                 basis.rate,
                 basis.exponent,
@@ -473,9 +478,9 @@ fn validate_taker_matches(
     trade: &NormalizedTrade<'_>,
     instrument: &InstrumentAny,
     ctx: &AdmissionContext<'_>,
-) -> Result<Vec<(Decimal, Decimal)>, AdmissionError> {
+) -> anyhow::Result<Vec<(Decimal, Decimal)>> {
     if !trade.maker_orders.is_empty() {
-        validate_maker_qty(trade).map_err(AdmissionError::Invalid)?;
+        validate_maker_qty(trade)?;
     }
 
     let mut matches = Vec::with_capacity(trade.maker_orders.len());
@@ -483,76 +488,74 @@ fn validate_taker_matches(
 
     for maker in trade.maker_orders {
         let maker_instrument = ctx.instruments.get_cloned(&maker.asset_id);
-        let validate = || -> anyhow::Result<(Decimal, Decimal)> {
-            // Outcome filters can leave only the traded token loaded
-            if let Some(maker_instrument) = &maker_instrument {
-                validate_instrument_binding(maker_instrument, trade.market, maker.outcome)?;
-            }
 
-            check_valid_string_ascii(maker.asset_id.as_str(), "taker counterparty asset")?;
+        // Outcome filters can leave only the traded token loaded
+        if let Some(maker_instrument) = &maker_instrument {
+            validate_instrument_binding(maker_instrument, trade.market, maker.outcome)?;
+        }
+
+        check_valid_string_ascii(maker.asset_id.as_str(), "taker counterparty asset")?;
+        anyhow::ensure!(
+            !maker.outcome.as_str().trim().is_empty(),
+            "taker counterparty outcome must not be empty",
+        );
+        checked_venue_order_id(&maker.order_id, "taker counterparty")?;
+        let same_asset = maker.asset_id == trade.asset_id;
+        anyhow::ensure!(
+            same_asset == (maker.outcome == trade.outcome),
+            "maker order {} outcome is inconsistent with the taker asset in trade {}",
+            maker.order_id,
+            trade.id,
+        );
+
+        if !same_asset {
+            let binding = (maker.asset_id, maker.outcome);
             anyhow::ensure!(
-                !maker.outcome.as_str().trim().is_empty(),
-                "taker counterparty outcome must not be empty",
-            );
-            checked_venue_order_id(&maker.order_id, "taker counterparty")?;
-            let same_asset = maker.asset_id == trade.asset_id;
-            anyhow::ensure!(
-                same_asset == (maker.outcome == trade.outcome),
-                "maker order {} outcome is inconsistent with the taker asset in trade {}",
-                maker.order_id,
+                complementary_binding.is_none_or(|previous| previous == binding),
+                "inconsistent complementary token evidence in trade {}",
                 trade.id,
             );
-
-            if !same_asset && let Some(binding) = complementary_binding {
-                anyhow::ensure!(
-                    binding == (maker.asset_id, maker.outcome),
-                    "inconsistent complementary token evidence in trade {}",
-                    trade.id,
-                );
-            }
-
-            let side = determine_order_side(
-                PolymarketLiquiditySide::Maker,
-                trade.side,
-                trade.asset_id.as_str(),
-                maker.asset_id.as_str(),
-            );
-
-            if let Some(provider_side) = maker.side {
-                anyhow::ensure!(
-                    OrderSide::from(provider_side) == side,
-                    "provider maker order {} side {provider_side} contradicts derived side {side}",
-                    maker.order_id,
-                );
-            }
-
-            validate_quantity_evidence(
-                maker.matched_amount,
-                instrument.size_precision(),
-                "taker counterparty matched amount",
-                false,
-            )?;
-            // Counterparty executions are historical evidence on both transports
-            let price_precision = maker_instrument
-                .as_ref()
-                .unwrap_or(instrument)
-                .price_precision();
-            validate_historical_price_evidence(
-                snap_settlement_price(maker.price, maker.matched_amount, price_precision),
-                "taker counterparty price",
-            )?;
-            let price = if same_asset {
-                maker.price
-            } else {
-                Decimal::ONE - maker.price
-            };
-            Ok((maker.matched_amount, price))
-        };
-        matches.push(validate().map_err(AdmissionError::Invalid)?);
-
-        if maker.asset_id != trade.asset_id {
-            complementary_binding = Some((maker.asset_id, maker.outcome));
+            complementary_binding = Some(binding);
         }
+
+        let side = determine_order_side(
+            PolymarketLiquiditySide::Maker,
+            trade.side,
+            trade.asset_id.as_str(),
+            maker.asset_id.as_str(),
+        );
+
+        if let Some(provider_side) = maker.side {
+            anyhow::ensure!(
+                OrderSide::from(provider_side) == side,
+                "provider maker order {} side {provider_side} contradicts derived side {side}",
+                maker.order_id,
+            );
+        }
+
+        validate_quantity_evidence(
+            maker.matched_amount,
+            instrument.size_precision(),
+            "taker counterparty matched amount",
+            false,
+        )?;
+        // Counterparty executions are historical evidence on both transports
+        let price_precision = maker_instrument
+            .as_deref()
+            .unwrap_or(instrument)
+            .price_precision();
+        validate_historical_price_evidence(
+            snap_settlement_price(maker.price, maker.matched_amount, price_precision),
+            "taker counterparty price",
+        )?;
+
+        let price = if same_asset {
+            maker.price
+        } else {
+            Decimal::ONE - maker.price
+        };
+
+        matches.push((maker.matched_amount, price));
     }
 
     Ok(matches)
@@ -621,6 +624,7 @@ fn aggregate_taker_matches(
         .context("taker matched average overflow")?;
     let commission = commission.round_dp_with_strategy(5, RoundingStrategy::ToZero);
     let settlement_notional = notional.round_dp(USDC_DECIMALS);
+
     let preserves_notional = |value: Decimal| -> anyhow::Result<bool> {
         let represented = value
             .checked_mul(trade.taker_size)
@@ -719,6 +723,7 @@ fn admit_maker_leg(
             instrument,
             &format!("maker order {} price", maker_order.order_id),
         )?;
+
         (
             Quantity::from_decimal_dp(maker_order.matched_amount, size_prec).with_context(
                 || format!("maker order {} quantity overflow", maker_order.order_id),
@@ -755,7 +760,6 @@ fn validate_price(
     field: &str,
 ) -> anyhow::Result<Price> {
     let value = snap_settlement_price(value, size, instrument.price_precision());
-
     if trade.from_rest {
         return validate_historical_price_evidence(value, field);
     }
@@ -822,11 +826,11 @@ mod tests {
         filters::{InstrumentFilter, PredicateFilter},
     };
 
-    fn instruments() -> AtomicMap<Ustr, InstrumentAny> {
+    fn instruments() -> AtomicMap<Ustr, Arc<InstrumentAny>> {
         instruments_with_protocol("v1")
     }
 
-    fn instruments_with_protocol(version: &str) -> AtomicMap<Ustr, InstrumentAny> {
+    fn instruments_with_protocol(version: &str) -> AtomicMap<Ustr, Arc<InstrumentAny>> {
         let instruments = AtomicMap::new();
 
         for (token, outcome) in [("1000", "No"), ("1001", "Yes")] {
@@ -853,13 +857,16 @@ mod tests {
                 .ts_init(UnixNanos::default())
                 .build()
                 .unwrap();
-            instruments.insert(Ustr::from(token), InstrumentAny::BinaryOption(binary));
+            instruments.insert(
+                Ustr::from(token),
+                Arc::new(InstrumentAny::BinaryOption(binary)),
+            );
         }
 
         instruments
     }
 
-    fn context(instruments: &AtomicMap<Ustr, InstrumentAny>) -> AdmissionContext<'_> {
+    fn context(instruments: &AtomicMap<Ustr, Arc<InstrumentAny>>) -> AdmissionContext<'_> {
         AdmissionContext {
             signer_type: PolymarketSignerType::Owner,
             user_address: "0xf39fd6e51aad88f6f4ce6ab8827279cfffb92266",
@@ -879,11 +886,13 @@ mod tests {
         trade.outcome = PolymarketOutcome::no();
         trade.size = "40".to_string();
         trade.price = "0.992".to_string();
+
         trade.side = if sell {
             PolymarketOrderSide::Sell
         } else {
             PolymarketOrderSide::Buy
         };
+
         let template = trade.maker_orders[0].clone();
         trade.maker_orders = [("35", dec!(0.992)), ("5", dec!(0.994))]
             .into_iter()
@@ -897,20 +906,25 @@ mod tests {
                 } else {
                     PolymarketOutcome::no()
                 };
+
                 maker.matched_amount = size.parse().unwrap();
+
                 maker.price = if complement {
                     Decimal::ONE - price
                 } else {
                     price
                 };
+
                 maker.side = Some(if complement == sell {
                     PolymarketOrderSide::Sell
                 } else {
                     PolymarketOrderSide::Buy
                 });
+
                 maker
             })
             .collect();
+
         trade
     }
 
@@ -927,6 +941,7 @@ mod tests {
         let trade = multilevel_trade(complement, sell);
         let report: PolymarketTradeReport =
             serde_json::from_value(serde_json::to_value(&trade).unwrap()).unwrap();
+
         let evidence = if rest {
             TradeEvidence::Rest(&report)
         } else {
@@ -956,6 +971,32 @@ mod tests {
     }
 
     #[rstest]
+    fn taker_nex_trade_id_uses_one_composite(#[values(false, true)] rest: bool) {
+        let instruments = instruments_with_protocol("v2");
+        let mut trade = multilevel_trade(false, false);
+        trade.id = "0x18f111d20c52b5175062b50475d9668371bbc5f6572e656d2be3ccb8d09ecd10".to_string();
+        trade.taker_order_id =
+            "0x1234567890abcdef1234567890abcdef1234567890abcdef1234567890abcdef12".to_string();
+        let report: PolymarketTradeReport =
+            serde_json::from_value(serde_json::to_value(&trade).unwrap()).unwrap();
+
+        let evidence = if rest {
+            TradeEvidence::Rest(&report)
+        } else {
+            TradeEvidence::Stream(&trade)
+        };
+
+        let admitted = admit_trade_evidence(evidence, &context(&instruments)).unwrap();
+
+        assert_eq!(admitted.venue_trade_id, trade.id);
+        assert_eq!(admitted.legs.len(), 1);
+        assert_eq!(
+            admitted.legs[0].trade_id,
+            TradeId::from("0x18f111d20c52b5175062b5047-abcdef12")
+        );
+    }
+
+    #[rstest]
     fn taker_counterparty_prices_preserve_historical_precision(
         #[values("v1", "v2")] version: &str,
 
@@ -967,13 +1008,13 @@ mod tests {
         let mut trade = multilevel_trade(complement, sell);
         trade.size = "2".to_string();
         trade.price = "0.42".to_string();
-
         for (maker, price) in trade
             .maker_orders
             .iter_mut()
             .zip([dec!(0.42), dec!(0.4200014)])
         {
             maker.matched_amount = Decimal::ONE;
+
             maker.price = if complement {
                 Decimal::ONE - price
             } else {
@@ -983,6 +1024,7 @@ mod tests {
 
         let report: PolymarketTradeReport =
             serde_json::from_value(serde_json::to_value(&trade).unwrap()).unwrap();
+
         let evidence = if rest {
             TradeEvidence::Rest(&report)
         } else {
@@ -1020,7 +1062,6 @@ mod tests {
         let mut trade = multilevel_trade(false, false);
         trade.size = "2".to_string();
         trade.price = "0.42".to_string();
-
         for maker in &mut trade.maker_orders {
             maker.matched_amount = Decimal::ONE;
             maker.price = dec!(0.42);
@@ -1029,6 +1070,7 @@ mod tests {
         trade.maker_orders[1].price += Decimal::new(1, u32::from(FIXED_PRECISION) + 1);
         let report: PolymarketTradeReport =
             serde_json::from_value(serde_json::to_value(&trade).unwrap()).unwrap();
+
         let evidence = if rest {
             TradeEvidence::Rest(&report)
         } else {
@@ -1058,7 +1100,6 @@ mod tests {
         let mut trade = multilevel_trade(false, false);
         trade.size = "2".to_string();
         trade.price = "0.42".to_string();
-
         for maker in &mut trade.maker_orders {
             maker.matched_amount = Decimal::ONE;
             maker.price = dec!(0.42);
@@ -1067,6 +1108,7 @@ mod tests {
         trade.maker_orders[1].price = price;
         let report: PolymarketTradeReport =
             serde_json::from_value(serde_json::to_value(&trade).unwrap()).unwrap();
+
         let evidence = if rest {
             TradeEvidence::Rest(&report)
         } else {
@@ -1076,6 +1118,44 @@ mod tests {
         let error = admit_trade_evidence(evidence, &context(&instruments)).unwrap_err();
 
         assert!(error.to_string().contains(message), "{error}");
+    }
+
+    #[rstest]
+    #[case::zero("0")]
+    #[case::one("1")]
+    fn taker_ignores_boundary_top_level_price_only_with_matches(
+        #[case] price: &str,
+        #[values(false, true)] with_matches: bool,
+        #[values(false, true)] rest: bool,
+    ) {
+        let instruments = instruments();
+        let mut trade = multilevel_trade(true, false);
+        trade.price = price.to_string();
+        if !with_matches {
+            trade.maker_orders.clear();
+        }
+
+        let report: PolymarketTradeReport =
+            serde_json::from_value(serde_json::to_value(&trade).unwrap()).unwrap();
+        let evidence = if rest {
+            TradeEvidence::Rest(&report)
+        } else {
+            TradeEvidence::Stream(&trade)
+        };
+
+        let result = admit_trade_evidence(evidence, &context(&instruments));
+
+        if with_matches {
+            let admitted = result.unwrap();
+            assert_eq!(admitted.legs[0].last_qty.as_decimal(), dec!(40));
+            assert_eq!(admitted.legs[0].last_px.as_decimal(), dec!(0.99225));
+            assert_eq!(admitted.legs[0].commission.as_decimal(), dec!(0.01537));
+        } else {
+            assert!(
+                matches!(result, Err(AdmissionError::Invalid(_))),
+                "{result:?}"
+            );
+        }
     }
 
     #[rstest]
@@ -1111,6 +1191,7 @@ mod tests {
         trade.maker_orders[1].price = dec!(0.008);
         let report: PolymarketTradeReport =
             serde_json::from_value(serde_json::to_value(&trade).unwrap()).unwrap();
+
         let evidence = if rest {
             TradeEvidence::Rest(&report)
         } else {
@@ -1150,6 +1231,7 @@ mod tests {
         trade.maker_orders[1].price = dec!(0.4);
         let report: PolymarketTradeReport =
             serde_json::from_value(serde_json::to_value(&trade).unwrap()).unwrap();
+
         let evidence = if rest {
             TradeEvidence::Rest(&report)
         } else {
@@ -1181,6 +1263,7 @@ mod tests {
         trade.maker_orders[1].price = dec!(0.4);
         let report: PolymarketTradeReport =
             serde_json::from_value(serde_json::to_value(&trade).unwrap()).unwrap();
+
         let evidence = if rest {
             TradeEvidence::Rest(&report)
         } else {
@@ -1207,7 +1290,6 @@ mod tests {
     fn taker_rejects_inconsistent_counterparty_evidence(#[case] corruption: &str) {
         let instruments = instruments();
         let mut trade = multilevel_trade(true, false);
-
         match corruption {
             "quantity" => trade.maker_orders[0].matched_amount = dec!(34),
             "excess" => trade.maker_orders[0].matched_amount = dec!(36),
@@ -1263,6 +1345,7 @@ mod tests {
         );
         let report: PolymarketTradeReport =
             serde_json::from_value(serde_json::to_value(&trade).unwrap()).unwrap();
+
         let evidence = if rest {
             TradeEvidence::Rest(&report)
         } else {
@@ -1313,8 +1396,10 @@ mod tests {
             }
             _ => unreachable!(),
         }
+
         let report: PolymarketTradeReport =
             serde_json::from_value(serde_json::to_value(&trade).unwrap()).unwrap();
+
         let evidence = if rest {
             TradeEvidence::Rest(&report)
         } else {
@@ -1332,7 +1417,8 @@ mod tests {
     #[rstest]
     fn taker_rejects_counterparty_from_another_condition() {
         let instruments = instruments();
-        let mut instrument = instruments.get_cloned(&Ustr::from("1001")).unwrap();
+        let mut instrument =
+            Arc::unwrap_or_clone(instruments.get_cloned(&Ustr::from("1001")).unwrap());
 
         let InstrumentAny::BinaryOption(binary) = &mut instrument else {
             unreachable!();
@@ -1341,7 +1427,7 @@ mod tests {
         binary.info = Some(
             from_value(json!({"condition_id": "other-condition", "market_version": "v1"})).unwrap(),
         );
-        instruments.insert(Ustr::from("1001"), instrument);
+        instruments.insert(Ustr::from("1001"), Arc::new(instrument));
         let trade = multilevel_trade(true, false);
 
         let error = admit_trade_evidence(TradeEvidence::Stream(&trade), &context(&instruments))
@@ -1367,13 +1453,13 @@ mod tests {
     fn taker_counterparty_side_can_be_derived_when_omitted(#[values(false, true)] rest: bool) {
         let instruments = instruments();
         let mut trade = multilevel_trade(true, false);
-
         for maker in &mut trade.maker_orders {
             maker.side = None;
         }
 
         let report: PolymarketTradeReport =
             serde_json::from_value(serde_json::to_value(&trade).unwrap()).unwrap();
+
         let evidence = if rest {
             TradeEvidence::Rest(&report)
         } else {
@@ -1417,6 +1503,7 @@ mod tests {
         trade.maker_orders[0].price = dec!(0.4200007);
         let report: PolymarketTradeReport =
             serde_json::from_value(serde_json::to_value(&trade).unwrap()).unwrap();
+
         let evidence = if rest {
             TradeEvidence::Rest(&report)
         } else {

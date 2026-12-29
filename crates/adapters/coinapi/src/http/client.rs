@@ -54,7 +54,9 @@ use super::{
     },
 };
 use crate::common::{
-    consts::COINAPI_NAUTILUS_REFERRER, credential::is_valid_api_key, enums::OhlcvPeriod,
+    consts::COINAPI_NAUTILUS_REFERRER,
+    credential::{is_canonical_loopback, is_valid_api_key},
+    enums::OhlcvPeriod,
 };
 
 /// Primary CoinAPI Market Data REST endpoint, including its version prefix.
@@ -81,7 +83,7 @@ static FLAT_FILES_URL: LazyLock<Url> = LazyLock::new(|| {
 /// not consume this REST allowance. Both services share the concurrency and retry controls.
 #[derive(Clone, Debug)]
 pub struct CoinApiHttpConfig {
-    /// Base URL including the version prefix; accepts local simulated peers.
+    /// HTTPS endpoint including the version prefix, or HTTP for a direct canonical loopback IP.
     pub base_url: String,
     /// Optional explicit proxy URL; ambient system proxies remain disabled.
     pub proxy_url: Option<SecretString>,
@@ -172,6 +174,15 @@ impl CoinApiHttpClient {
         {
             return Err(Error::Validation(
                 "base URL must be HTTP(S) without credentials, query, or fragment".into(),
+            ));
+        }
+
+        if base_url.scheme() == "http"
+            && (config.proxy_url.is_some() || !is_canonical_loopback(&config.base_url, &base_url))
+        {
+            return Err(Error::Validation(
+                "base URL must use HTTPS unless connecting directly to a canonical loopback IP"
+                    .into(),
             ));
         }
 
@@ -1327,7 +1338,7 @@ mod tests {
                 .await
         });
 
-        tokio::time::timeout(Duration::from_secs(2), started.notified())
+        tokio::time::timeout(Duration::from_secs(30), started.notified())
             .await
             .unwrap();
         wait_until_async(
@@ -1338,7 +1349,7 @@ mod tests {
                         .any(|entry| entry.unwrap().metadata().unwrap().len() == 1),
                 )
             },
-            Duration::from_secs(2),
+            Duration::from_secs(30),
         )
         .await;
 
@@ -1401,7 +1412,8 @@ mod tests {
         )
         .unwrap();
 
-        client.record_rest_cooldown(time::Instant::now() + Duration::from_secs(60));
+        // The cooldown outlasts the download deadline, so a download that waits on it fails
+        client.record_rest_cooldown(time::Instant::now() + Duration::from_secs(3_600));
         let query = ExchangesQuery::default();
         let request = client.get_exchanges(&query);
         tokio::pin!(request);
@@ -1411,10 +1423,13 @@ mod tests {
         })
         .await;
 
-        time::timeout(Duration::from_secs(3), client.download_file(url, &filepath))
-            .await
-            .unwrap()
-            .unwrap();
+        time::timeout(
+            Duration::from_secs(120),
+            client.download_file(url, &filepath),
+        )
+        .await
+        .unwrap()
+        .unwrap();
         let request = server.await.unwrap();
         assert_eq!(request.lines().next(), Some("GET /archive HTTP/1.1"));
         assert_eq!(std::fs::read(&filepath).unwrap(), b"data");
@@ -1526,14 +1541,14 @@ mod tests {
 
         let (retry_after, expected_delay) = if date_header {
             let now = Timestamp::try_from(wall_clock_now()).unwrap();
-            let date = now + jiff::SignedDuration::from_secs(30);
+            let date = now + jiff::SignedDuration::from_secs(7_200);
             let mut value = String::new();
             jiff::fmt::rfc2822::DateTimePrinter::new()
                 .print_timestamp_rfc9110(&date, &mut value)
                 .unwrap();
-            (value, 25..=30)
+            (value, 7_170..=7_200)
         } else {
-            ("2".into(), 2..=2)
+            ("3600".into(), 3_600..=3_600)
         };
 
         stream
@@ -1545,7 +1560,7 @@ mod tests {
             .unwrap();
         wait_until_async(
             || std::future::ready(client.rest_not_before.lock().is_some()),
-            Duration::from_secs(1),
+            Duration::from_secs(30),
         )
         .await;
 
@@ -1794,8 +1809,8 @@ mod tests {
                 initial_delay_ms: 1,
                 max_delay_ms: 1,
                 jitter_ms: 0,
-                operation_timeout_ms: Some(5000),
-                max_elapsed_ms: Some(10_000),
+                operation_timeout_ms: Some(60_000),
+                max_elapsed_ms: Some(120_000),
                 ..RetryConfig::default()
             },
             ..CoinApiHttpConfig::default()

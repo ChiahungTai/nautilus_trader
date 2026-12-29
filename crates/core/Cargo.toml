@@ -70,7 +70,7 @@ rust_decimal_macros = { workspace = true }
 [build-dependencies]
 toml = { workspace = true, optional = true }
 
-[target.'cfg(madsim)'.dependencies]
+[target."cfg(madsim)".dependencies]
 madsim = { workspace = true, optional = true }
 
 [[bench]]
@@ -91,6 +91,11 @@ harness = false
 [[bench]]
 name = "datetime"
 path = "benches/datetime.rs"
+harness = false
+
+[[bench]]
+name = "math"
+path = "benches/math.rs"
 harness = false
 
 [[bench]]

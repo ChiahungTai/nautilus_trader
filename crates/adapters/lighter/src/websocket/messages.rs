@@ -16,12 +16,11 @@
 //! Wire frames and handler-output message types for Lighter streams.
 
 use ahash::AHashMap;
-#[cfg(test)]
-use nautilus_core::string::secret::REDACTED;
 use nautilus_core::{
     serialization::{
         deserialize_decimal, deserialize_decimal_from_str, deserialize_decimal_native,
         deserialize_decimal_or_zero, deserialize_optional_decimal,
+        deserialize_optional_decimal_from_str,
     },
     string::secret::SecretString,
 };
@@ -44,7 +43,10 @@ use zeroize::Zeroize;
 
 use crate::{
     common::enums::{LighterCandleResolution, LighterTxStatus},
-    http::models::{LighterOrder, LighterPriceLevel, LighterTrade},
+    http::models::{
+        LighterBinaryOptionMarketStats, LighterBinaryOptionPosition, LighterBinaryOptionPositions,
+        LighterOrder, LighterPriceLevel, LighterTrade, deserialize_tx_metadata,
+    },
 };
 
 pub(crate) const TX_BATCH_ID_PREFIX: &str = "tx-batch:";
@@ -70,7 +72,15 @@ pub enum NautilusWsMessage {
     MarkPrice(MarkPriceUpdate),
     IndexPrice(IndexPriceUpdate),
     FundingRate(FundingRateUpdate),
+    BinaryOptionMarketStats {
+        stats: Box<LighterBinaryOptionMarketStats>,
+        timestamp_ms: u64,
+    },
+    BinaryOptionMarketStatsSubscriptionFailed {
+        market_id: i64,
+    },
     ExecutionReports(Vec<ExecutionReport>),
+    AccountOrdersSnapshot(Vec<LighterOrder>),
     PositionSnapshot {
         reports: Vec<PositionStatusReport>,
         skipped_market_ids: Vec<i64>,
@@ -80,11 +90,27 @@ pub enum NautilusWsMessage {
         closed_market_ids: Vec<i64>,
         skipped_market_ids: Vec<i64>,
     },
+    BinaryOptionPositionSnapshot {
+        reports: Vec<PositionStatusReport>,
+        positions: Vec<LighterBinaryOptionPosition>,
+        closed_market_ids: Vec<i64>,
+        skipped_market_ids: Vec<i64>,
+    },
+    BinaryOptionPositionUpdate {
+        reports: Vec<PositionStatusReport>,
+        positions: Vec<LighterBinaryOptionPosition>,
+        closed_market_ids: Vec<i64>,
+        skipped_market_ids: Vec<i64>,
+    },
+    BinaryOptionPositionMalformed {
+        is_snapshot: bool,
+    },
     AccountState(Box<AccountState>),
     SendTxAck {
         connection_epoch: u64,
         tx_hash: Option<String>,
         code: i64,
+        metadata: SendTxResponseMetadata,
     },
     SendTxRejected {
         connection_epoch: u64,
@@ -99,6 +125,7 @@ pub enum NautilusWsMessage {
         code: i64,
         message: String,
         tx_hashes: Vec<String>,
+        metadata: SendTxResponseMetadata,
     },
     AccountTx {
         connection_epoch: u64,
@@ -118,44 +145,44 @@ pub enum NautilusWsMessage {
 
 impl NautilusWsMessage {
     #[must_use]
-    pub(crate) fn with_connection_epoch(self, connection_epoch: u64) -> Self {
-        match self {
-            Self::AccountTx { txs, .. } => Self::AccountTx {
-                connection_epoch,
-                txs,
-            },
-            Self::SendTxAck { tx_hash, code, .. } => Self::SendTxAck {
-                connection_epoch,
-                tx_hash,
-                code,
-            },
-            Self::SendTxRejected {
-                source,
-                code,
-                message,
-                tx_hash,
+    pub(crate) fn with_connection_epoch(mut self, connection_epoch: u64) -> Self {
+        match &mut self {
+            Self::AccountTx {
+                connection_epoch: epoch,
                 ..
-            } => Self::SendTxRejected {
-                connection_epoch,
-                source,
-                code,
-                message,
-                tx_hash,
-            },
-            Self::SendTxBatchResult {
-                id,
-                code,
-                message,
-                tx_hashes,
+            }
+            | Self::SendTxAck {
+                connection_epoch: epoch,
                 ..
-            } => Self::SendTxBatchResult {
-                connection_epoch,
-                id,
-                code,
-                message,
-                tx_hashes,
-            },
-            other => other,
+            }
+            | Self::SendTxRejected {
+                connection_epoch: epoch,
+                ..
+            }
+            | Self::SendTxBatchResult {
+                connection_epoch: epoch,
+                ..
+            } => *epoch = connection_epoch,
+            _ => {}
+        }
+
+        self
+    }
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct SendTxResponseMetadata {
+    pub predicted_execution_time_ms: Option<i64>,
+    pub volume_quota_remaining: Option<i64>,
+    pub remaining_send_tx: Option<i64>,
+}
+
+impl SendTxResponseMetadata {
+    pub(super) fn from_json(value: &serde_json::Value) -> Self {
+        Self {
+            predicted_execution_time_ms: value["predicted_execution_time_ms"].as_i64(),
+            volume_quota_remaining: value["volume_quota_remaining"].as_i64(),
+            remaining_send_tx: value["remaining_send_tx"].as_i64(),
         }
     }
 }
@@ -204,6 +231,7 @@ pub enum SendTxRejectionSource {
 pub enum ExecutionReport {
     Order(LighterOrder),
     Fill(LighterTrade),
+    Settlement(LighterTrade),
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -298,6 +326,7 @@ pub enum LighterWsChannelKind {
     Candle,
     MarketStats,
     SpotMarketStats,
+    BinaryOptionMarketStats,
     AccountAll,
     AccountOrders,
     AccountAllOrders,
@@ -320,6 +349,7 @@ impl LighterWsChannelKind {
             Self::Candle => "candle",
             Self::MarketStats => "market_stats",
             Self::SpotMarketStats => "spot_market_stats",
+            Self::BinaryOptionMarketStats => "bo_market_stats",
             Self::AccountAll => "account_all",
             Self::AccountOrders => "account_orders",
             Self::AccountAllOrders => "account_all_orders",
@@ -342,6 +372,7 @@ impl LighterWsChannelKind {
             "candle" => Some(Self::Candle),
             "market_stats" => Some(Self::MarketStats),
             "spot_market_stats" => Some(Self::SpotMarketStats),
+            "bo_market_stats" => Some(Self::BinaryOptionMarketStats),
             "account_all" => Some(Self::AccountAll),
             "account_orders" => Some(Self::AccountOrders),
             "account_all_orders" => Some(Self::AccountAllOrders),
@@ -362,6 +393,7 @@ pub enum LighterWsChannel {
     Ticker(i64),
     MarketStats(LighterMarketSelection),
     SpotMarketStats(LighterMarketSelection),
+    BinaryOptionMarketStats(LighterMarketSelection),
     Trade(i64),
     Candle {
         market_index: i64,
@@ -392,6 +424,7 @@ impl LighterWsChannel {
             Self::Candle { .. } => LighterWsChannelKind::Candle,
             Self::MarketStats(_) => LighterWsChannelKind::MarketStats,
             Self::SpotMarketStats(_) => LighterWsChannelKind::SpotMarketStats,
+            Self::BinaryOptionMarketStats(_) => LighterWsChannelKind::BinaryOptionMarketStats,
             Self::AccountAll(_) => LighterWsChannelKind::AccountAll,
             Self::AccountOrders { .. } => LighterWsChannelKind::AccountOrders,
             Self::AccountAllOrders(_) => LighterWsChannelKind::AccountAllOrders,
@@ -416,7 +449,9 @@ impl LighterWsChannel {
                 market_index,
                 resolution,
             } => format!("{kind}/{market_index}/{}", resolution.as_str()),
-            Self::MarketStats(selection) | Self::SpotMarketStats(selection) => {
+            Self::MarketStats(selection)
+            | Self::SpotMarketStats(selection)
+            | Self::BinaryOptionMarketStats(selection) => {
                 format!("{kind}/{}", selection.subscription_value())
             }
             Self::AccountAll(account_index)
@@ -479,11 +514,108 @@ impl LighterMarketSelection {
 }
 
 /// Transaction status update published by the authenticated `account_tx` stream.
+///
+/// `queued_at` and `executed_at` use milliseconds. `transaction_time` uses microseconds.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct LighterWsTx {
     pub hash: String,
     pub status: LighterTxStatus,
     pub event_info: String,
+    #[serde(
+        rename = "type",
+        default,
+        deserialize_with = "deserialize_tx_number",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub tx_type: Option<u8>,
+    #[serde(
+        default,
+        deserialize_with = "deserialize_tx_number",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub account_index: Option<i64>,
+    #[serde(
+        default,
+        deserialize_with = "deserialize_tx_number",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub api_key_index: Option<u8>,
+    #[serde(
+        default,
+        deserialize_with = "deserialize_tx_number",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub nonce: Option<i64>,
+    #[serde(
+        default,
+        deserialize_with = "deserialize_tx_metadata",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub info: Option<SecretString>,
+    #[serde(
+        default,
+        deserialize_with = "deserialize_tx_metadata",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub transaction_index: Option<i64>,
+    #[serde(
+        default,
+        deserialize_with = "deserialize_tx_metadata",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub l1_address: Option<String>,
+    #[serde(
+        default,
+        deserialize_with = "deserialize_tx_metadata",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub expire_at: Option<i64>,
+    #[serde(
+        default,
+        deserialize_with = "deserialize_tx_metadata",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub block_height: Option<i64>,
+    #[serde(
+        default,
+        deserialize_with = "deserialize_tx_metadata",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub queued_at: Option<i64>,
+    #[serde(
+        default,
+        deserialize_with = "deserialize_tx_metadata",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub executed_at: Option<i64>,
+    #[serde(
+        default,
+        deserialize_with = "deserialize_tx_metadata",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub sequence_index: Option<i64>,
+    #[serde(
+        default,
+        deserialize_with = "deserialize_tx_metadata",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub parent_hash: Option<String>,
+    #[serde(
+        default,
+        deserialize_with = "deserialize_tx_metadata",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub transaction_time: Option<i64>,
+}
+
+fn deserialize_tx_number<'de, D, T>(deserializer: D) -> Result<Option<T>, D::Error>
+where
+    D: serde::Deserializer<'de>,
+    T: TryFrom<i64>,
+{
+    Ok(serde_json::Value::deserialize(deserializer)?
+        .as_i64()
+        .and_then(|value| T::try_from(value).ok()))
 }
 
 /// A venue WebSocket data or account frame.
@@ -568,10 +700,12 @@ pub enum LighterWsFrame {
         nonce: i64,
         orders: AHashMap<Ustr, Vec<LighterOrder>>,
     },
-    #[serde(
-        rename = "update/account_all_orders",
-        alias = "subscribed/account_all_orders"
-    )]
+    #[serde(rename = "subscribed/account_all_orders")]
+    AccountAllOrdersSnapshot {
+        channel: Ustr,
+        orders: AHashMap<Ustr, Vec<LighterOrder>>,
+    },
+    #[serde(rename = "update/account_all_orders")]
     AccountAllOrders {
         channel: Ustr,
         orders: AHashMap<Ustr, Vec<LighterOrder>>,
@@ -602,10 +736,67 @@ pub enum LighterWsFrame {
         channel: Ustr,
         trades: AHashMap<Ustr, Vec<LighterTrade>>,
     },
+    #[serde(rename = "subscribed/account_all")]
+    AccountAllSnapshot {
+        channel: Ustr,
+        #[serde(
+            default,
+            deserialize_with = "LighterBinaryOptionPositions::deserialize_present",
+            skip_serializing_if = "Option::is_none"
+        )]
+        bo_positions:
+            Option<LighterBinaryOptionPositions<AHashMap<Ustr, LighterBinaryOptionPosition>>>,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        transaction_time: Option<i64>,
+    },
+    #[serde(rename = "update/account_all")]
+    AccountAll {
+        channel: Ustr,
+        #[serde(
+            default,
+            deserialize_with = "LighterBinaryOptionPositions::deserialize_present",
+            skip_serializing_if = "Option::is_none"
+        )]
+        bo_positions:
+            Option<LighterBinaryOptionPositions<AHashMap<Ustr, LighterBinaryOptionPosition>>>,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        transaction_time: Option<i64>,
+    },
+    #[serde(rename = "subscribed/account_market")]
+    AccountMarketSnapshot {
+        channel: Ustr,
+        #[serde(
+            default,
+            deserialize_with = "LighterBinaryOptionPositions::deserialize_present",
+            skip_serializing_if = "Option::is_none"
+        )]
+        bo_position: Option<LighterBinaryOptionPositions<Option<LighterBinaryOptionPosition>>>,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        transaction_time: Option<i64>,
+    },
+    #[serde(rename = "update/account_market")]
+    AccountMarket {
+        channel: Ustr,
+        #[serde(
+            default,
+            deserialize_with = "LighterBinaryOptionPositions::deserialize_present",
+            skip_serializing_if = "Option::is_none"
+        )]
+        bo_position: Option<LighterBinaryOptionPositions<Option<LighterBinaryOptionPosition>>>,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        transaction_time: Option<i64>,
+    },
     #[serde(rename = "subscribed/account_all_positions")]
     AccountAllPositionsSnapshot {
         channel: Ustr,
         positions: AHashMap<Ustr, LighterPosition>,
+        #[serde(
+            default,
+            deserialize_with = "LighterBinaryOptionPositions::deserialize_present",
+            skip_serializing_if = "Option::is_none"
+        )]
+        bo_positions:
+            Option<LighterBinaryOptionPositions<AHashMap<Ustr, LighterBinaryOptionPosition>>>,
         #[serde(default)]
         shares: Vec<LighterPoolShares>,
         #[serde(default, deserialize_with = "deserialize_optional_decimal_map")]
@@ -619,6 +810,13 @@ pub enum LighterWsFrame {
     AccountAllPositions {
         channel: Ustr,
         positions: AHashMap<Ustr, LighterPosition>,
+        #[serde(
+            default,
+            deserialize_with = "LighterBinaryOptionPositions::deserialize_present",
+            skip_serializing_if = "Option::is_none"
+        )]
+        bo_positions:
+            Option<LighterBinaryOptionPositions<AHashMap<Ustr, LighterBinaryOptionPosition>>>,
         #[serde(default)]
         shares: Vec<LighterPoolShares>,
         #[serde(default, deserialize_with = "deserialize_optional_decimal_map")]
@@ -720,6 +918,18 @@ pub struct LighterMarketStats {
     pub mark_price: Decimal,
     #[serde(deserialize_with = "deserialize_decimal_or_zero")]
     pub mid_price: Decimal,
+    #[serde(
+        default,
+        deserialize_with = "deserialize_optional_decimal_from_str",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub best_ask_price: Option<Decimal>,
+    #[serde(
+        default,
+        deserialize_with = "deserialize_optional_decimal_from_str",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub best_bid_price: Option<Decimal>,
     #[serde(deserialize_with = "deserialize_decimal_from_str")]
     pub open_interest: Decimal,
     #[serde(deserialize_with = "deserialize_decimal_from_str")]
@@ -745,6 +955,18 @@ pub struct LighterMarketStats {
     pub daily_price_high: Decimal,
     #[serde(deserialize_with = "deserialize_decimal")]
     pub daily_price_change: Decimal,
+    #[serde(
+        default,
+        deserialize_with = "deserialize_optional_decimal_from_str",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub base_interest_rate: Option<Decimal>,
+    #[serde(
+        default,
+        deserialize_with = "deserialize_optional_decimal_from_str",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub premium: Option<Decimal>,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -762,6 +984,18 @@ pub struct LighterSpotMarketStats {
     pub index_price: Decimal,
     #[serde(deserialize_with = "deserialize_decimal_or_zero")]
     pub mid_price: Decimal,
+    #[serde(
+        default,
+        deserialize_with = "deserialize_optional_decimal_from_str",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub best_ask_price: Option<Decimal>,
+    #[serde(
+        default,
+        deserialize_with = "deserialize_optional_decimal_from_str",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub best_bid_price: Option<Decimal>,
     #[serde(deserialize_with = "deserialize_decimal_from_str")]
     pub last_trade_price: Decimal,
     #[serde(deserialize_with = "deserialize_decimal")]
@@ -774,6 +1008,46 @@ pub struct LighterSpotMarketStats {
     pub daily_price_high: Decimal,
     #[serde(deserialize_with = "deserialize_decimal")]
     pub daily_price_change: Decimal,
+}
+
+/// A snapshot or update from a Lighter Core `bo_market_stats` subscription.
+///
+/// Decode directly from JSON to retain the source digits in numeric statistics.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct LighterBinaryOptionMarketStatsFrame {
+    #[serde(rename = "type")]
+    pub kind: LighterBinaryOptionMarketStatsFrameKind,
+    pub channel: Ustr,
+    pub bo_market_stats: LighterBinaryOptionMarketStatsPayload,
+    pub timestamp: u64,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub enum LighterBinaryOptionMarketStatsFrameKind {
+    #[serde(rename = "subscribed/bo_market_stats")]
+    Snapshot,
+    #[serde(rename = "update/bo_market_stats")]
+    Update,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize)]
+#[serde(untagged)]
+pub enum LighterBinaryOptionMarketStatsPayload {
+    All(AHashMap<Ustr, LighterBinaryOptionMarketStats>),
+    One(Box<LighterBinaryOptionMarketStats>),
+}
+
+impl<'de> Deserialize<'de> for LighterBinaryOptionMarketStatsPayload {
+    fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        let raw = Box::<RawValue>::deserialize(deserializer)?;
+        if let Ok(all) = serde_json::from_str(raw.get()) {
+            return Ok(Self::All(all));
+        }
+
+        serde_json::from_str(raw.get())
+            .map(Self::One)
+            .map_err(de::Error::custom)
+    }
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -801,6 +1075,8 @@ pub struct LighterPosition {
     #[serde(default, deserialize_with = "deserialize_optional_decimal")]
     pub total_funding_paid_out: Option<Decimal>,
     pub margin_mode: i32,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub margin_set_flag: Option<i32>,
     #[serde(deserialize_with = "deserialize_decimal_from_str")]
     pub allocated_margin: Decimal,
     #[serde(default, deserialize_with = "deserialize_optional_decimal")]
@@ -877,6 +1153,12 @@ pub struct LighterAsset {
     /// pledged as collateral). Defaults to empty when the wire omits it.
     #[serde(default)]
     pub margin_mode: Ustr,
+    #[serde(
+        default,
+        deserialize_with = "deserialize_optional_decimal_from_str",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub multiplier: Option<Decimal>,
 }
 
 #[derive(Deserialize)]
@@ -920,6 +1202,7 @@ where
             while let Some(trade) = seq.next_element::<LighterTrade>()? {
                 trades.push(trade);
             }
+
             Ok(trades)
         }
 
@@ -930,6 +1213,7 @@ where
             {
                 trades.append(&mut market_trades);
             }
+
             Ok(trades)
         }
     }
@@ -941,7 +1225,9 @@ where
 mod tests {
     use std::str::FromStr;
 
+    use nautilus_core::string::secret::REDACTED;
     use rstest::rstest;
+    use rust_decimal_macros::dec;
     use serde_json::Value;
 
     use super::*;
@@ -983,6 +1269,8 @@ mod tests {
         include_str!("../../test_data/ws_account_all_assets_update.json");
     const WS_ACCOUNT_ORDERS_UPDATE: &str =
         include_str!("../../test_data/ws_account_orders_update.json");
+    const WS_ACCOUNT_TX_METADATA: &str =
+        include_str!("../../test_data/ws_account_tx_metadata.json");
     const WS_ACCOUNT_ALL_TRADES_UPDATE: &str =
         include_str!("../../test_data/ws_account_all_trades_update.json");
     const WS_ACCOUNT_ALL_POSITIONS_UPDATE: &str =
@@ -1102,6 +1390,7 @@ mod tests {
             account_index: 1234,
         }
         .subscription_channel();
+
         let request = LighterWsRequest::subscribe_auth(channel, "token");
 
         let json = serde_json::to_string(&request).unwrap();
@@ -1143,6 +1432,7 @@ mod tests {
     #[case(LighterWsChannelKind::Candle)]
     #[case(LighterWsChannelKind::MarketStats)]
     #[case(LighterWsChannelKind::SpotMarketStats)]
+    #[case(LighterWsChannelKind::BinaryOptionMarketStats)]
     #[case(LighterWsChannelKind::AccountAll)]
     #[case(LighterWsChannelKind::AccountOrders)]
     #[case(LighterWsChannelKind::AccountAllOrders)]
@@ -1169,7 +1459,6 @@ mod tests {
     #[rstest]
     fn test_order_book_frame_deserializes() {
         let frame: LighterWsFrame = serde_json::from_str(WS_ORDER_BOOK_UPDATE).unwrap();
-
         match frame {
             LighterWsFrame::OrderBook {
                 channel,
@@ -1192,7 +1481,6 @@ mod tests {
     #[rstest]
     fn test_trade_frame_deserializes() {
         let frame: LighterWsFrame = serde_json::from_str(WS_TRADE_UPDATE).unwrap();
-
         match frame {
             LighterWsFrame::Trade { trades, nonce, .. } => {
                 assert_eq!(nonce, 8_630_448_841);
@@ -1214,7 +1502,6 @@ mod tests {
         });
 
         let frame: LighterWsFrame = serde_json::from_value(payload).unwrap();
-
         match frame {
             LighterWsFrame::Trade {
                 liquidation_trades,
@@ -1235,7 +1522,6 @@ mod tests {
         payload["trades"] = serde_json::json!({ "0": trades });
 
         let frame: LighterWsFrame = serde_json::from_value(payload).unwrap();
-
         match frame {
             LighterWsFrame::Trade { trades, .. } => {
                 assert_eq!(trades.len(), 1);
@@ -1248,7 +1534,6 @@ mod tests {
     #[rstest]
     fn test_ticker_frame_deserializes() {
         let frame: LighterWsFrame = serde_json::from_str(WS_TICKER_UPDATE).unwrap();
-
         match frame {
             LighterWsFrame::Ticker {
                 channel,
@@ -1275,7 +1560,6 @@ mod tests {
     #[rstest]
     fn test_order_book_snapshot_frame_deserializes() {
         let frame: LighterWsFrame = serde_json::from_str(WS_ORDER_BOOK_SUBSCRIBED).unwrap();
-
         match frame {
             LighterWsFrame::OrderBookSnapshot {
                 channel,
@@ -1304,7 +1588,6 @@ mod tests {
     #[rstest]
     fn test_empty_order_book_snapshot_frame_deserializes() {
         let frame: LighterWsFrame = serde_json::from_str(WS_ORDER_BOOK_SUBSCRIBED_EMPTY).unwrap();
-
         match frame {
             LighterWsFrame::OrderBookSnapshot {
                 channel,
@@ -1328,7 +1611,6 @@ mod tests {
     #[rstest]
     fn test_ticker_snapshot_frame_deserializes() {
         let frame: LighterWsFrame = serde_json::from_str(WS_TICKER_SUBSCRIBED).unwrap();
-
         match frame {
             LighterWsFrame::TickerSnapshot {
                 channel,
@@ -1351,7 +1633,6 @@ mod tests {
     #[rstest]
     fn test_empty_ticker_snapshot_frame_deserializes() {
         let frame: LighterWsFrame = serde_json::from_str(WS_TICKER_SUBSCRIBED_EMPTY).unwrap();
-
         match frame {
             LighterWsFrame::TickerSnapshot {
                 channel,
@@ -1378,7 +1659,6 @@ mod tests {
     #[rstest]
     fn test_trade_snapshot_frame_deserializes() {
         let frame: LighterWsFrame = serde_json::from_str(WS_TRADE_SUBSCRIBED).unwrap();
-
         match frame {
             LighterWsFrame::TradeSnapshot {
                 channel,
@@ -1398,7 +1678,6 @@ mod tests {
     #[rstest]
     fn test_market_stats_frame_deserializes_single_payload() {
         let frame: LighterWsFrame = serde_json::from_str(WS_MARKET_STATS_UPDATE_SINGLE).unwrap();
-
         match frame {
             LighterWsFrame::MarketStats {
                 channel,
@@ -1443,7 +1722,6 @@ mod tests {
     #[rstest]
     fn test_market_stats_frame_deserializes_all_payload() {
         let frame: LighterWsFrame = serde_json::from_str(WS_MARKET_STATS_UPDATE_ALL).unwrap();
-
         match frame {
             LighterWsFrame::MarketStats {
                 market_stats: LighterMarketStatsPayload::All(stats),
@@ -1504,10 +1782,17 @@ mod tests {
     }
 
     #[rstest]
-    fn test_spot_market_stats_frame_deserializes_empty_mid_as_zero() {
-        let frame: LighterWsFrame =
-            serde_json::from_str(WS_SPOT_MARKET_STATS_SUBSCRIBED_SINGLE_EMPTY_MID).unwrap();
-
+    #[case::empty_bid("", None)]
+    #[case::populated_bid("2530.75", Some(dec!(2530.75)))]
+    fn test_spot_market_stats_frame_deserializes_empty_mid_as_zero(
+        #[case] bid: &str,
+        #[case] expected_bid: Option<Decimal>,
+    ) {
+        let json = WS_SPOT_MARKET_STATS_SUBSCRIBED_SINGLE_EMPTY_MID.replace(
+            r#""best_bid_price": """#,
+            &format!(r#""best_bid_price": "{bid}""#),
+        );
+        let frame: LighterWsFrame = serde_json::from_str(&json).unwrap();
         match frame {
             LighterWsFrame::SpotMarketStats {
                 channel,
@@ -1518,6 +1803,8 @@ mod tests {
                 assert_eq!(stats.symbol, Ustr::from("ETH/USDC"));
                 assert_eq!(stats.market_id, 4098);
                 assert_eq!(stats.mid_price, Decimal::ZERO);
+                assert_eq!(stats.best_ask_price, Some(dec!(2531.00)));
+                assert_eq!(stats.best_bid_price, expected_bid);
                 assert_eq!(stats.index_price, Decimal::from_str("2471.940000").unwrap());
                 assert_eq!(timestamp, 1_789_706_424_060);
             }
@@ -1571,7 +1858,6 @@ mod tests {
     #[rstest]
     fn test_spot_market_stats_frame_deserializes_all_payload() {
         let frame: LighterWsFrame = serde_json::from_str(WS_SPOT_MARKET_STATS_UPDATE_ALL).unwrap();
-
         match frame {
             LighterWsFrame::SpotMarketStats {
                 spot_market_stats: LighterSpotMarketStatsPayload::All(stats),
@@ -1595,7 +1881,6 @@ mod tests {
         // sits at asset_id=3, balance=10 on spot, margin_balance=40 on
         // perp, margin_mode="disabled", no spot-order reservation.
         let frame: LighterWsFrame = serde_json::from_str(WS_ACCOUNT_ALL_ASSETS_UPDATE).unwrap();
-
         match frame {
             LighterWsFrame::AccountAllAssets {
                 assets,
@@ -1640,7 +1925,6 @@ mod tests {
         });
 
         let frame: LighterWsFrame = serde_json::from_value(payload).unwrap();
-
         match frame {
             LighterWsFrame::AccountAllAssets { assets, .. } => {
                 assert_eq!(
@@ -1655,7 +1939,6 @@ mod tests {
     #[rstest]
     fn test_account_orders_frame_deserializes() {
         let frame: LighterWsFrame = serde_json::from_str(WS_ACCOUNT_ORDERS_UPDATE).unwrap();
-
         match frame {
             LighterWsFrame::AccountOrders {
                 account,
@@ -1741,19 +2024,18 @@ mod tests {
         .unwrap();
 
         match frame {
-            LighterWsFrame::AccountAllOrders { orders, .. } => {
+            LighterWsFrame::AccountAllOrdersSnapshot { orders, .. } => {
                 let order = &orders.get(&Ustr::from("3")).unwrap()[0];
                 assert_eq!(order.side, None);
                 assert!(!order.is_ask);
             }
-            _ => panic!("expected account all orders frame"),
+            _ => panic!("expected account all orders snapshot frame, was {frame:?}"),
         }
     }
 
     #[rstest]
     fn test_account_all_trades_frame_deserializes() {
         let frame: LighterWsFrame = serde_json::from_str(WS_ACCOUNT_ALL_TRADES_UPDATE).unwrap();
-
         match frame {
             LighterWsFrame::AccountAllTrades { channel, trades } => {
                 assert_eq!(channel, Ustr::from("account_all_trades:1234"));
@@ -1767,18 +2049,595 @@ mod tests {
     }
 
     #[rstest]
+    fn test_order_metadata_is_retained_in_rest_and_ws() {
+        use crate::http::models::LighterOrders;
+
+        let mut rest: serde_json::Value =
+            serde_json::from_str(include_str!("../../test_data/http_orders.json")).unwrap();
+        let order = &mut rest["orders"][0];
+        order["market_kind"] = "perps".into();
+        order["market_symbol"] = "ETH".into();
+        order["order_flags"] = 9_007_199_254_740_993_i64.into();
+        order["integrator_fee_collector_index"] = "723813".into();
+        order["integrator_maker_fee"] = "0.125".into();
+        order["integrator_taker_fee"] = "0.375".into();
+        let frame: LighterWsFrame = serde_json::from_value(serde_json::json!({
+            "type": "update/account_all_orders",
+            "channel": "account_all_orders:7",
+            "orders": {"0": [order]},
+        }))
+        .unwrap();
+        let rest: LighterOrders = serde_json::from_value(rest).unwrap();
+
+        let LighterWsFrame::AccountAllOrders { orders, .. } = frame else {
+            panic!("expected account orders update, was {frame:?}");
+        };
+
+        let order = &rest.orders[0];
+        assert_eq!(order.market_kind, Some(Ustr::from("perps")));
+        assert_eq!(order.market_symbol, Some(Ustr::from("ETH")));
+        assert_eq!(order.order_flags, Some(9_007_199_254_740_993));
+        assert_eq!(order.integrator_fee_collector_index, "723813");
+        assert_eq!(order.integrator_maker_fee, dec!(0.125));
+        assert_eq!(order.integrator_taker_fee, dec!(0.375));
+        assert_eq!(orders[&Ustr::from("0")], rest.orders);
+    }
+
+    #[rstest]
+    fn test_binary_option_normal_and_settlement_trades_in_rest_and_websocket() {
+        use crate::http::models::LighterTrades;
+
+        let json = include_str!("../../test_data/http_binary_option_trades.json");
+        let rest: LighterTrades = serde_json::from_str(json).unwrap();
+        let raw: Value = serde_json::from_str(json).unwrap();
+        let frame: LighterWsFrame = serde_json::from_value(serde_json::json!({
+            "type": "update/account_all_trades",
+            "channel": "account_all_trades:7",
+            "trades": {"17843": [&raw["trades"][0]], "17840": [&raw["trades"][1]]},
+        }))
+        .unwrap();
+
+        let LighterWsFrame::AccountAllTrades { channel, trades } = frame else {
+            panic!("expected account trades update");
+        };
+
+        let [normal, settlement] = rest.trades.as_slice() else {
+            panic!("expected a normal trade and settlement");
+        };
+
+        assert_eq!(channel, Ustr::from("account_all_trades:7"));
+        assert_eq!(
+            trades[&Ustr::from("17843")].as_slice(),
+            std::slice::from_ref(normal)
+        );
+        assert_eq!(
+            trades[&Ustr::from("17840")].as_slice(),
+            std::slice::from_ref(settlement)
+        );
+        assert_eq!(normal.trade_type, LighterTradeType::Trade);
+        assert_eq!(normal.trade_id, 43_058_687_804);
+        assert_eq!(normal.market_id, 17843);
+        assert_eq!(normal.market_kind, Some(Ustr::from("bo")));
+        assert_eq!(normal.ask_id, 311_592_799_218_942_827);
+        assert_eq!(normal.bid_id, 311_874_274_195_149_808);
+        assert_eq!(normal.size, dec!(10.0000));
+        assert_eq!(normal.price, dec!(0.13));
+        assert_eq!(normal.usd_amount, dec!(1.300000));
+        assert_eq!(normal.timestamp, 1_797_500_302_721);
+        assert_eq!(normal.transaction_time, 1_797_500_302_748_350);
+        assert_eq!(normal.taker_fee, Some(6655));
+
+        assert_eq!(settlement.trade_type, LighterTradeType::MarketSettlement);
+        assert_eq!(settlement.trade_id, 43_058_679_767);
+        assert_eq!(settlement.market_id, 17840);
+        assert_eq!(settlement.market_kind, Some(Ustr::from("bo")));
+        assert_eq!(settlement.ask_id, 0);
+        assert_eq!(settlement.bid_id, 0);
+        assert_eq!(settlement.size, dec!(5.5600));
+        assert_eq!(settlement.price, dec!(1.00));
+        assert_eq!(settlement.usd_amount, dec!(0.000000));
+        assert_eq!(settlement.timestamp, 1_797_499_984_002);
+        assert_eq!(settlement.transaction_time, 1_797_499_984_059_356);
+        assert_eq!(settlement.taker_fee, None);
+        assert_eq!(settlement.maker_fee, None);
+    }
+
+    #[rstest]
+    #[case::snapshot(
+        "subscribed/bo_market_stats",
+        LighterBinaryOptionMarketStatsFrameKind::Snapshot,
+        false
+    )]
+    #[case::update_all(
+        "update/bo_market_stats",
+        LighterBinaryOptionMarketStatsFrameKind::Update,
+        true
+    )]
+    fn test_binary_option_market_stats_decode_single_and_keyed(
+        #[case] kind: &str,
+        #[case] expected_kind: LighterBinaryOptionMarketStatsFrameKind,
+        #[case] all: bool,
+    ) {
+        let stats = r#"{
+            "symbol": "EXAMPLE-A",
+            "market_id": 4331,
+            "mid_price": "0.345",
+            "best_ask_price": "0.349",
+            "best_bid_price": "0.341",
+            "last_trade_price": "0.351",
+            "daily_base_token_volume": 19.875,
+            "daily_quote_token_volume": 49000000000.000004,
+            "daily_price_low": 0.125,
+            "daily_price_high": 0.875,
+            "daily_price_change": -0.25,
+            "lifetime_quote_token_volume": 21.625,
+            "lifetime_base_token_volume": 19.875,
+            "open_interest": "37.250",
+            "status": "settled",
+            "outcome": 2
+        }"#;
+
+        let (channel, payload) = if all {
+            let second = stats.replace("4331", "4332").replace("0.345", "");
+
+            (
+                "bo_market_stats:all",
+                format!(r#"{{"4331":{stats},"4332":{second}}}"#),
+            )
+        } else {
+            ("bo_market_stats:4331", stats.to_string())
+        };
+
+        let timestamp = 1_797_500_246_746_u64;
+        let text = format!(
+            r#"{{"type":"{kind}","channel":"{channel}","bo_market_stats":{payload},"timestamp":{timestamp}}}"#,
+        );
+        let frame: LighterBinaryOptionMarketStatsFrame = serde_json::from_str(&text).unwrap();
+        let serialized = serde_json::to_string(&frame).unwrap();
+        let round_trip: LighterBinaryOptionMarketStatsFrame =
+            serde_json::from_str(&serialized).unwrap();
+
+        assert_eq!(round_trip, frame);
+        assert_eq!(frame.kind, expected_kind);
+        assert_eq!(frame.channel, Ustr::from(channel));
+        assert_eq!(frame.timestamp, timestamp);
+
+        let first = match (all, frame.bo_market_stats) {
+            (true, LighterBinaryOptionMarketStatsPayload::All(mut stats)) => {
+                assert_eq!(stats.len(), 2);
+                let second = &stats[&Ustr::from("4332")];
+
+                assert_eq!(second.market_id, 4332);
+                assert_eq!(second.mid_price, None);
+                stats.remove(&Ustr::from("4331")).unwrap()
+            }
+            (false, LighterBinaryOptionMarketStatsPayload::One(stats)) => *stats,
+            _ => panic!("expected market stats payload matching the subscription"),
+        };
+
+        assert_eq!(first.market_id, 4331);
+        assert_eq!(first.mid_price, Some(dec!(0.345)));
+        assert_eq!(first.daily_quote_token_volume, dec!(49000000000.000004));
+        assert_eq!(first.open_interest, dec!(37.250));
+        assert_eq!(first.outcome, 2);
+    }
+
+    #[rstest]
+    #[case::all_snapshot("subscribed/account_all", "account_all:7", true)]
+    #[case::all_update("update/account_all", "account_all:7", true)]
+    #[case::market_snapshot("subscribed/account_market", "account_market:4206:7", false)]
+    #[case::market_update("update/account_market", "account_market:4206:7", false)]
+    fn test_binary_option_positions_in_aggregate_account_frames(
+        #[case] kind: &str,
+        #[case] channel: &str,
+        #[case] all: bool,
+    ) {
+        let position = serde_json::json!({
+            "market_id": 4206,
+            "sign": -1,
+            "size": "8.0000",
+            "entry_quote": "1.200000",
+            "avg_entry_price": "0.15",
+        });
+        let timestamp = 1_797_485_318_299_670_i64;
+        let mut value = serde_json::json!({
+            "type": kind,
+            "channel": channel,
+            "transaction_time": timestamp,
+        });
+
+        if all {
+            value["bo_positions"] = serde_json::json!({"4206": position});
+        } else {
+            value["bo_position"] = position;
+        }
+
+        let frame: LighterWsFrame = serde_json::from_value(value).unwrap();
+
+        let position = LighterBinaryOptionPosition {
+            market_id: 4206,
+            sign: -1,
+            size: dec!(8.0000),
+            entry_quote: dec!(1.200000),
+            avg_entry_price: dec!(0.15),
+        };
+
+        let channel = Ustr::from(channel);
+        let transaction_time = Some(timestamp);
+
+        let expected =
+            match kind {
+                "subscribed/account_all" => LighterWsFrame::AccountAllSnapshot {
+                    channel,
+                    bo_positions: Some(LighterBinaryOptionPositions::Positions(AHashMap::from([
+                        (Ustr::from("4206"), position),
+                    ]))),
+                    transaction_time,
+                },
+                "update/account_all" => LighterWsFrame::AccountAll {
+                    channel,
+                    bo_positions: Some(LighterBinaryOptionPositions::Positions(AHashMap::from([
+                        (Ustr::from("4206"), position),
+                    ]))),
+                    transaction_time,
+                },
+                "subscribed/account_market" => LighterWsFrame::AccountMarketSnapshot {
+                    channel,
+                    bo_position: Some(LighterBinaryOptionPositions::Positions(Some(position))),
+                    transaction_time,
+                },
+                _ => LighterWsFrame::AccountMarket {
+                    channel,
+                    bo_position: Some(LighterBinaryOptionPositions::Positions(Some(position))),
+                    transaction_time,
+                },
+            };
+
+        assert_eq!(frame, expected);
+        let serialized = serde_json::to_value(&frame).unwrap();
+        let round_trip: LighterWsFrame = serde_json::from_value(serialized.clone()).unwrap();
+
+        assert_eq!(serialized["type"], kind);
+        assert_eq!(round_trip, frame);
+    }
+
+    #[rstest]
+    #[case::missing(None, None)]
+    #[case::empty(Some(Value::Null), Some(LighterBinaryOptionPositions::Positions(None)))]
+    #[case::invalid(
+        Some(serde_json::json!({
+            "market_id": 4206, "sign": -1, "size": "oops",
+            "entry_quote": "1.200000", "avg_entry_price": "0.15"
+        })),
+        Some(LighterBinaryOptionPositions::Malformed(serde_json::json!({
+            "market_id": 4206, "sign": -1, "size": "oops",
+            "entry_quote": "1.200000", "avg_entry_price": "0.15"
+        })))
+    )]
+    fn test_binary_option_account_market_distinguishes_position_states(
+        #[case] input: Option<Value>,
+        #[case] expected: Option<LighterBinaryOptionPositions<Option<LighterBinaryOptionPosition>>>,
+    ) {
+        let mut value = serde_json::json!({
+            "type": "update/account_market",
+            "channel": "account_market:4206:7",
+            "transaction_time": 1_797_485_318_299_670_i64,
+        });
+
+        if let Some(input) = input {
+            value["bo_position"] = input;
+        }
+
+        let frame: LighterWsFrame = serde_json::from_value(value).unwrap();
+
+        assert_eq!(
+            frame,
+            LighterWsFrame::AccountMarket {
+                channel: Ustr::from("account_market:4206:7"),
+                bo_position: expected,
+                transaction_time: Some(1_797_485_318_299_670),
+            }
+        );
+    }
+
+    #[rstest]
+    fn test_binary_option_position_deltas_distinguish_missing_empty_and_malformed() {
+        let mut value: Value = serde_json::from_str(WS_ACCOUNT_ALL_POSITIONS_UPDATE).unwrap();
+        value["transaction_time"] = 1_797_485_318_299_670_i64.into();
+        let malformed = serde_json::json!({
+            "4206": {"market_id": 4206, "sign": -1, "size": "oops"}
+        });
+        let invalid_sign = serde_json::json!({
+            "4206": {
+                "market_id": 4206, "sign": 2, "size": "8.0000",
+                "entry_quote": "1.200000", "avg_entry_price": "0.15"
+            }
+        });
+
+        let cases = [
+            (None, None),
+            (
+                Some(serde_json::json!({})),
+                Some(LighterBinaryOptionPositions::Positions(AHashMap::new())),
+            ),
+            (
+                Some(malformed.clone()),
+                Some(LighterBinaryOptionPositions::Malformed(malformed)),
+            ),
+            (
+                Some(invalid_sign.clone()),
+                Some(LighterBinaryOptionPositions::Malformed(invalid_sign)),
+            ),
+            (
+                Some(Value::Null),
+                Some(LighterBinaryOptionPositions::Malformed(Value::Null)),
+            ),
+        ];
+
+        for (input, expected) in cases {
+            if let Some(input) = input {
+                value["bo_positions"] = input;
+            }
+
+            let frame: LighterWsFrame = serde_json::from_value(value.clone()).unwrap();
+
+            let LighterWsFrame::AccountAllPositions {
+                bo_positions,
+                positions,
+                transaction_time,
+                ..
+            } = frame
+            else {
+                panic!("expected account positions delta");
+            };
+
+            assert_eq!(positions[&Ustr::from("0")].market_id, 0);
+            assert_eq!(transaction_time, Some(1_797_485_318_299_670));
+            assert_eq!(bo_positions, expected);
+        }
+    }
+
+    #[rstest]
+    fn test_trade_metadata_is_retained_in_rest_and_ws() {
+        use crate::http::models::LighterTrades;
+
+        let mut rest: serde_json::Value =
+            serde_json::from_str(include_str!("../../test_data/http_recent_trades.json")).unwrap();
+        let trade = &mut rest["trades"][0];
+        trade["market_kind"] = "bo".into();
+        trade["market_symbol"] = "ETH-UPDOWN".into();
+        trade["integrator_maker_fee"] = 3.into();
+        trade["integrator_taker_fee"] = 5.into();
+        trade["integrator_maker_fee_collector_index"] = 723_813.into();
+        trade["integrator_taker_fee_collector_index"] = 723_817.into();
+        trade["maker_allocated_margin_usdc_before"] = 9_007_199_254_740_993_i64.into();
+        trade["maker_allocated_margin_usdc_after"] = 9_007_199_254_740_999_i64.into();
+        trade["taker_allocated_margin_usdc_before"] = 11.into();
+        trade["taker_allocated_margin_usdc_after"] = 0.into();
+        let frame: LighterWsFrame = serde_json::from_value(serde_json::json!({
+            "type": "update/account_all_trades",
+            "channel": "account_all_trades:7",
+            "trades": {"0": [trade]},
+        }))
+        .unwrap();
+        let rest: LighterTrades = serde_json::from_value(rest).unwrap();
+
+        let LighterWsFrame::AccountAllTrades { trades, .. } = frame else {
+            panic!("expected account trades update, was {frame:?}");
+        };
+
+        let trade = &rest.trades[0];
+        assert_eq!(trade.market_kind, Some(Ustr::from("bo")));
+        assert_eq!(trade.market_symbol, Some(Ustr::from("ETH-UPDOWN")));
+        assert_eq!(trade.integrator_maker_fee, Some(3));
+        assert_eq!(trade.integrator_taker_fee, Some(5));
+        assert_eq!(trade.integrator_maker_fee_collector_index, Some(723_813));
+        assert_eq!(trade.integrator_taker_fee_collector_index, Some(723_817));
+        assert_eq!(
+            trade.maker_allocated_margin_usdc_before,
+            Some(9_007_199_254_740_993)
+        );
+        assert_eq!(
+            trade.maker_allocated_margin_usdc_after,
+            Some(9_007_199_254_740_999)
+        );
+        assert_eq!(trade.taker_allocated_margin_usdc_before, Some(11));
+        assert_eq!(trade.taker_allocated_margin_usdc_after, Some(0));
+        assert_eq!(trades[&Ustr::from("0")], rest.trades);
+    }
+
+    #[rstest]
+    fn test_binary_option_position_metadata_is_retained(
+        #[values("subscribed", "update")] kind: &str,
+    ) {
+        let mut value: serde_json::Value =
+            serde_json::from_str(WS_ACCOUNT_ALL_POSITIONS_UPDATE).unwrap();
+        value["type"] = format!("{kind}/account_all_positions").into();
+        value["positions"]["0"]["margin_set_flag"] = 1.into();
+        let bo_position = serde_json::json!({
+            "4206": {
+                "market_id": 4206,
+                "sign": -1,
+                "size": "100.0000",
+                "entry_quote": "51.000000",
+                "avg_entry_price": "0.51",
+            }
+        });
+        value["bo_positions"] = bo_position.clone();
+
+        let frame: LighterWsFrame = serde_json::from_value(value).unwrap();
+        let (positions, bo_positions) = match &frame {
+            LighterWsFrame::AccountAllPositionsSnapshot {
+                positions,
+                bo_positions,
+                ..
+            }
+            | LighterWsFrame::AccountAllPositions {
+                positions,
+                bo_positions,
+                ..
+            } => (positions, bo_positions),
+            _ => panic!("expected account positions frame, was {frame:?}"),
+        };
+
+        assert_eq!(positions.len(), 1);
+        assert_eq!(positions[&Ustr::from("0")].margin_set_flag, Some(1));
+
+        let expected = LighterBinaryOptionPositions::Positions(AHashMap::from([(
+            Ustr::from("4206"),
+            LighterBinaryOptionPosition {
+                market_id: 4206,
+                sign: -1,
+                size: dec!(100.0000),
+                entry_quote: dec!(51.000000),
+                avg_entry_price: dec!(0.51),
+            },
+        )]));
+
+        assert_eq!(bo_positions.as_ref(), Some(&expected));
+        let serialized = serde_json::to_value(frame).unwrap();
+        assert_eq!(serialized["bo_positions"], bo_position);
+        assert_eq!(serialized["positions"]["0"]["margin_set_flag"], 1);
+    }
+
+    #[rstest]
+    fn test_asset_retains_multiplier_at_source_precision() {
+        let mut value: serde_json::Value =
+            serde_json::from_str(WS_ACCOUNT_ALL_ASSETS_UPDATE).unwrap();
+        value["assets"]["3"]["multiplier"] = "1.0123456789012345678901234567".into();
+
+        let frame: LighterWsFrame = serde_json::from_value(value).unwrap();
+
+        let LighterWsFrame::AccountAllAssets { ref assets, .. } = frame else {
+            panic!("expected account assets frame, was {frame:?}");
+        };
+
+        assert_eq!(
+            assets[&Ustr::from("3")].multiplier,
+            Some(dec!(1.0123456789012345678901234567))
+        );
+        assert_eq!(
+            serde_json::to_value(frame).unwrap()["assets"]["3"]["multiplier"],
+            "1.0123456789012345678901234567"
+        );
+    }
+
+    #[rstest]
+    #[case::quoted("1899.95", Some(dec!(1899.95)))]
+    #[case::empty("", None)]
+    fn test_market_stats_retains_quotes_and_rates(
+        #[case] ask: &str,
+        #[case] expected: Option<Decimal>,
+    ) {
+        let mut value: serde_json::Value =
+            serde_json::from_str(WS_MARKET_STATS_UPDATE_SINGLE).unwrap();
+        let stats = &mut value["market_stats"];
+        stats["best_ask_price"] = ask.into();
+        stats["best_bid_price"] = "1899.94".into();
+        stats["base_interest_rate"] = "0.000125".into();
+        stats["premium"] = "-0.0009876543210987654321098765".into();
+
+        let frame: LighterWsFrame = serde_json::from_value(value).unwrap();
+
+        let LighterWsFrame::MarketStats {
+            market_stats: LighterMarketStatsPayload::One(stats),
+            ..
+        } = frame
+        else {
+            panic!("expected single market stats frame, was {frame:?}");
+        };
+
+        assert_eq!(stats.best_ask_price, expected);
+        assert_eq!(stats.best_bid_price, Some(dec!(1899.94)));
+        assert_eq!(stats.base_interest_rate, Some(dec!(0.000125)));
+        assert_eq!(stats.premium, Some(dec!(-0.0009876543210987654321098765)));
+    }
+
+    #[rstest]
+    fn test_account_tx_retains_lifecycle_metadata() {
+        let frame: LighterWsFrame = serde_json::from_str(WS_ACCOUNT_TX_METADATA).unwrap();
+
+        let LighterWsFrame::AccountTx { ref txs, .. } = frame else {
+            panic!("expected account transaction update, was {frame:?}");
+        };
+
+        assert_eq!(txs.len(), 2);
+        let tx = &txs[0];
+        let legacy = &txs[1];
+
+        assert_eq!(tx.tx_type, Some(17));
+        assert_eq!(tx.account_index, Some(7));
+        assert_eq!(tx.api_key_index, Some(4));
+        assert_eq!(tx.nonce, Some(9));
+        assert_eq!(
+            tx.info.as_ref().map(SecretString::expose_secret),
+            Some(r#"{"Nonce":9}"#)
+        );
+        assert_eq!(tx.transaction_index, Some(11));
+        assert_eq!(
+            tx.l1_address.as_deref(),
+            Some("0x000000000000000000000000000000000000abcd")
+        );
+        assert_eq!(tx.expire_at, Some(1_700_000_995_001));
+        assert_eq!(tx.block_height, Some(1_500_002));
+        assert_eq!(tx.queued_at, Some(1_699_999_990_003));
+        assert_eq!(tx.executed_at, Some(0));
+        assert_eq!(tx.sequence_index, Some(9_007_199_254_740_993));
+        assert_eq!(tx.parent_hash.as_deref(), Some(""));
+        assert_eq!(tx.transaction_time, Some(1_700_000_000_005_019));
+        assert_eq!(legacy.hash, "def456");
+        assert_eq!(legacy.transaction_time, None);
+        assert_eq!(legacy.info, None);
+        assert_eq!(
+            serde_json::to_value(frame).unwrap(),
+            serde_json::from_str::<serde_json::Value>(WS_ACCOUNT_TX_METADATA).unwrap()
+        );
+    }
+
+    #[rstest]
+    fn test_account_tx_debug_redacts_signed_info() {
+        let mut wire: Value = serde_json::from_str(WS_ACCOUNT_TX_METADATA).unwrap();
+        wire["txs"][0]["info"] =
+            r#"{"Sig":"sample-schnorr-signature","L1Sig":"sample-ecdsa-signature"}"#.into();
+        let frame: LighterWsFrame = serde_json::from_value(wire.clone()).unwrap();
+        let serialized = serde_json::to_value(&frame).unwrap();
+        let frame_debug = format!("{frame:?}");
+
+        let LighterWsFrame::AccountTx { txs, .. } = frame else {
+            panic!("expected account transaction update");
+        };
+
+        let message = NautilusWsMessage::AccountTx {
+            connection_epoch: 1,
+            txs,
+        };
+
+        assert_eq!(serialized, wire);
+
+        for debug in [frame_debug, format!("{message:?}")] {
+            assert!(debug.contains(REDACTED));
+            assert!(!debug.contains("sample-schnorr-signature"));
+            assert!(!debug.contains("sample-ecdsa-signature"));
+        }
+    }
+
+    #[rstest]
     fn test_account_all_positions_frame_deserializes() {
         let frame: LighterWsFrame = serde_json::from_str(WS_ACCOUNT_ALL_POSITIONS_UPDATE).unwrap();
-
         match frame {
             LighterWsFrame::AccountAllPositions {
-                channel, positions, ..
+                channel,
+                positions,
+                bo_positions,
+                ..
             } => {
                 assert_eq!(channel, Ustr::from("account_all_positions:1234"));
                 let position = positions.get(&Ustr::from("0")).unwrap();
                 assert_eq!(position.market_id, 0);
                 assert_eq!(position.position, Decimal::from_str("1.5000").unwrap());
                 assert_eq!(position.sign, 1);
+                assert_eq!(position.margin_set_flag, None);
+                assert_eq!(bo_positions, None);
             }
             _ => panic!("expected account all positions frame, was {frame:?}"),
         }
@@ -1790,16 +2649,20 @@ mod tests {
             serde_json::from_str(WS_ACCOUNT_ALL_POSITIONS_UPDATE).unwrap();
         value["type"] = serde_json::json!("subscribed/account_all_positions");
         let frame: LighterWsFrame = serde_json::from_value(value).unwrap();
-
         match frame {
             LighterWsFrame::AccountAllPositionsSnapshot {
-                channel, positions, ..
+                channel,
+                positions,
+                bo_positions,
+                ..
             } => {
                 assert_eq!(channel, Ustr::from("account_all_positions:1234"));
                 let position = positions.get(&Ustr::from("0")).unwrap();
                 assert_eq!(position.market_id, 0);
                 assert_eq!(position.position, Decimal::from_str("1.5000").unwrap());
                 assert_eq!(position.sign, 1);
+                assert_eq!(position.margin_set_flag, None);
+                assert_eq!(bo_positions, None);
             }
             _ => panic!("expected account all positions snapshot, was {frame:?}"),
         }
@@ -1829,6 +2692,7 @@ mod tests {
 
         let mut value: Value = serde_json::from_str(fixture).unwrap();
         value["type"] = serde_json::json!(format!("{prefix}/account_all_{channel}"));
+
         match transaction_time {
             Some(timestamp) => value["transaction_time"] = serde_json::json!(timestamp),
             None if explicit_null => value["transaction_time"] = Value::Null,
@@ -1875,7 +2739,6 @@ mod tests {
     #[rstest]
     fn test_height_frame_deserializes() {
         let frame: LighterWsFrame = serde_json::from_str(WS_HEIGHT_UPDATE).unwrap();
-
         match frame {
             LighterWsFrame::Height {
                 channel,
@@ -1933,7 +2796,6 @@ mod tests {
     #[rstest]
     fn test_candle_snapshot_frame_deserializes() {
         let frame: LighterWsFrame = serde_json::from_str(WS_CANDLE_SUBSCRIBED).unwrap();
-
         match frame {
             LighterWsFrame::CandleSnapshot {
                 channel,
@@ -1975,7 +2837,6 @@ mod tests {
     #[rstest]
     fn test_candle_update_frame_deserializes() {
         let frame: LighterWsFrame = serde_json::from_str(WS_CANDLE_UPDATE).unwrap();
-
         match frame {
             LighterWsFrame::Candle {
                 channel,

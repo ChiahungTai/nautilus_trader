@@ -25,7 +25,14 @@
 
 use nautilus_network::http::Method;
 
-pub(crate) fn request_weight_spot(method: &Method, path: &str, query: &str) -> u32 {
+use crate::common::consts::BINANCE_SPOT_DEPTH_DEFAULT;
+
+pub(crate) fn request_weight_spot(
+    method: &Method,
+    path: &str,
+    query: &str,
+    depth_limit_max: u32,
+) -> u32 {
     let path = path.trim_start_matches('/');
 
     if *method != Method::GET {
@@ -35,7 +42,9 @@ pub(crate) fn request_weight_spot(method: &Method, path: &str, query: &str) -> u
     let has_symbol = query_value(query, "symbol").is_some();
     match (path, has_symbol) {
         ("exchangeInfo" | "account" | "account/commission" | "allOrders", _) => 20,
-        ("depth", _) => depth_weight_spot(query_limit(query, 100)),
+        ("depth", _) => {
+            depth_weight_spot(query_limit(query, BINANCE_SPOT_DEPTH_DEFAULT).min(depth_limit_max))
+        }
         ("trades" | "historicalTrades", _) => 25,
         ("aggTrades" | "order", _) => 4,
         ("klines" | "avgPrice", _) => 2,
@@ -115,21 +124,20 @@ pub(crate) fn papi_route(path: &str) -> &str {
 ///
 /// PAPI charges route-specific IP weight for mutating requests as well as reads, including
 /// order placement and amendment, so every route is matched on both method and path.
-/// Parameter-dependent costs follow the official catalog: `um/openOrders`, `cm/openOrders`,
-/// `um/algo/openAlgoOrders`, `cm/conditional/allOrders`, and `cm/conditional/openOrders` cost 1
-/// with a `symbol` and 40 without one, `um/apiTradingStatus` costs 1 with a `symbol` and 10 without, `um/forceOrders`
-/// and `cm/forceOrders` cost 20 with a `symbol` and 50 without, and `cm/allOrders` and
-/// `cm/userTrades` cost 20 with a `symbol` and 40 with a `pair`.
+///
+/// - `um/openOrders`, `cm/openOrders`, `um/algo/openAlgoOrders`, `cm/algo/openAlgoOrders`,
+///   `cm/conditional/allOrders`, and `cm/conditional/openOrders` cost 1 with a `symbol` and 40 without.
+/// - `um/apiTradingStatus` costs 1 with a `symbol` and 10 without.
+/// - `um/forceOrders` and `cm/forceOrders` cost 20 with a `symbol` and 50 without.
+/// - `cm/allOrders` and `cm/userTrades` cost 20 with a `symbol` and 40 with a `pair`.
 ///
 /// References:
 /// - <https://developers.binance.com/docs/catalog/advanced-trading-derivatives-trading-portfolio-margin/api/rest-api/trade>
 /// - <https://developers.binance.com/docs/catalog/advanced-trading-derivatives-trading-portfolio-margin/api/rest-api/account>
 pub(crate) fn request_weight_papi(method: &Method, path: &str, query: &str) -> u32 {
-    let path = papi_route(path);
-
     let has_symbol = query_value(query, "symbol").is_some();
 
-    match (method, path) {
+    match (method, papi_route(path)) {
         (&Method::GET, "ping" | "rateLimit/order") => 1,
         (&Method::GET, "account" | "balance") => 20,
         (&Method::GET, "um/commissionRate" | "cm/commissionRate") => 20,
@@ -138,8 +146,8 @@ pub(crate) fn request_weight_papi(method: &Method, path: &str, query: &str) -> u
         (&Method::GET, "um/positionSide/dual" | "cm/positionSide/dual") => 30,
         (&Method::GET, "portfolio/interest-history") => 50,
         (&Method::GET, "portfolio/negative-balance-exchange-record") => 100,
-        (&Method::GET, "um/order/asyn" | "um/trade/asyn" | "um/income/asyn") => 1_500,
-        (&Method::GET, "um/order/asyn/id" | "um/trade/asyn/id" | "um/income/asyn/id") => 10,
+        (&Method::GET, _) if papi_creates_download(path) => 1_500,
+        (&Method::GET, _) if path.strip_suffix("/id").is_some_and(papi_creates_download) => 10,
         (
             &Method::GET,
             "um/account" | "um/accountConfig" | "um/symbolConfig" | "um/positionRisk",
@@ -158,11 +166,12 @@ pub(crate) fn request_weight_papi(method: &Method, path: &str, query: &str) -> u
             | "margin/orderList",
         ) => 5,
         (&Method::GET, "margin/marginInterestHistory" | "margin/forceOrders") => 1,
-        (&Method::GET, "um/allOrders" | "um/algo/allAlgoOrders") => 5,
+        (&Method::GET, "um/allOrders" | "um/algo/allAlgoOrders" | "cm/algo/allAlgoOrders") => 5,
         (&Method::GET, "um/leverageBracket" | "cm/leverageBracket" | "cm/positionRisk") => 1,
         (
             &Method::GET,
             "um/algo/algoOrder"
+            | "cm/algo/algoOrder"
             | "um/order"
             | "um/openOrder"
             | "um/orderAmendment"
@@ -177,6 +186,7 @@ pub(crate) fn request_weight_papi(method: &Method, path: &str, query: &str) -> u
             "um/openOrders"
             | "cm/openOrders"
             | "um/algo/openAlgoOrders"
+            | "cm/algo/openAlgoOrders"
             | "cm/conditional/allOrders"
             | "cm/conditional/openOrders",
         ) => {
@@ -221,12 +231,31 @@ pub(crate) fn request_weight_papi(method: &Method, path: &str, query: &str) -> u
     }
 }
 
+/// Matches history download creation paths with or without the `/papi/v1` prefix.
+pub(crate) fn papi_creates_download(path: &str) -> bool {
+    let path = path
+        .strip_prefix("/papi/v1/")
+        .or_else(|| path.strip_prefix('/'))
+        .unwrap_or(path);
+
+    matches!(
+        path,
+        "um/order/asyn"
+            | "um/trade/asyn"
+            | "um/income/asyn"
+            | "cm/order/asyn"
+            | "cm/trade/asyn"
+            | "cm/income/asyn"
+    )
+}
+
 pub(crate) fn depth_weight_spot(limit: u32) -> u32 {
     match limit {
         ..=100 => 5,
         101..=500 => 25,
         501..=1000 => 50,
-        _ => 250,
+        1001..=5000 => 250,
+        _ => 500,
     }
 }
 
@@ -273,15 +302,23 @@ mod tests {
     use rstest::rstest;
 
     use super::*;
+    use crate::common::consts::{BINANCE_SPOT_DEPTH_MAX, BINANCE_US_SPOT_DEPTH_MAX};
 
     #[rstest]
     #[case("ping", "", 1)]
     #[case("time", "", 1)]
     #[case("exchangeInfo", "", 20)]
     #[case("depth", "", 5)]
+    #[case("depth", "limit=1", 5)]
+    #[case("depth", "limit=100", 5)]
     #[case("depth", "symbol=BTCUSDT&limit=101", 25)]
+    #[case("depth", "limit=500", 25)]
     #[case("depth", "limit=501", 50)]
+    #[case("depth", "limit=1000", 50)]
     #[case("depth", "limit=1001", 250)]
+    #[case("depth", "limit=5000", 250)]
+    #[case("depth", "limit=5001", 500)]
+    #[case("depth", "limit=7500", 500)]
     #[case("trades", "limit=1", 25)]
     #[case("aggTrades", "limit=1000", 4)]
     #[case("klines", "limit=1000", 2)]
@@ -301,7 +338,21 @@ mod tests {
     #[case("myTrades", "symbol=BTCUSDT", 20)]
     #[case("myTrades", "symbol=BTCUSDT&orderId=42", 5)]
     fn test_request_weight_spot(#[case] path: &str, #[case] query: &str, #[case] weight: u32) {
-        assert_eq!(request_weight_spot(&Method::GET, path, query), weight);
+        assert_eq!(
+            request_weight_spot(&Method::GET, path, query, BINANCE_SPOT_DEPTH_MAX),
+            weight
+        );
+    }
+
+    #[rstest]
+    #[case("limit=5000", 250)]
+    #[case("limit=5001", 250)]
+    #[case("limit=7500", 250)]
+    fn test_request_weight_spot_us_depth(#[case] query: &str, #[case] weight: u32) {
+        assert_eq!(
+            request_weight_spot(&Method::GET, "depth", query, BINANCE_US_SPOT_DEPTH_MAX),
+            weight
+        );
     }
 
     #[rstest]
@@ -316,7 +367,7 @@ mod tests {
         let query = serde_urlencoded::to_string([("symbols", symbols)]).unwrap();
 
         assert_eq!(
-            request_weight_spot(&Method::GET, "ticker/24hr", &query),
+            request_weight_spot(&Method::GET, "ticker/24hr", &query, BINANCE_SPOT_DEPTH_MAX),
             weight
         );
     }
@@ -329,7 +380,10 @@ mod tests {
     #[case(Method::DELETE, "openOrders")]
     #[case(Method::PUT, "userDataStream")]
     fn test_spot_write_weight(#[case] method: Method, #[case] path: &str) {
-        assert_eq!(request_weight_spot(&method, path, ""), 1);
+        assert_eq!(
+            request_weight_spot(&method, path, "", BINANCE_SPOT_DEPTH_MAX),
+            1
+        );
     }
 
     #[rstest]
@@ -459,6 +513,15 @@ mod tests {
     #[case(Method::GET, "/papi/v1/um/order/asyn/id", "", 10)]
     #[case(Method::GET, "/papi/v1/um/trade/asyn/id", "", 10)]
     #[case(Method::GET, "/papi/v1/um/income/asyn/id", "", 10)]
+    #[case(Method::GET, "/papi/v1/cm/order/asyn", "", 1_500)]
+    #[case(Method::GET, "/cm/trade/asyn", "", 1_500)]
+    #[case(Method::GET, "cm/income/asyn", "", 1_500)]
+    #[case(Method::GET, "/papi/v1/cm/order/asyn/id", "", 10)]
+    #[case(Method::GET, "/cm/trade/asyn/id", "", 10)]
+    #[case(Method::GET, "cm/income/asyn/id", "", 10)]
+    #[case(Method::GET, "/papi/v2/cm/order/asyn", "", 1)]
+    #[case(Method::GET, "papi/v1/cm/order/asyn", "", 1)]
+    #[case(Method::POST, "/papi/v1/cm/order/asyn", "", 1)]
     #[case(Method::GET, "/papi/v1/margin/allOrderList", "", 100)]
     #[case(Method::GET, "/papi/v1/margin/allOrders", "", 100)]
     #[case(Method::GET, "/papi/v1/margin/marginLoan", "", 10)]

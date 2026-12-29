@@ -36,7 +36,8 @@ use nautilus_binance::{
             query::{AccountInfoParams, DepthParams},
         },
         sbe::spot::{
-            SBE_SCHEMA_ID, SBE_SCHEMA_VERSION, self_trade_prevention_mode::SelfTradePreventionMode,
+            SBE_SCHEMA_ID, SBE_SCHEMA_VERSION, order_status::OrderStatus as SbeOrderStatus,
+            self_trade_prevention_mode::SelfTradePreventionMode,
         },
     },
 };
@@ -253,6 +254,26 @@ pub(super) fn build_single_order_response(
     price: i64,
     qty: i64,
 ) -> Vec<u8> {
+    build_single_order_response_with_execution(
+        order_id,
+        symbol,
+        client_order_id,
+        price,
+        qty,
+        0,
+        SbeOrderStatus::PartiallyFilled,
+    )
+}
+
+pub(super) fn build_single_order_response_with_execution(
+    order_id: i64,
+    symbol: &str,
+    client_order_id: &str,
+    price: i64,
+    qty: i64,
+    executed_qty: i64,
+    status: SbeOrderStatus,
+) -> Vec<u8> {
     let header = create_sbe_header(ORDER_BLOCK_LENGTH, ORDER_TEMPLATE_ID);
     let mut buf = Vec::new();
     buf.extend_from_slice(&header);
@@ -263,9 +284,10 @@ pub(super) fn build_single_order_response(
     buf.extend_from_slice(&i64::MIN.to_le_bytes()); // order_list_id (None)
     buf.extend_from_slice(&price.to_le_bytes()); // price_mantissa
     buf.extend_from_slice(&qty.to_le_bytes()); // orig_qty
-    buf.extend_from_slice(&0_i64.to_le_bytes()); // executed_qty
-    buf.extend_from_slice(&0_i64.to_le_bytes()); // cummulative_quote_qty
-    buf.push(1); // status (NEW)
+    buf.extend_from_slice(&executed_qty.to_le_bytes());
+    let quote_qty = price.checked_mul(executed_qty).unwrap();
+    buf.extend_from_slice(&quote_qty.to_le_bytes());
+    buf.push(status.into());
     buf.push(1); // time_in_force (GTC)
     buf.push(1); // order_type (LIMIT)
     buf.push(1); // side (BUY)
@@ -661,6 +683,7 @@ struct TestServerState {
     request_count: Arc<parking_lot::Mutex<usize>>,
     rate_limit_after: usize,
     cancel_replace_params: Arc<parking_lot::Mutex<Option<HashMap<String, String>>>>,
+    new_order_params: Arc<parking_lot::Mutex<Option<HashMap<String, String>>>>,
 }
 
 impl TestServerState {
@@ -669,6 +692,7 @@ impl TestServerState {
             request_count: Arc::new(parking_lot::Mutex::new(0)),
             rate_limit_after: limit,
             cancel_replace_params: Arc::default(),
+            new_order_params: Arc::default(),
         }
     }
 
@@ -1128,6 +1152,7 @@ fn create_router(state: Arc<TestServerState>) -> Router {
                             .get("newClientOrderId")
                             .cloned()
                             .unwrap_or_else(|| "test-order-1".to_string());
+                        *state.new_order_params.lock() = Some(params);
                         sbe_response(build_new_order_response(
                             99999,
                             &symbol,
@@ -2068,9 +2093,17 @@ async fn test_domain_request_fill_reports() {
 }
 
 #[rstest]
+#[case::no_display_qty(None, None)]
+#[case::below_quantity(Some("0.04"), Some("0.04"))]
+#[case::equal_to_quantity(Some("0.1"), None)]
+#[case::above_quantity(Some("0.2"), None)]
 #[tokio::test]
-async fn test_domain_submit_order() {
-    let addr = start_test_server(Arc::new(TestServerState::default())).await;
+async fn test_domain_submit_order(
+    #[case] display_qty: Option<&str>,
+    #[case] expected_iceberg_qty: Option<&str>,
+) {
+    let state = Arc::new(TestServerState::default());
+    let addr = start_test_server(state.clone()).await;
     let base_url = format!("http://{addr}");
 
     let client = create_domain_client_with_instruments(
@@ -2096,14 +2129,20 @@ async fn test_domain_submit_order() {
             None,
             false,
             false,
-            None,
+            display_qty.map(Quantity::from),
             true,
         )
         .await
         .unwrap();
 
+    let params = state.new_order_params.lock().take().unwrap();
     assert_eq!(report.venue_order_id, VenueOrderId::from("99999"));
     assert_eq!(report.client_order_id, Some(client_order_id));
+    assert_eq!(params["quantity"], "0.1");
+    assert_eq!(
+        params.get("icebergQty").map(String::as_str),
+        expected_iceberg_qty
+    );
 }
 
 #[rstest]

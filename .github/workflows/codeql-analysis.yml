@@ -22,7 +22,7 @@ jobs:
         language: ["python", "rust"]
     steps:
       # https://github.com/step-security/harden-runner
-      - uses: step-security/harden-runner@aebdcf6156ab6691adf63218240e476564a1ed4c # v2.23.0
+      - uses: step-security/harden-runner@a0aec960f8e7f7f2a0335a089fb53d28a4bedeab # v2.24.0
         with:
           egress-policy: ${{ vars.STEP_SECURITY_EGRESS_POLICY || 'block' }}
           allowed-endpoints: >-
@@ -61,10 +61,11 @@ jobs:
 
       - name: Initialize CodeQL
         # https://github.com/github/codeql-action
-        uses: github/codeql-action/init@1bd86f2fdb4b86187fa4059f16f31a3202acc9ea # v4.39.4
+        uses: github/codeql-action/init@819595899d1cfe1cc8699600736abce75d59edb3 # v4.39.6
         with:
           languages: ${{ matrix.language }}
-          # Pin 2.26.3 because CodeQL 2.26.4 severely regresses Rust analysis time:
+          # Pin 2.26.3 to keep Rust analysis near 15 minutes. Later bundles take up to 3 hours
+          # because they expand macros that 2.26.3 skips, so this pin reports fewer Rust findings:
           # https://github.com/github/codeql/issues/22463
           tools: >-
             https://github.com/github/codeql-action/releases/download/codeql-bundle-v2.26.3/codeql-bundle-linux64.tar.zst
@@ -75,8 +76,8 @@ jobs:
       - name: Autobuild
         if: matrix.language == 'rust'
         # https://github.com/github/codeql-action
-        uses: github/codeql-action/autobuild@1bd86f2fdb4b86187fa4059f16f31a3202acc9ea # v4.39.4
+        uses: github/codeql-action/autobuild@819595899d1cfe1cc8699600736abce75d59edb3 # v4.39.6
 
       - name: Perform CodeQL Analysis
         # https://github.com/github/codeql-action
-        uses: github/codeql-action/analyze@1bd86f2fdb4b86187fa4059f16f31a3202acc9ea # v4.39.4
+        uses: github/codeql-action/analyze@819595899d1cfe1cc8699600736abce75d59edb3 # v4.39.6

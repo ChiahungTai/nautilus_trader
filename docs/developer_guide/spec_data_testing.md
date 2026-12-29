@@ -1,7 +1,7 @@
 # Data Testing Spec
 
 Use this test matrix to validate adapter data functionality with the Rust `DataTester` actor. Python exposes
-it as a built-in actor configured through `nautilus_trader.testkit.DataTesterConfig`. Rust code imports it
+it as `nautilus_trader.testkit.DataTester`, configured through `DataTesterConfig`. Rust code imports it
 from `nautilus_testkit::testers`. Cases use prefixed IDs (for example, TC-D01) and are grouped by
 functionality.
 
@@ -28,19 +28,23 @@ Before running data tests:
 **Python node setup**:
 
 Use `nautilus_trader.live.LiveNode`. Call `LiveNode.builder(...)` when you need to
-register adapter client factories before the node is built.
+register adapter client factories before the node is built. Use the tester's `ClientId` value
+as the registration name. Custom Python clients require an explicit name. With a native factory,
+`add_data_client(None, adapter_data_client_factory, data_client_config)` uses the factory name.
+If you specify a tester `client_id`, its value must match the resolved name.
 
 ```python
 from nautilus_trader.common import Environment
 from nautilus_trader.config import LiveDataEngineConfig
 from nautilus_trader.live import LiveNode
 from nautilus_trader.model import TraderId
+from nautilus_trader.testkit import DataTester
 from nautilus_trader.testkit import DataTesterConfig
 
 node = (
     LiveNode.builder("TESTER-001", TraderId("TESTER-001"), Environment.SANDBOX)
     .with_data_engine_config(LiveDataEngineConfig(time_bars_build_with_no_updates=False))
-    .add_data_client(None, adapter_data_client_factory, data_client_config)
+    .add_data_client(client_id.value, adapter_data_client_factory, data_client_config)
     .build()
 )
 
@@ -49,8 +53,8 @@ tester_config = DataTesterConfig(
     instrument_ids=[instrument_id],
     subscribe_quotes=True,
 )
-node.add_builtin_actor("DataTester", tester_config)
-# Register remaining components, then start or run
+node.add_actor(DataTester(tester_config))
+# Register remaining components, then call node.run() or await node.run_async()
 ```
 
 **Rust node setup** (reference: `crates/adapters/{adapter}/examples/node_data_tester.rs`):
@@ -80,8 +84,9 @@ or microseconds.
   pass: that is coarse precision, not a scale error.
 - Live stream `ts_event` should be near wall-clock time for the session. Historical
   request results may be older and still valid if the scale is nanoseconds.
-- `ts_init` is the local clock when Nautilus created the object. Small `ts_event` >
-  `ts_init` skew is possible when the venue clock is ahead.
+- For live data, `ts_init` records when Nautilus created the object. Small `ts_event` >
+  `ts_init` skew is possible when the venue clock is ahead. For historical rows, follow the
+  [replay timestamp rules](adapters.md#historical-market-data-timestamps).
 
 `DataTester` warns when `ts_event` or `ts_init` fails the scale check on these data types, including
 historical batches of each:
@@ -94,6 +99,40 @@ historical batches of each:
 
 It does not check reconstructed books in `on_book`. Treat a warning as a failure for the case that
 produced the message.
+
+---
+
+## Historical request validation
+
+A request can return the expected number of rows from the wrong time window. With `log_data` enabled,
+`DataTester` logs the count and up to five rows per historical batch. It also supplies a default start
+time when you omit `request_start`.
+
+Run the check on a node with no registered catalogs. A catalog can supply the rows itself, and the
+catalog query planner can fill in omitted bounds. Use a custom actor to test requests without a
+start time and to capture every batch. Verify that the adapter receives the intended request.
+
+In `on_data_response`, check both `completed` and `failure_reason`. A failed request can still deliver
+partial data through the typed callbacks. Even a successful completion does not prove that the source
+covered the whole range.
+
+1. Determine the reference window from the request and the adapter's documented defaults for omitted
+   bounds. For example, an adapter can look back a fixed number of bars from `end` when you omit `start`.
+1. Query the venue independently for the same instrument and data type. Use a fixed window of finalized
+   data and collect all pages for that window, including any extra rows from rounded query bounds.
+1. Apply the time bounds and the effective limit (including any default) in the documented order.
+   Check whether the limit keeps the earliest or latest rows. If the venue limits a wider time window
+   before the adapter filters to the exact bounds, rows outside the requested window can consume the limit.
+1. Compare the full ordered result with the actor's rows. For trades, check IDs, timestamps, prices,
+   and sizes. For bars, check the bar type, timestamps, and OHLCV values.
+1. Repeat at the [historical request boundaries](adapters.md#historical-request-boundaries) you can
+   reproduce with stable data. If the venue limits access to older rows, report which part of the window
+   you could verify.
+
+For example, suppose the adapter selects the latest bars by close time. Request five one-second bars
+through an inclusive end of `12:00:05`. If the venue has a finalized bar for each second, expect closes
+from `12:00:01` through `12:00:05`. Five consecutive bars ending at `11:59:21` fail this check even if
+every OHLCV value is valid.
 
 ---
 
@@ -117,8 +156,9 @@ place orders during this validation. A **dark book** is a subscribed book that n
   is an empty snapshot.
 - An incremental group carries neither `F_SNAPSHOT` nor `Clear`, and follows a snapshot.
 - Each incremental group's sequence exceeds the previous one when the venue sequence is monotonic within a
-  snapshot episode. OKX `seqId` can reset. Polymarket, Hyperliquid, Betfair, AX Exchange, and Coinbase books
-  carry no venue sequence. Thus, the checkers for all these venues skip this rule and rely on the oracle.
+  snapshot episode. OKX `seqId` can reset. Polymarket checks NEX sequences internally and emits deltas with
+  `sequence` 0. Hyperliquid, Betfair, AX Exchange, and Coinbase books carry no venue sequence. The checkers
+  for these venues skip this rule and rely on the oracle.
 - A book emits nothing after its unsubscribe settles.
 
 ### Validation levels
@@ -286,11 +326,11 @@ mismatch as a gap. This catches corruption that sequence checks miss, without an
 
 - **Kraken**: Validates the CRC32 checksum on each Spot L2 `book` and L3 message when
   `validate_l2_checksum` and `validate_l3_checksum` are enabled, both the default.
-- **Polymarket**: Rejects snapshot hash mismatches when all hash inputs are available. Snapshots with
-  missing inputs and incremental updates remain unverified and do not trigger hash recovery.
-  Missing depth can remain undetected until a fresh snapshot. See
-  [book snapshot validation](../integrations/polymarket.md#book-snapshot-validation)
-  and [price change bursts](../integrations/polymarket.md#price-change-bursts).
+- **Polymarket**: Rejects non-empty snapshot hash mismatches when all inputs are available. Snapshots
+  with missing inputs and incremental updates remain unverified. On the legacy feed, missing depth
+  can remain undetected until a fresh snapshot. See
+  [book snapshot validation](../integrations/polymarket.md#book-snapshot-validation) and
+  [market feed sequencing](../integrations/polymarket.md#market-feed-sequencing).
 - **OKX**: `books` frames carry a zero `checksum`, so verification relies on the oracle instead.
 
 ---
@@ -316,7 +356,7 @@ Verify instrument loading and subscription before testing market data streams.
 | ------------------ | --------------------------------------------------------------------------------------------- |
 | **Prerequisite**   | Adapter connected.                                                                            |
 | **Action**         | DataTester requests all instruments for the venue on start.                                   |
-| **Event sequence** | `on_instruments` callback receives instrument list.                                           |
+| **Event sequence** | The actor calls `on_instrument` once per instrument in the response.                          |
 | **Pass criteria**  | At least one instrument received. Each has valid symbol, price precision, and size increment. |
 | **Skip when**      | Never.                                                                                        |
 
@@ -370,24 +410,30 @@ DataTesterConfig::builder()
 
 ### TC-D03: Load specific instrument
 
-| Field              | Value                                                                                  |
-| ------------------ | -------------------------------------------------------------------------------------- |
-| **Prerequisite**   | Adapter connected.                                                                     |
-| **Action**         | Load a specific instrument by `InstrumentId` via the instrument provider.              |
-| **Event sequence** | Instrument available in cache after load.                                              |
-| **Pass criteria**  | Instrument loaded with correct ID, price precision, size increment, and trading rules. |
-| **Skip when**      | Never.                                                                                 |
+| Field              | Value                                                                                   |
+| ------------------ | --------------------------------------------------------------------------------------- |
+| **Prerequisite**   | Adapter connected. Target instrument absent from the provider store and engine cache.   |
+| **Action**         | Load a specific instrument by `InstrumentId` via the instrument provider.               |
+| **Event sequence** | The provider stores the instrument. The data client sends it to the engine for caching. |
+| **Pass criteria**  | Instrument loaded with correct ID, price precision, size increment, and trading rules.  |
+| **Skip when**      | Never.                                                                                  |
 
 **Considerations**:
 
-- This tests the instrument provider's `load` / `load_async` method directly.
-- Verify the instrument is cached and available via `self.cache.instrument(instrument_id)`.
+- In Python, call `await provider.load_async(instrument_id)` or await the task that a client-bound
+  provider returns from `load(instrument_id)`.
+- In Rust, follow the adapter's provider API. The shared `InstrumentProvider` trait uses
+  `provider.load(&instrument_id, None).await?`. Coinbase takes a venue product ID instead,
+  as in `provider.load(product_id).await?` for a `&str`.
+- Check the provider's own store after the load completes.
+- To check the engine cache, have the data client send the instrument to the engine. After the
+  engine processes it, verify that `self.cache.instrument(instrument_id)` returns the instrument.
 
 ---
 
 ## Group 2: Order book
 
-Test order book subscription modes and snapshot requests.
+Test order book subscriptions, snapshot requests, and historical delta requests.
 
 | TC     | Name                       | Description                         | Skip when         |
 | ------ | -------------------------- | ----------------------------------- | ----------------- |
@@ -507,7 +553,7 @@ DataTesterConfig::builder()
 | ------------------ | ------------------------------------------------------------- |
 | **Prerequisite**   | Adapter connected, instrument loaded.                         |
 | **Action**         | DataTester requests a one-time order book snapshot.           |
-| **Event sequence** | Book snapshot received via historical data callback.          |
+| **Event sequence** | The actor receives the snapshot in `on_book`.                 |
 | **Pass criteria**  | Snapshot contains bid/ask levels with valid prices and sizes. |
 | **Skip when**      | Adapter does not support book snapshot requests.              |
 
@@ -570,9 +616,12 @@ DataTesterConfig::builder()
     .build()?
 ```
 
-`DataTesterConfig` exposes `request_book_deltas`, but `DataTester` does not issue that historical
-request. Test an adapter's historical book delta support through a custom actor until the tester
-implements the request path.
+### Request historical book deltas
+
+For adapters that support historical book deltas, enable `request_book_deltas` to request them on
+startup for each configured instrument. This request works independently of live subscriptions.
+With `log_data` enabled, the tester logs the count and up to five deltas per historical batch.
+Only live subscription deltas update the tester's managed book.
 
 ---
 
@@ -1037,7 +1086,7 @@ DataTesterConfig::builder()
 | Field              | Value                                                               |
 | ------------------ | ------------------------------------------------------------------- |
 | **Prerequisite**   | Adapter connected, option instruments loaded for the series.        |
-| **Action**         | DataTester subscribes to option chain snapshots for a series.       |
+| **Action**         | A custom actor subscribes to option chain snapshots for a series.   |
 | **Event sequence** | `OptionChainSlice` snapshots received in `on_option_chain`.         |
 | **Pass criteria**  | Chain snapshot contains greeks for instruments matching the series. |
 | **Skip when**      | Adapter does not support option chain subscriptions.                |
@@ -1048,8 +1097,8 @@ DataTesterConfig::builder()
   quote and greeks subscriptions internally.
 - Dynamic strike ranges require an ATM price before instrument subscriptions begin. The
   DataEngine requests an initial reference price and otherwise waits for live option Greeks.
-- Not yet configurable via `DataTesterConfig`. Requires manual actor setup with `subscribe_option_chain` and
-  an `OptionSeriesId`.
+- `DataTesterConfig` has no option chain setting. Call `subscribe_option_chain` with the
+  `OptionSeriesId` and strike range from your actor.
 
 ---
 
@@ -1232,13 +1281,13 @@ Cover these overlaps:
 ## DataTester configuration reference
 
 The Python constructor accepts the parameters below. Defaults are resolved values after construction.
-Historical quote, trade, and bar requests default to a one-hour lookback. Funding rate requests default to
-seven days. Set `request_start` and `request_end` to choose a historical window, and `request_limit` to cap
-records per request. Use timezone-aware datetimes. An unset start uses the default lookback before
-`request_end`, or before now when the end is unset. These settings apply to quotes, trades, bars, and funding
-rates. The start must not be later than the end.
+Historical book delta, quote, trade, and bar requests default to a one-hour lookback. Funding rate
+requests default to seven days. Use timezone-aware datetimes for `request_start` and `request_end`.
+An unset start uses the default lookback before `request_end`, or before now when the end is unset.
+Both bounds must be at or before the actor's current time, and the start must be at or before the end.
+Set `request_limit` to include a record limit in the request.
 
-| Parameter                     | Type                 | Default  | Affects groups  |
+| Parameter                     | Type                 | Default  | Affected groups |
 | ----------------------------- | -------------------- | -------- | --------------- |
 | `actor_id`                    | `ActorId?`           | `None`   | All             |
 | `client_id`                   | `ClientId?`          | `None`   | All             |
@@ -1260,14 +1309,14 @@ rates. The start must not be later than the end.
 | `can_unsubscribe`             | `bool`               | `True`   | 9               |
 | `request_instruments`         | `bool`               | `False`  | 1               |
 | `request_book_snapshot`       | `bool`               | `False`  | 2               |
-| `request_book_deltas`         | `bool`               | `False`  | Not implemented |
+| `request_book_deltas`         | `bool`               | `False`  | 2               |
 | `request_quotes`              | `bool`               | `False`  | 3               |
 | `request_trades`              | `bool`               | `False`  | 4               |
 | `request_bars`                | `bool`               | `False`  | 5               |
 | `request_funding_rates`       | `bool`               | `False`  | 6               |
-| `request_start`               | `datetime?`          | `None`   | 3, 4, 5, 6      |
-| `request_end`                 | `datetime?`          | `None`   | 3, 4, 5, 6      |
-| `request_limit`               | `PositiveInt?`       | `None`   | 3, 4, 5, 6      |
+| `request_start`               | `datetime?`          | `None`   | 2, 3, 4, 5, 6   |
+| `request_end`                 | `datetime?`          | `None`   | 2, 3, 4, 5, 6   |
+| `request_limit`               | `PositiveInt?`       | `None`   | 2, 3, 4, 5, 6   |
 | `book_type`                   | `BookType`           | `L2_MBP` | 2               |
 | `book_depth`                  | `PositiveInt?`       | `None`   | 2               |
 | `book_interval_ms`            | `PositiveInt`        | `1000`   | 2               |
@@ -1280,7 +1329,7 @@ rates. The start must not be later than the end.
 
 The Rust builder also exposes these parameters:
 
-| Parameter          | Type      | Default | Affects groups |
-| ------------------ | --------- | ------- | -------------- |
-| `subscribe_params` | `Params?` | `None`  | 9              |
-| `request_params`   | `Params?` | `None`  | 9              |
+| Parameter          | Type      | Default | Affected groups |
+| ------------------ | --------- | ------- | --------------- |
+| `subscribe_params` | `Params?` | `None`  | 9               |
+| `request_params`   | `Params?` | `None`  | 9               |

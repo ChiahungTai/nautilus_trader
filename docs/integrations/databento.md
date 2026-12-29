@@ -818,6 +818,26 @@ anchor, the client buffers replayed MBO deltas and drops replayed MBO trades. It
 non-snapshot `F_LAST` boundary has a `ts_recv` later than the session start time. If that record carries a
 live delta, the client includes it in the same batch as the replayed deltas.
 
+For CME Globex (`GLBX.MDP3`), an order that is modified at the same price loses its place in the queue when
+its new size exceeds what was left after the fills in the same match event. This covers size increases and
+iceberg refills. The DBN loader, historical client, and live client emit such a modify as a `Delete`
+followed by an `Add`, so the L3 book moves the order to the back of its price level. Only the `Add` can
+carry `F_LAST`, which keeps the pair in one event.
+
+All other modifies remain an `Update`, as do those in other datasets and in snapshots. If an order's `Add`
+was not received, its first modify also remains an `Update`, as its earlier size is unknown. Reload any
+`GLBX.MDP3` deltas saved with an earlier version to apply this rule.
+
+Replay these deltas as complete events. `BacktestNode` does this by default, as described in
+[order book delta replay](../concepts/backtesting/apis-and-runs.md#order-book-delta-replay). If the deltas are
+replayed one at a time, by passing loader output directly to `BacktestEngine.add_data()` or by setting
+`batch_deltas=False`, the matching engine runs between the `Delete` and the `Add`. When the order is the only
+one at the best price, the best price moves briefly, which can fill orders that should not fill. To use
+`BacktestEngine` directly, first group the deltas of each event into one `OrderBookDeltas`.
+
+When one trade refills two icebergs at the same price, the order of the modify records does not give their new
+queue order, so their positions in the book can differ from those at CME.
+
 ### MBP-1 (market by price, top-of-book)
 
 MBP-1 represents top-of-book quotes and trades. Some messages carry trade data.
@@ -1085,6 +1105,47 @@ and point `publishers_filepath` at the local copy.
 Use `DatabentoDataClientConfig` with `DatabentoDataClientFactory`. The current
 [Python example](https://github.com/nautechsystems/nautilus_trader/blob/develop/examples/live/databento/data_tester.py)
 shows the complete `LiveNode.builder(...)` configuration.
+
+Historical requests fail on HTTP redirects. If `historical_base_url` points to a reverse proxy,
+configure the proxy to answer requests directly over HTTPS.
+
+### SSH forwarding for Live connections
+
+The [Databento Live Raw API](https://databento.com/docs/api-live?lang=raw) uses plain TCP. Its
+challenge-response verifies the client. The Live protocol provides no gateway identity check or
+stream integrity protection.
+
+For a factory-backed data client, set `live_gateway_addr` to a loopback SSH forward. Run the
+client and forward on a trusted host where only trusted processes can bind the forward's port.
+Use a trusted relay with [private connectivity to Databento](https://databento.com/docs/architecture/dedicated-connectivity-guide).
+Use `PermitOpen` in the relay's `sshd_config` to limit the account's local TCP forwards to the
+dataset's gateway host and port. Block public egress for Databento Live traffic from both hosts.
+Databento cloud interconnects can fall back to public routing when the private route fails.
+
+For a `GLBX.MDP3` forward, put the independently verified key for `relay.example.net` in
+`./relay_known_hosts`. The command below uses that file.
+
+```bash
+ssh -F none -NT \
+  -o StrictHostKeyChecking=yes \
+  -o UserKnownHostsFile=./relay_known_hosts \
+  -o GlobalKnownHostsFile=none \
+  -o UpdateHostKeys=no \
+  -o ExitOnForwardFailure=yes \
+  -L 127.0.0.1:13100:glbx-mdp3.lsg.databento.com:13000 feed@relay.example.net
+```
+
+Before starting the forward or the adapter, confirm that `127.0.0.1:13100` is unused. Run the
+command with `UserKnownHostsFile` pointing to a separate file that contains a mismatched relay key.
+Confirm that SSH reports a host-key verification failure and the local port stays closed. Then
+start the forward with the verified key and check that it carries no traffic to Databento when
+the private route is unavailable.
+
+Set `live_gateway_addr="127.0.0.1:13100"` on the client for `GLBX.MDP3`. The setting applies to
+all subscriptions on that client, so configure one data client per forwarded dataset.
+
+Keep SSH running independently of the adapter. On disconnect, the adapter
+[retries the same address](#reconnection-strategy).
 
 ### Connection stability
 

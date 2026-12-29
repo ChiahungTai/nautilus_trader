@@ -275,7 +275,7 @@ For a new or changed runner, verify discovery, filtering, and scenario/step fail
 Temporarily use a wrong expectation, an unmatched step, and an empty filter to confirm each exits
 nonzero. Restore valid scenarios and filter settings afterward. Count scenarios from Cucumber's
 summary; nextest reports each Gherkin suite as one test. See
-[running the startup scenarios](#gherkin-startup-reconciliation-scenarios) for commands and tag filtering.
+[running the startup scenarios](#gherkin-reconciliation-scenarios) for commands and tag filtering.
 
 The [Cucumber example-mapping guide](https://cucumber.io/docs/bdd/example-mapping/) describes how to
 develop rules and examples. The [Gherkin reference](https://cucumber.io/docs/gherkin/reference/)
@@ -318,6 +318,32 @@ Performance tests help evolve performance-critical components.
 Run tests with [pytest](https://docs.pytest.org), our primary test runner.
 Use parametrized tests and fixtures (e.g., `@pytest.mark.parametrize`) to avoid repetitive code and improve clarity.
 
+## Live callback soak tests
+
+Before releasing runtime changes that affect live callback scheduling, fan-out, or storage, run a soak
+test alongside the [deterministic callback tests](callback_dispatch.md#integration-requirements) and
+[benchmarks](benchmarking.md).
+
+1. Exercise each affected callback route on a live node for several hours. Use market data alone when
+   it covers those routes. For execution callbacks, use scripted events or a sandbox execution client.
+1. Repeat periods of steady traffic, high fan-out, and reduced load. Include nested publications
+   that span multiple [drain passes](callback_dispatch.md#live-running-loops).
+1. Sample [runner metrics](../concepts/live.md#rust-live-runner-metrics) at regular intervals. Record
+   input rates, expected and completed callback deliveries, delivery latency, and resident memory.
+1. After warm-up, compare periods with similar input rates and fan-out. Check whether channel queues
+   drain after bursts and whether latency, memory use, and time per drain stabilize across cycles.
+1. Stop the input and let pending work finish. Verify that completed deliveries match the expected count.
+   Investigate discrepancies or sustained degradation before release.
+
+The runner counts and times only drain passes at the start of a loop iteration that deliver callbacks
+or return a dispatch error. Use `RunnerMetricsDelta` to compare successive snapshots.
+
+- Divide `callback_drain_busy_ns` by `elapsed_ns` for the fraction of the interval spent in those passes.
+- Divide `callback_drain_busy_ns` by `callback_drains` for the mean time per measured pass. A single
+  pass can deliver many callbacks.
+
+Skip each calculation when its denominator is zero.
+
 ## Running tests
 
 CI runs `scripts/ci/check_test_network.py` through `make test-scripts` to flag direct network calls
@@ -344,13 +370,14 @@ global Rust state conflicts. Use `make pytest` rather than invoking pytest direc
 `PYTEST_XDIST_AUTO_NUM_WORKERS` to change the worker count, for example
 `make pytest PYTEST_XDIST_AUTO_NUM_WORKERS=8`.
 
-To run on Python 3.15, first set the
-[environment variables](environment_setup.md#1-install-dependencies) that exclude documentation dependencies.
+To select Python 3.15, [set `UV_PYTHON=3.15`](environment_setup.md#1-install-dependencies) before
+running `make pytest`. The test target syncs development and test dependencies without the docs group.
 
-Local `make pytest` runs use the debug extension from `make build-debug`. CI tests a release wheel. Do not
-probe Rust panic paths in process in `python/tests/` with `pytest.raises(BaseException)` or similar broad
-catches. These tests can appear to pass against the debug build and abort the interpreter against the release
-wheel.
+Local `make pytest` runs use the debug extension from `make build-debug`. The `build` workflow tests
+a `ci-pr-wheel` build for untrusted pull requests and a release wheel otherwise. Release builds
+abort on panic. Do not probe Rust panic paths in process in `python/tests/` with
+`pytest.raises(BaseException)` or similarly broad catches. Such tests can pass in a debug build
+and abort the interpreter against a release wheel.
 
 For abort-prone PyO3 or FFI methods, verify the Python signature and parameter names, or isolate the
 call in a subprocess.
@@ -385,43 +412,43 @@ supported full-suite gate and is not guaranteed to pass. Plain `cargo test` rema
 doctests and focused tests known to work with the libtest runner.
 :::
 
-#### Gherkin startup reconciliation scenarios
+#### Gherkin reconciliation scenarios
 
-The live-node [feature file](https://github.com/nautechsystems/nautilus_trader/blob/develop/crates/live/tests/spec/features/startup_reconciliation.feature)
-describes startup reconciliation in Given/When/Then steps.
-The [Rust step definitions](https://github.com/nautechsystems/nautilus_trader/blob/develop/crates/live/tests/spec/main.rs) run the real node with scripted
-venue responses and observe recovered exposure inside the strategy's start callback.
+The [startup feature](https://github.com/nautechsystems/nautilus_trader/blob/develop/crates/live/tests/spec/features/reconciliation_startup.feature)
+exercises `start()` and `run()` with scripted venue responses. It checks what actors and strategies
+observe when they start, and whether replay after a restart preserves the recovered state.
 
-To display all scenarios and their steps, run:
+The [runtime feature](https://github.com/nautechsystems/nautilus_trader/blob/develop/crates/live/tests/spec/features/reconciliation_runtime.feature)
+drives individual runtime checks through the execution manager and applies their events through
+the execution engine. It checks the requests sent to scripted clients and the resulting order and
+position state. The tests control when each check runs and advance the clock for in-flight retries.
+Both features exercise the normal Tokio runtime. Deterministic simulation uses a separate test configuration.
 
-```bash
-CARGO_BUILD_JOBS=4 cargo test --locked -p nautilus-live --test spec --profile nextest \
-  startup_reconciliation -- --nocapture
-```
-
-To select the recovery scenarios, use Cucumber's tag filter:
-
-```bash
-CUCUMBER_FILTER_TAGS='@recovery' CARGO_BUILD_JOBS=4 \
-  cargo test --locked -p nautilus-live --test spec --profile nextest startup_reconciliation -- --nocapture
-```
-
-Nextest discovers the feature suite as one `startup_reconciliation` test. The `spec` target also
-contains a separate test for disposal after a panic; these commands select only the feature suite:
+Run both features and display their steps with Nextest.
 
 ```bash
 CARGO_BUILD_JOBS=4 NEXTEST_TEST_THREADS=2 \
   cargo nextest run --locked -p nautilus-live --test spec --cargo-profile nextest \
-  -E 'test(=startup_reconciliation)' --no-capture
+  -E 'test(=reconciliation_startup) | test(=runtime::reconciliation_runtime)' --no-capture
 ```
 
-The scenarios run sequentially on one runtime thread. A test guard disposes each node when it
-leaves scope, including during panic unwinding. Most successful scenarios request stop from the
-strategy start callback. The late-report and restart replay scenarios assert entry into `Running`.
-Restart replay uses two fresh nodes and carries the recovered orders and position into the second.
-Both `start()` and `run()` use the real execution manager, cache, and portfolio. Missing or ambiguous
-step bindings and failed assertions fail the suite. A filter that selects no scenarios also fails.
-This suite uses the normal runtime; it does not establish deterministic-simulation coverage.
+To select startup recovery scenarios, use Cucumber's tag filter.
+
+```bash
+CUCUMBER_FILTER_TAGS='@recovery' CARGO_BUILD_JOBS=4 \
+  cargo test --locked -p nautilus-live --test spec --profile nextest \
+  reconciliation_startup -- --exact --nocapture
+```
+
+Each feature runs its scenarios sequentially on a single runtime thread. Most successful startup
+scenarios request stop from the strategy's start callback. The late-report and restart replay
+scenarios assert that the node reaches `Running`. The closing-fill replay scenario copies recovered
+orders and position state from the first node into a fresh node before replaying the reports.
+Both startup entry points use the live execution manager, cache, and portfolio.
+
+A startup fixture guard disposes the live node when it leaves scope, including during panic unwinding.
+The `spec` target also has a separate test for that disposal path. Failed assertions, missing or
+ambiguous step bindings, and empty tag filters fail the feature.
 
 #### Rust doctests
 
@@ -451,9 +478,12 @@ make cargo-test EXTRA_FEATURES="nautilus-common/sbe hypersync"
 # Legacy shorthand for hypersync
 make cargo-test HYPERSYNC=true
 
-# Test specific crate with features
-make cargo-test-crate-nautilus-serialization FEATURES="sbe"
+# Run the serialization library tests with SBE as the only requested feature
+CARGO_BUILD_JOBS=4 NEXTEST_TEST_THREADS=2 cargo nextest run --locked -p nautilus-serialization --lib --features sbe
 ```
+
+`make cargo-test-crate-nautilus-serialization` runs the library tests with the feature list from
+`scripts/crate-test-features.sh`. The target ignores `FEATURES`.
 
 ### IDE integration
 
@@ -581,9 +611,9 @@ existing types are tested, so new types can follow the same pattern.
 | DataActor subscribe    | `crates/common/src/actor/tests.rs`          | Actor subscribes and receives data via typed publish.      |
 | DataActor unsubscribe  | `crates/common/src/actor/tests.rs`          | Actor stops receiving data after unsubscribe.              |
 | PyO3 actor dispatch    | `crates/common/src/python/actor.rs`         | Rust handler dispatches to Python `on_*` method.           |
-| Python Actor subscribe | `python/tests/unit/common/test_actor.py`    | Python actor subscribes. Command count increments.         |
-| Python Actor unsub     | `python/tests/unit/common/test_actor.py`    | Python actor unsubscribes. Subscription list clears.       |
-| Adapter live tests     | `docs/developer_guide/spec_data_testing.md` | Live data acceptance tests (DataTester).                   |
+| Python Actor subscribe | `python/tests/unit/common/test_actor.py`    | Subscribe signatures and registration requirements.        |
+| Python Actor unsub     | `python/tests/unit/common/test_actor.py`    | Unsubscribe signatures and registration requirements.      |
+| Adapter live tests     | `docs/developer_guide/spec_data_testing.md` | Live tests with DataTester or a custom actor.              |
 
 ### Coverage per data type
 
@@ -604,11 +634,12 @@ Use this as a checklist when adding a new type.
 | `InstrumentStatus`  | ✓      | ✓            | ✓             | ✓              | ✓            |
 | `InstrumentClose`   | ✓      | ✓            | ✓             | ✓              | ✓            |
 | `OptionGreeks`      | ✓      | ✓            | ✓             | ✓              | ✓            |
-| `OptionChainSlice`  | -      | ✓            | ✓             | ✓              | ✓            |
+| `OptionChainSlice`  | ✓      | ✓            | ✓             | ✓              | ✓            |
 | `CustomData`        | ✓      | ✓            | ✓             | ✓              | -            |
 
-`OptionChainSlice` is assembled by the DataEngine's `OptionChainManager` from per-instrument
-greeks and quote subscriptions. It does not have its own engine subscribe command.
+The DataEngine handles `SubscribeOptionChain` and `UnsubscribeOptionChain`. Its `OptionChainManager`
+assembles `OptionChainSlice` from per-instrument greeks and quotes. See the engine tests in
+`crates/data/tests/integration/engine/option_chain.rs`.
 
 ### Adding a new data type
 
@@ -625,17 +656,24 @@ When introducing a new data type, add tests at each layer:
    - Use the typed publish function (`msgbus::publish_<type>`), not `publish_any`,
      for types that use `TypedHandler` routing.
 
-1. **PyO3 actor dispatch** (`crates/common/src/python/actor.rs`):
-   - Add `dispatch_on_<type>` method that calls `py_self.call_method1("on_<type>", ...)`.
-   - Add `on_<type>` in the `DataActor` trait impl that calls the dispatch method.
-   - Add `#[pyo3(name = "on_<type>")]` method in the `#[pymethods]` block.
-   - Add `on_<type>` to `RustTestDataActor` wrapper and the inline Python test class.
-   - Add handler test and dispatch test.
+1. **PyO3 actor dispatch** (`crates/common/src/python/`):
+   - Register the payload, callback name, and Python conversion in `data_events!` in `delivery.rs`.
+   - In `actor.rs`, implement `on_<type>` on `PyDataActorInner` with `call_data_hook` and expose
+     the callback on `PyDataActor` with `#[pyo3(name = "on_<type>")]`.
+   - Add `"on_<type>"` to `TrackingActor.TRACKED_METHODS` in the inline Python test class.
+   - Extend `test_python_dispatch_typed_callback_matrix` for direct `on_<type>` calls and
+     `test_default_callback_during_exclusive_borrow` for the default callback.
+   - Extend `test_detached_data_event_runs_its_hook_without_actor_access` for both delivery modes.
+     Synchronous delivery calls `handle_<type>`. Queued Python delivery bypasses that handler
+     and dispatches through `DataDelivery`.
 
 1. **Python Actor** (`python/tests/unit/common/test_actor.py`):
-   - Add `test_subscribe_<type>` and `test_unsubscribe_<type>` tests.
-   - Assert `actor.subscribed_<type>()` returns expected entries after subscribe and
-     is empty after unsubscribe.
+   - Add the payload to the `sample_objects` fixture. Pair the callback name with its sample key
+     in `TYPED_CALLBACKS` and add the signature to `DATA_CALLBACK_SIGNATURES`.
+   - Add both subscription methods to `REGISTRATION_REQUIRED_SIGNATURES` and
+     `_subscription_registration_cases()`. Check that each method rejects an unregistered actor.
+   - In a registered actor test, verify that the callback receives the published value after
+     subscription and stops receiving it after unsubscription.
 
 1. **Documentation**: Add entries to `actors.md` callback table, `strategies.md` handler
    signatures, `adapters.md` subscribe method stubs, and `spec_data_testing.md` test cards.

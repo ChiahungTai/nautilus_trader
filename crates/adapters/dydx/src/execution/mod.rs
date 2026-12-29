@@ -1011,7 +1011,7 @@ impl DydxExecutionClient {
         self.session_tasks.begin_shutdown();
         self.ws_client.begin_shutdown();
         let shutdown_result = self.finish_shutdown().await;
-        self.core.set_disconnected();
+        self.core.clear_session_established();
         shutdown_result
     }
 
@@ -1273,7 +1273,7 @@ impl DydxExecutionClient {
 #[async_trait(?Send)]
 impl ExecutionClient for DydxExecutionClient {
     fn is_connected(&self) -> bool {
-        self.core.is_connected()
+        self.core.session_established()
     }
 
     fn client_id(&self) -> ClientId {
@@ -1341,7 +1341,7 @@ impl ExecutionClient for DydxExecutionClient {
         self.begin_pending_shutdown();
         self.ws_client.begin_shutdown();
         self.core.set_stopped();
-        self.core.set_disconnected();
+        self.core.clear_session_established();
         Ok(())
     }
 
@@ -2430,7 +2430,9 @@ impl ExecutionClient for DydxExecutionClient {
     async fn connect(&mut self) -> anyhow::Result<()> {
         self.subscribe_instruments();
 
-        if self.core.is_connected() && self.session_tasks.is_open() && self.pending_tasks.is_open()
+        if self.core.session_established()
+            && self.session_tasks.is_open()
+            && self.pending_tasks.is_open()
         {
             log::warn!("dYdX execution client already connected");
             return Ok(());
@@ -2557,7 +2559,7 @@ impl ExecutionClient for DydxExecutionClient {
             return Err(e);
         }
 
-        self.core.set_connected();
+        self.core.set_session_established();
         setup_guard.disarm();
         log::info!("Connected: client_id={}", self.core.client_id);
         Ok(())
@@ -3283,7 +3285,8 @@ mod tests {
             None,
             cache.clone(),
         );
-        core.set_connected();
+
+        core.set_session_established();
 
         let config = DydxAdapterConfig {
             base_url: "http://127.0.0.1:1".to_string(),
@@ -3374,18 +3377,15 @@ mod tests {
         let (client, cache, mut rx) = create_execution_client();
         let mut factory = test_order_factory();
         let instrument_id = InstrumentId::from("BTC-USD-PERP.DYDX");
-        let order = factory.market(
-            instrument_id,
-            OrderSide::Buy,
-            Quantity::from("100"),
-            Some(TimeInForce::Ioc),
-            None,
-            Some(true),
-            None,
-            None,
-            None,
-            Some(ClientOrderId::from("O-QUOTE-QTY")),
-        );
+        let order = factory
+            .market()
+            .instrument_id(instrument_id)
+            .order_side(OrderSide::Buy)
+            .quantity(Quantity::from("100"))
+            .time_in_force(TimeInForce::Ioc)
+            .quote_quantity(true)
+            .client_order_id(ClientOrderId::from("O-QUOTE-QTY"))
+            .call();
         cache_order(&cache, order.clone());
 
         let command = SubmitOrder::from_order(
@@ -3447,18 +3447,14 @@ mod tests {
         let (client, cache, mut rx) = create_execution_client();
         let mut factory = test_order_factory();
         let instrument_id = InstrumentId::from("BTC-USD-PERP.DYDX");
-        let order = factory.market(
-            instrument_id,
-            OrderSide::Buy,
-            Quantity::from("0.1"),
-            Some(TimeInForce::Fok),
-            None,
-            Some(false),
-            None,
-            None,
-            None,
-            Some(ClientOrderId::from("O-MARKET-FOK")),
-        );
+        let order = factory
+            .market()
+            .instrument_id(instrument_id)
+            .order_side(OrderSide::Buy)
+            .quantity(Quantity::from("0.1"))
+            .time_in_force(TimeInForce::Fok)
+            .client_order_id(ClientOrderId::from("O-MARKET-FOK"))
+            .call();
         cache_order(&cache, order.clone());
 
         let command = SubmitOrder::from_order(
@@ -3493,24 +3489,15 @@ mod tests {
         let (client, cache, mut rx) = create_execution_client();
         let mut factory = test_order_factory();
         let instrument_id = InstrumentId::from("BTC-USD-PERP.DYDX");
-        let order = factory.limit(
-            instrument_id,
-            OrderSide::Buy,
-            Quantity::from("0.1"),
-            Price::from("50000.0"),
-            Some(TimeInForce::Fok),
-            None,
-            Some(false),
-            None,
-            Some(false),
-            None,
-            None,
-            None,
-            None,
-            None,
-            None,
-            Some(ClientOrderId::from("O-LIMIT-FOK")),
-        );
+        let order = factory
+            .limit()
+            .instrument_id(instrument_id)
+            .order_side(OrderSide::Buy)
+            .quantity(Quantity::from("0.1"))
+            .price(Price::from("50000.0"))
+            .time_in_force(TimeInForce::Fok)
+            .client_order_id(ClientOrderId::from("O-LIMIT-FOK"))
+            .call();
         cache_order(&cache, order.clone());
 
         let command = SubmitOrder::from_order(
@@ -3543,24 +3530,15 @@ mod tests {
         let (client, cache, mut rx) = create_execution_client();
         let mut factory = test_order_factory();
         let instrument_id = InstrumentId::from("BTC-USD-PERP.DYDX");
-        let order = factory.limit(
-            instrument_id,
-            OrderSide::Buy,
-            Quantity::from("0.1"),
-            Price::from("50000.0"),
-            Some(TimeInForce::Day),
-            None,
-            Some(false),
-            None,
-            Some(false),
-            None,
-            None,
-            None,
-            None,
-            None,
-            None,
-            Some(ClientOrderId::from("O-LIMIT-DAY")),
-        );
+        let order = factory
+            .limit()
+            .instrument_id(instrument_id)
+            .order_side(OrderSide::Buy)
+            .quantity(Quantity::from("0.1"))
+            .price(Price::from("50000.0"))
+            .time_in_force(TimeInForce::Day)
+            .client_order_id(ClientOrderId::from("O-LIMIT-DAY"))
+            .call();
         cache_order(&cache, order.clone());
 
         let command = SubmitOrder::from_order(
@@ -3688,24 +3666,15 @@ mod tests {
         let (client, cache, mut rx) = create_execution_client();
         let mut factory = test_order_factory();
         let instrument_id = InstrumentId::from("BTC-USD-PERP.DYDX");
-        let order = factory.limit(
-            instrument_id,
-            OrderSide::Buy,
-            Quantity::from("0.1"),
-            Price::from("50000.0"),
-            Some(tif),
-            None,
-            Some(false),
-            None,
-            Some(false),
-            None,
-            None,
-            None,
-            None,
-            None,
-            None,
-            Some(ClientOrderId::from("O-LIST-1")),
-        );
+        let order = factory
+            .limit()
+            .instrument_id(instrument_id)
+            .order_side(OrderSide::Buy)
+            .quantity(Quantity::from("0.1"))
+            .price(Price::from("50000.0"))
+            .time_in_force(tif)
+            .client_order_id(ClientOrderId::from("O-LIST-1"))
+            .call();
         cache_order(&cache, order.clone());
 
         let order_list = OrderList::new(
@@ -3755,42 +3724,23 @@ mod tests {
         let (client, cache, mut rx) = create_execution_client();
         let mut factory = test_order_factory();
         let instrument_id = InstrumentId::from("BTC-USD-PERP.DYDX");
-        let order_gtc = factory.limit(
-            instrument_id,
-            OrderSide::Buy,
-            Quantity::from("0.1"),
-            Price::from("50000.0"),
-            Some(TimeInForce::Gtc),
-            None,
-            Some(false),
-            None,
-            Some(false),
-            None,
-            None,
-            None,
-            None,
-            None,
-            None,
-            Some(ClientOrderId::from("O-MIXED-GTC")),
-        );
-        let order_fok = factory.limit(
-            instrument_id,
-            OrderSide::Sell,
-            Quantity::from("0.1"),
-            Price::from("51000.0"),
-            Some(TimeInForce::Fok),
-            None,
-            Some(false),
-            None,
-            Some(false),
-            None,
-            None,
-            None,
-            None,
-            None,
-            None,
-            Some(ClientOrderId::from("O-MIXED-FOK")),
-        );
+        let order_gtc = factory
+            .limit()
+            .instrument_id(instrument_id)
+            .order_side(OrderSide::Buy)
+            .quantity(Quantity::from("0.1"))
+            .price(Price::from("50000.0"))
+            .client_order_id(ClientOrderId::from("O-MIXED-GTC"))
+            .call();
+        let order_fok = factory
+            .limit()
+            .instrument_id(instrument_id)
+            .order_side(OrderSide::Sell)
+            .quantity(Quantity::from("0.1"))
+            .price(Price::from("51000.0"))
+            .time_in_force(TimeInForce::Fok)
+            .client_order_id(ClientOrderId::from("O-MIXED-FOK"))
+            .call();
         cache_order(&cache, order_gtc.clone());
         cache_order(&cache, order_fok.clone());
 

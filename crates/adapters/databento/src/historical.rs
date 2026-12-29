@@ -19,7 +19,10 @@ use std::{fmt::Debug, fs, num::NonZeroU64, path::PathBuf, str::FromStr, sync::Ar
 
 use ahash::{AHashMap, AHashSet};
 use databento::{
-    dbn::{self, decode::DbnMetadata},
+    dbn::{
+        self,
+        decode::{AsyncDbnDecoder, DbnMetadata},
+    },
     historical::timeseries::GetRangeParams,
 };
 use indexmap::IndexMap;
@@ -30,6 +33,8 @@ use nautilus_model::{
     identifiers::{InstrumentId, Symbol, Venue, futures::FuturesYearDigits},
     instruments::{Instrument, InstrumentAny},
 };
+use reqwest::{ClientBuilder, Url, redirect::Policy};
+use tokio::io::AsyncReadExt;
 
 use crate::{
     common::{Credential, get_date_time_range, ohlcv_schema_from_aggregation},
@@ -107,19 +112,12 @@ impl DatabentoHistoricalClient {
         clock: &'static AtomicTime,
         use_exchange_as_venue: bool,
     ) -> anyhow::Result<Self> {
-        let client = databento::HistoricalClient::builder()
-            .user_agent_extension(NAUTILUS_USER_AGENT.into())
-            .key(credential.api_key())
-            .map_err(|e| anyhow::anyhow!("Failed to create client builder: {e}"))?
-            .build()
-            .map_err(|e| anyhow::anyhow!("Failed to build client: {e}"))?;
-
-        Self::from_client(
+        Self::build(
             credential,
             publishers_filepath,
             clock,
             use_exchange_as_venue,
-            client,
+            None,
         )
     }
 
@@ -152,32 +150,42 @@ impl DatabentoHistoricalClient {
         use_exchange_as_venue: bool,
         base_url: &str,
     ) -> anyhow::Result<Self> {
-        let client = databento::HistoricalClient::builder()
+        let base_url = base_url.parse().map_err(|e| {
+            anyhow::anyhow!("Failed to parse Databento Historical API base URL: {e}")
+        })?;
+
+        Self::build(
+            credential,
+            publishers_filepath,
+            clock,
+            use_exchange_as_venue,
+            Some(base_url),
+        )
+    }
+
+    fn build(
+        credential: Credential,
+        publishers_filepath: PathBuf,
+        clock: &'static AtomicTime,
+        use_exchange_as_venue: bool,
+        base_url: Option<Url>,
+    ) -> anyhow::Result<Self> {
+        let mut builder = databento::HistoricalClient::builder()
             .user_agent_extension(NAUTILUS_USER_AGENT.into())
-            .base_url(base_url.parse().map_err(|e| {
-                anyhow::anyhow!("Failed to parse Databento Historical API base URL: {e}")
-            })?)
+            .http_client_builder(ClientBuilder::new().redirect(Policy::custom(|attempt| {
+                attempt.error("Databento Historical API redirects are disabled")
+            })));
+
+        if let Some(base_url) = base_url {
+            builder = builder.base_url(base_url);
+        }
+
+        let client = builder
             .key(credential.api_key())
             .map_err(|e| anyhow::anyhow!("Failed to create client builder: {e}"))?
             .build()
             .map_err(|e| anyhow::anyhow!("Failed to build client: {e}"))?;
 
-        Self::from_client(
-            credential,
-            publishers_filepath,
-            clock,
-            use_exchange_as_venue,
-            client,
-        )
-    }
-
-    fn from_client(
-        credential: Credential,
-        publishers_filepath: PathBuf,
-        clock: &'static AtomicTime,
-        use_exchange_as_venue: bool,
-        client: databento::HistoricalClient,
-    ) -> anyhow::Result<Self> {
         let file_content = fs::read_to_string(publishers_filepath)?;
         let publishers_vec: Vec<DatabentoPublisher> = serde_json::from_str(&file_content)?;
 
@@ -326,12 +334,13 @@ impl DatabentoHistoricalClient {
         let mut instruments = Vec::new();
         let mut futures_symbols = Vec::new();
 
-        while let Some(msg) = decoder.decode_record::<dbn::InstrumentDefMsg>().await? {
+        while let Some((record, msg)) =
+            next_record::<_, dbn::InstrumentDefMsg>(&mut decoder).await?
+        {
             if skip_glbx_outright_without_multiplier(msg) {
                 continue;
             }
 
-            let record = dbn::RecordRef::from(msg);
             let sym_map = self.symbol_venue_map.load();
             let mut instrument_id = decode_nautilus_instrument_id(
                 &record,
@@ -486,38 +495,38 @@ impl DatabentoHistoricalClient {
 
         match dbn_schema {
             dbn::Schema::Mbp1 => {
-                while let Some(msg) = decoder.decode_record::<dbn::Mbp1Msg>().await? {
-                    process_record(dbn::RecordRef::from(msg))?;
+                while let Some((record, _)) = next_record::<_, dbn::Mbp1Msg>(&mut decoder).await? {
+                    process_record(record)?;
                 }
             }
             dbn::Schema::Tbbo => {
-                while let Some(msg) = decoder.decode_record::<dbn::TbboMsg>().await? {
-                    process_record(dbn::RecordRef::from(msg))?;
+                while let Some((record, _)) = next_record::<_, dbn::TbboMsg>(&mut decoder).await? {
+                    process_record(record)?;
                 }
             }
             dbn::Schema::Cmbp1 => {
-                while let Some(msg) = decoder.decode_record::<dbn::Cmbp1Msg>().await? {
-                    process_record(dbn::RecordRef::from(msg))?;
+                while let Some((record, _)) = next_record::<_, dbn::Cmbp1Msg>(&mut decoder).await? {
+                    process_record(record)?;
                 }
             }
             dbn::Schema::Tcbbo => {
-                while let Some(msg) = decoder.decode_record::<dbn::TcbboMsg>().await? {
-                    process_record(dbn::RecordRef::from(msg))?;
+                while let Some((record, _)) = next_record::<_, dbn::TcbboMsg>(&mut decoder).await? {
+                    process_record(record)?;
                 }
             }
             dbn::Schema::Bbo1M => {
-                while let Some(msg) = decoder.decode_record::<dbn::Bbo1MMsg>().await? {
-                    process_record(dbn::RecordRef::from(msg))?;
+                while let Some((record, _)) = next_record::<_, dbn::Bbo1MMsg>(&mut decoder).await? {
+                    process_record(record)?;
                 }
             }
             dbn::Schema::Bbo1S => {
-                while let Some(msg) = decoder.decode_record::<dbn::Bbo1SMsg>().await? {
-                    process_record(dbn::RecordRef::from(msg))?;
+                while let Some((record, _)) = next_record::<_, dbn::Bbo1SMsg>(&mut decoder).await? {
+                    process_record(record)?;
                 }
             }
             dbn::Schema::Cbbo1S | dbn::Schema::Cbbo1M => {
-                while let Some(msg) = decoder.decode_record::<dbn::CbboMsg>().await? {
-                    process_record(dbn::RecordRef::from(msg))?;
+                while let Some((record, _)) = next_record::<_, dbn::CbboMsg>(&mut decoder).await? {
+                    process_record(record)?;
                 }
             }
             _ => anyhow::bail!("Invalid schema {dbn_schema}"),
@@ -594,8 +603,8 @@ impl DatabentoHistoricalClient {
             Ok(())
         };
 
-        while let Some(msg) = decoder.decode_record::<dbn::Mbp10Msg>().await? {
-            process_record(dbn::RecordRef::from(msg))?;
+        while let Some((record, _)) = next_record::<_, dbn::Mbp10Msg>(&mut decoder).await? {
+            process_record(record)?;
         }
 
         Ok(result)
@@ -667,8 +676,8 @@ impl DatabentoHistoricalClient {
             Ok(())
         };
 
-        while let Some(msg) = decoder.decode_record::<dbn::MboMsg>().await? {
-            process_record(dbn::RecordRef::from(msg))?;
+        while let Some((record, _)) = next_record::<_, dbn::MboMsg>(&mut decoder).await? {
+            process_record(record)?;
         }
 
         delta_buffer.finish();
@@ -764,28 +773,28 @@ impl DatabentoHistoricalClient {
 
         match dbn_schema {
             dbn::Schema::Trades => {
-                while let Some(msg) = decoder.decode_record::<dbn::TradeMsg>().await? {
-                    process_record(dbn::RecordRef::from(msg))?;
+                while let Some((record, _)) = next_record::<_, dbn::TradeMsg>(&mut decoder).await? {
+                    process_record(record)?;
                 }
             }
             dbn::Schema::Mbp1 => {
-                while let Some(msg) = decoder.decode_record::<dbn::Mbp1Msg>().await? {
-                    process_record(dbn::RecordRef::from(msg))?;
+                while let Some((record, _)) = next_record::<_, dbn::Mbp1Msg>(&mut decoder).await? {
+                    process_record(record)?;
                 }
             }
             dbn::Schema::Tbbo => {
-                while let Some(msg) = decoder.decode_record::<dbn::TbboMsg>().await? {
-                    process_record(dbn::RecordRef::from(msg))?;
+                while let Some((record, _)) = next_record::<_, dbn::TbboMsg>(&mut decoder).await? {
+                    process_record(record)?;
                 }
             }
             dbn::Schema::Cmbp1 => {
-                while let Some(msg) = decoder.decode_record::<dbn::Cmbp1Msg>().await? {
-                    process_record(dbn::RecordRef::from(msg))?;
+                while let Some((record, _)) = next_record::<_, dbn::Cmbp1Msg>(&mut decoder).await? {
+                    process_record(record)?;
                 }
             }
             dbn::Schema::Tcbbo => {
-                while let Some(msg) = decoder.decode_record::<dbn::TcbboMsg>().await? {
-                    process_record(dbn::RecordRef::from(msg))?;
+                while let Some((record, _)) = next_record::<_, dbn::TcbboMsg>(&mut decoder).await? {
+                    process_record(record)?;
                 }
             }
             _ => anyhow::bail!("Invalid schema {dbn_schema}"),
@@ -842,8 +851,7 @@ impl DatabentoHistoricalClient {
         let mut precision_cache = AHashMap::new();
         let mut result: Vec<Bar> = Vec::new();
 
-        while let Some(msg) = decoder.decode_record::<dbn::OhlcvMsg>().await? {
-            let record = dbn::RecordRef::from(msg);
+        while let Some((record, _)) = next_record::<_, dbn::OhlcvMsg>(&mut decoder).await? {
             let instrument_id =
                 self.instrument_id(&record, &mut metadata_cache, &requested_symbols)?;
             let price_precision = self.resolve_cached_price_precision(
@@ -916,8 +924,7 @@ impl DatabentoHistoricalClient {
         let mut precision_cache = AHashMap::new();
         let mut result: Vec<DatabentoImbalance> = Vec::new();
 
-        while let Some(msg) = decoder.decode_record::<dbn::ImbalanceMsg>().await? {
-            let record = dbn::RecordRef::from(msg);
+        while let Some((record, msg)) = next_record::<_, dbn::ImbalanceMsg>(&mut decoder).await? {
             let instrument_id =
                 self.instrument_id(&record, &mut metadata_cache, &requested_symbols)?;
             let price_precision = self.resolve_cached_price_precision(
@@ -977,14 +984,13 @@ impl DatabentoHistoricalClient {
         let mut precision_cache = AHashMap::new();
         let mut result: Vec<DatabentoStatistics> = Vec::new();
 
-        while let Some(msg) = decoder.decode_record::<dbn::StatMsg>().await? {
+        while let Some((record, msg)) = next_record::<_, dbn::StatMsg>(&mut decoder).await? {
             // Precheck before precision resolution so unmodeled types skip cleanly
             if !is_supported_stat_type(msg.stat_type) {
                 log::warn!("Skipping unsupported `stat_type` {}", msg.stat_type);
                 continue;
             }
 
-            let record = dbn::RecordRef::from(msg);
             let instrument_id =
                 self.instrument_id(&record, &mut metadata_cache, &requested_symbols)?;
             let price_precision = self.resolve_cached_price_precision(
@@ -1044,8 +1050,7 @@ impl DatabentoHistoricalClient {
         let mut metadata_cache = MetadataCache::new(metadata);
         let mut result: Vec<InstrumentStatus> = Vec::new();
 
-        while let Some(msg) = decoder.decode_record::<dbn::StatusMsg>().await? {
-            let record = dbn::RecordRef::from(msg);
+        while let Some((record, msg)) = next_record::<_, dbn::StatusMsg>(&mut decoder).await? {
             let instrument_id =
                 self.instrument_id(&record, &mut metadata_cache, &requested_symbols)?;
 
@@ -1117,23 +1122,47 @@ impl DatabentoHistoricalClient {
     }
 }
 
+// Returns the decoder's own record reference, which keeps the `ts_out` suffix that a typed record
+// omits, with its typed view.
+async fn next_record<'a, R, T>(
+    decoder: &'a mut AsyncDbnDecoder<R>,
+) -> dbn::Result<Option<(dbn::RecordRef<'a>, &'a T)>>
+where
+    R: AsyncReadExt + Unpin,
+    T: dbn::v3::HasRType + 'a,
+{
+    let Some(record) = decoder.decode_record_ref().await? else {
+        return Ok(None);
+    };
+    let msg = record.try_get::<T>()?;
+
+    Ok(Some((record, msg)))
+}
+
 #[cfg(test)]
 mod tests {
-    use std::ffi::c_char;
+    use std::{
+        ffi::c_char, io::ErrorKind, net::TcpListener as StdTcpListener, process::Command,
+        time::Duration,
+    };
 
     use databento::dbn::{
-        MappingInterval, SymbolMapping, decode::DecodeRecord, encode::EncodeRecord,
+        MappingInterval, SymbolMapping,
+        decode::DecodeRecord,
+        encode::{DbnEncodable, EncodeRecord},
     };
     use nautilus_core::time::get_atomic_clock_realtime;
     use nautilus_model::types::{Price, Quantity};
     use rstest::{fixture, rstest};
     use time::macros::date;
     use tokio::{
-        io::{AsyncReadExt, AsyncWriteExt},
+        io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt},
         net::TcpListener,
     };
 
     use super::*;
+
+    const REDIRECT_TEST_ORIGIN: &str = "NAUTILUS_TEST_DATABENTO_HISTORICAL_ORIGIN";
 
     fn test_api_key() -> String {
         "test-000000000000000000000000000".to_string()
@@ -1177,9 +1206,13 @@ mod tests {
                 }],
             }])
             .build();
+        encode_response(&metadata, records)
+    }
+
+    fn encode_response<T: DbnEncodable>(metadata: &dbn::Metadata, records: &[T]) -> Vec<u8> {
         let mut body = Vec::new();
         {
-            let mut encoder = dbn::encode::dbn::Encoder::with_zstd(&mut body, &metadata).unwrap();
+            let mut encoder = dbn::encode::dbn::Encoder::with_zstd(&mut body, metadata).unwrap();
             encoder.encode_records(records).unwrap();
             encoder.flush().unwrap();
         }
@@ -1188,18 +1221,7 @@ mod tests {
 
     async fn serve_response(listener: TcpListener, body: Vec<u8>) {
         let (mut stream, _) = listener.accept().await.unwrap();
-        let mut request = Vec::new();
-        let mut buffer = [0_u8; 1024];
-        loop {
-            let read = stream.read(&mut buffer).await.unwrap();
-            if read == 0 {
-                break;
-            }
-            request.extend_from_slice(&buffer[..read]);
-            if request.windows(4).any(|window| window == b"\r\n\r\n") {
-                break;
-            }
-        }
+        let _ = read_headers(&mut stream).await;
 
         let headers = format!(
             "HTTP/1.1 200 OK\r\nContent-Type: application/octet-stream\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
@@ -1237,6 +1259,211 @@ mod tests {
             err_msg.contains("Failed to parse Databento Historical API base URL"),
             "unexpected error message: {err_msg}",
         );
+    }
+
+    #[rstest]
+    #[case("302 Found")]
+    #[case("307 Temporary Redirect")]
+    #[tokio::test]
+    async fn test_custom_historical_rejects_redirect(#[case] status: &str) {
+        let origin = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let location = format!("http://{}/", origin.local_addr().unwrap());
+        let destination = redirect_destination();
+        let mut child = redirect_client_command();
+        child.env(REDIRECT_TEST_ORIGIN, location);
+
+        tokio::time::timeout(Duration::from_secs(10), async {
+            tokio::join!(
+                async {
+                    let (stream, _) = origin.accept().await.unwrap();
+                    serve_redirect(stream, status, &destination).await;
+                },
+                run_redirect_client(child),
+            );
+        })
+        .await
+        .unwrap();
+
+        assert_eq!(
+            destination.accept().unwrap_err().kind(),
+            ErrorKind::WouldBlock
+        );
+    }
+
+    // The Linux certificate verifier can load isolated roots from SSL_CERT_FILE
+    #[cfg(target_os = "linux")]
+    #[tokio::test]
+    async fn test_default_historical_rejects_redirect() {
+        let proxy = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let destination = redirect_destination();
+        let gateway = "hist.databento.com";
+        let rcgen::CertifiedKey { cert, signing_key } =
+            rcgen::generate_simple_self_signed(vec![gateway.to_string()]).unwrap();
+        let roots = tempfile::NamedTempFile::new().unwrap();
+        fs::write(roots.path(), cert.pem()).unwrap();
+        let identity = rustls::pki_types::PrivatePkcs8KeyDer::from(signing_key.serialize_der());
+        let tls = rustls::ServerConfig::builder_with_provider(Arc::new(
+            rustls::crypto::aws_lc_rs::default_provider(),
+        ))
+        .with_safe_default_protocol_versions()
+        .unwrap()
+        .with_no_client_auth()
+        .with_single_cert(vec![cert.der().clone()], identity.into())
+        .unwrap();
+        let acceptor = tokio_rustls::TlsAcceptor::from(Arc::new(tls));
+
+        let mut child = redirect_client_command();
+        child
+            .env(REDIRECT_TEST_ORIGIN, "")
+            .env(
+                "HTTPS_PROXY",
+                format!("http://{}", proxy.local_addr().unwrap()),
+            )
+            .env("SSL_CERT_FILE", roots.path())
+            .env_remove("SSL_CERT_DIR");
+
+        tokio::time::timeout(Duration::from_secs(10), async {
+            tokio::join!(run_redirect_client(child), async {
+                let (mut stream, _) = proxy.accept().await.unwrap();
+                let request = read_headers(&mut stream).await;
+                assert!(request.starts_with(&format!("CONNECT {gateway}:443 HTTP/1.1\r\n")));
+                stream
+                    .write_all(b"HTTP/1.1 200 Connection Established\r\n\r\n")
+                    .await
+                    .unwrap();
+                let stream = acceptor.accept(stream).await.unwrap();
+                serve_redirect(stream, "302 Found", &destination).await;
+            },);
+        })
+        .await
+        .unwrap();
+
+        assert_eq!(
+            destination.accept().unwrap_err().kind(),
+            ErrorKind::WouldBlock
+        );
+    }
+
+    #[ignore = "runs only in the Historical redirect test subprocess"]
+    #[tokio::test]
+    async fn historical_redirect_client() {
+        let Ok(base_url) = std::env::var(REDIRECT_TEST_ORIGIN) else {
+            return;
+        };
+
+        let client = if base_url.is_empty() {
+            assert!(
+                std::env::var("HTTPS_PROXY")
+                    .is_ok_and(|proxy| proxy.starts_with("http://127.0.0.1:"))
+            );
+            historical_client()
+        } else {
+            DatabentoHistoricalClient::new_with_base_url(
+                Credential::new(test_api_key()),
+                publishers_path(),
+                get_atomic_clock_realtime(),
+                false,
+                &base_url,
+            )
+            .unwrap()
+        };
+
+        assert_redirect_error(&client).await;
+    }
+
+    fn redirect_client_command() -> Command {
+        let mut child = Command::new(std::env::current_exe().unwrap());
+
+        // Reqwest disables environment proxies under CGI
+        child
+            .args([
+                "--exact",
+                "historical::tests::historical_redirect_client",
+                "--ignored",
+            ])
+            .env_remove("REQUEST_METHOD")
+            .env_remove("ALL_PROXY")
+            .env_remove("all_proxy")
+            .env_remove("HTTP_PROXY")
+            .env_remove("http_proxy")
+            .env_remove("HTTPS_PROXY")
+            .env_remove("https_proxy")
+            .env_remove("no_proxy")
+            .env("NO_PROXY", "127.0.0.1");
+        child
+    }
+
+    async fn run_redirect_client(mut child: Command) {
+        let output = tokio::task::spawn_blocking(move || child.output().unwrap())
+            .await
+            .unwrap();
+        assert!(
+            output.status.success(),
+            "{}\n{}",
+            String::from_utf8_lossy(&output.stdout),
+            String::from_utf8_lossy(&output.stderr),
+        );
+    }
+
+    fn redirect_destination() -> StdTcpListener {
+        let listener = StdTcpListener::bind("127.0.0.1:0").unwrap();
+        listener.set_nonblocking(true).unwrap();
+        listener
+    }
+
+    async fn assert_redirect_error(client: &DatabentoHistoricalClient) {
+        let error = tokio::time::timeout(
+            Duration::from_secs(5),
+            client.get_dataset_range("GLBX.MDP3"),
+        )
+        .await
+        .expect("Historical request timed out")
+        .expect_err("Historical request accepted a redirect");
+        assert!(
+            error
+                .to_string()
+                .contains("Databento Historical API redirects are disabled"),
+            "{error}",
+        );
+    }
+
+    async fn serve_redirect(
+        mut stream: impl AsyncRead + AsyncWrite + Unpin,
+        status: &str,
+        destination: &StdTcpListener,
+    ) {
+        let request = read_headers(&mut stream).await;
+        assert!(
+            request
+                .starts_with("GET /v0/metadata.get_dataset_range?dataset=GLBX.MDP3 HTTP/1.1\r\n")
+        );
+        assert!(
+            request
+                .to_ascii_lowercase()
+                .contains("\r\nauthorization: basic ")
+        );
+        let user_agent = request
+            .lines()
+            .filter_map(|line| line.split_once(": "))
+            .find_map(|(name, value)| name.eq_ignore_ascii_case("user-agent").then_some(value))
+            .expect("Historical request includes a user-agent");
+        assert!(user_agent.starts_with("Databento/"));
+        assert!(user_agent.ends_with(NAUTILUS_USER_AGENT));
+        let response = format!(
+            "HTTP/1.1 {status}\r\nLocation: http://{}/\r\nContent-Length: 0\r\nConnection: close\r\n\r\n",
+            destination.local_addr().unwrap(),
+        );
+        stream.write_all(response.as_bytes()).await.unwrap();
+        stream.shutdown().await.unwrap();
+    }
+
+    async fn read_headers(stream: &mut (impl AsyncRead + Unpin)) -> String {
+        let mut bytes = Vec::new();
+        while !bytes.ends_with(b"\r\n\r\n") {
+            bytes.push(stream.read_u8().await.unwrap());
+        }
+
+        String::from_utf8(bytes).unwrap()
     }
 
     #[rstest]
@@ -1282,6 +1509,154 @@ mod tests {
         assert_eq!(deltas[1].order.order_id, 3);
         assert_eq!(deltas[1].flags, 0);
         assert_eq!(deltas[1].sequence, 3);
+    }
+
+    async fn request_debug(schema: dbn::Schema, metadata: &dbn::Metadata, body: Vec<u8>) -> String {
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let base_url = format!("http://{}/", listener.local_addr().unwrap());
+        let server = tokio::spawn(serve_response(listener, body));
+        let client = DatabentoHistoricalClient::new_with_base_url(
+            Credential::new(test_api_key()),
+            publishers_path(),
+            get_atomic_clock_realtime(),
+            false,
+            &base_url,
+        )
+        .unwrap();
+        let params = RangeQueryParams {
+            dataset: metadata.dataset.clone(),
+            symbols: vec!["ESM4".to_string()],
+            start: 1_609_160_000_000_000_000.into(),
+            end: Some(1_609_161_000_000_000_000.into()),
+            limit: None,
+            price_precision: Some(2),
+        };
+
+        let (count, output) = match schema {
+            dbn::Schema::Definition => debug(client.get_range_instruments(params).await),
+            dbn::Schema::Mbo => debug(client.get_range_order_book_deltas(params).await),
+            dbn::Schema::Mbp10 => debug(client.get_range_order_book_depth(params, None).await),
+            dbn::Schema::Mbp1 => debug(client.get_range_quotes(params, None).await),
+            dbn::Schema::Trades => debug(client.get_range_trades(params, None).await),
+            dbn::Schema::Ohlcv1S => debug(
+                client
+                    .get_range_bars(params, BarAggregation::Second, true)
+                    .await,
+            ),
+            dbn::Schema::Imbalance => debug(client.get_range_imbalance(params).await),
+            dbn::Schema::Statistics => debug(client.get_range_statistics(params).await),
+            dbn::Schema::Status => debug(client.get_range_status(params).await),
+            _ => unreachable!("no request for {schema}"),
+        };
+        server.await.unwrap();
+        assert!(count > 0);
+        output
+    }
+
+    fn debug<T: Debug>(result: anyhow::Result<Vec<T>>) -> (usize, String) {
+        let records = result.unwrap();
+        (records.len(), format!("{records:?}"))
+    }
+
+    #[rstest]
+    #[case(
+        dbn::InstrumentDefMsg::default(),
+        "definition.option",
+        dbn::Schema::Definition
+    )]
+    #[case(dbn::MboMsg::default(), "mbo", dbn::Schema::Mbo)]
+    #[case(dbn::Mbp10Msg::default(), "mbp-10", dbn::Schema::Mbp10)]
+    #[case(dbn::Mbp1Msg::default(), "mbp-1", dbn::Schema::Mbp1)]
+    #[case(dbn::TradeMsg::default(), "trades", dbn::Schema::Trades)]
+    #[case(
+        dbn::OhlcvMsg::default_for_schema(dbn::Schema::Ohlcv1S),
+        "ohlcv-1s",
+        dbn::Schema::Ohlcv1S
+    )]
+    #[case(dbn::ImbalanceMsg::default(), "imbalance", dbn::Schema::Imbalance)]
+    #[case(dbn::StatMsg::default(), "statistics", dbn::Schema::Statistics)]
+    #[case(dbn::StatusMsg::default(), "status", dbn::Schema::Status)]
+    #[tokio::test]
+    async fn test_historical_records_with_ts_out<T>(
+        #[case] _record: T,
+        #[case] fixture: &str,
+        #[case] schema: dbn::Schema,
+    ) where
+        T: DbnEncodable + dbn::v3::HasRType + dbn::RecordMut + Clone,
+        dbn::WithTsOut<T>: DbnEncodable,
+    {
+        let path = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+            .join(format!("test_data/test_data.{fixture}.dbn.zst"));
+        let decoder = dbn::decode::dbn::Decoder::from_zstd_file(path).unwrap();
+        let mut metadata = decoder.metadata().clone();
+        let records = decoder.decode_records::<T>().unwrap();
+        let raw_symbol = if schema == dbn::Schema::Definition {
+            "ESU6 C9600"
+        } else {
+            "ESM4"
+        };
+        metadata.mappings = records
+            .iter()
+            .map(|record| dbn::Record::instrument_id(record))
+            .collect::<AHashSet<_>>()
+            .into_iter()
+            .map(|instrument_id| SymbolMapping {
+                raw_symbol: raw_symbol.to_string(),
+                intervals: vec![MappingInterval {
+                    start_date: date!(2020 - 01 - 01),
+                    end_date: date!(2030 - 01 - 01),
+                    symbol: instrument_id.to_string(),
+                }],
+            })
+            .collect();
+
+        let original = encode_response(&metadata, &records);
+        metadata.ts_out = true;
+        let records: Vec<_> = records
+            .into_iter()
+            .map(|record| dbn::WithTsOut::new(record, 1_609_160_400_000_000_001))
+            .collect();
+        let replay = encode_response(&metadata, &records);
+
+        let actual = request_debug(schema, &metadata, replay).await;
+        let expected = request_debug(schema, &metadata, original).await;
+
+        assert_eq!(actual, expected);
+    }
+
+    #[rstest]
+    #[tokio::test]
+    async fn test_get_range_trades_rejects_record_type_mismatch() {
+        let body = encode_mbo_response(&[mbo_record(b'C' as c_char, 0, 1)]);
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let base_url = format!("http://{}/", listener.local_addr().unwrap());
+        let server = tokio::spawn(serve_response(listener, body));
+        let client = DatabentoHistoricalClient::new_with_base_url(
+            Credential::new(test_api_key()),
+            publishers_path(),
+            get_atomic_clock_realtime(),
+            false,
+            &base_url,
+        )
+        .unwrap();
+
+        let error = client
+            .get_range_trades(
+                RangeQueryParams {
+                    dataset: "GLBX.MDP3".to_string(),
+                    symbols: vec!["ESM4".to_string()],
+                    start: 1_609_160_000_000_000_000.into(),
+                    end: Some(1_609_161_000_000_000_000.into()),
+                    limit: None,
+                    price_precision: Some(2),
+                },
+                None,
+            )
+            .await
+            .unwrap_err();
+        server.await.unwrap();
+
+        assert!(error.to_string().contains("incorrect rtype"), "{error}");
     }
 
     #[rstest]

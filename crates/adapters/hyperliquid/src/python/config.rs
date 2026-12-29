@@ -26,19 +26,27 @@ use crate::{
     config::{HyperliquidDataClientConfig, HyperliquidExecutionClientConfig},
 };
 
-#[pymethods]
 #[pyo3_stub_gen::derive::gen_stub_pymethods]
+#[pymethods]
 impl HyperliquidDataClientConfig {
     /// Configuration for the Hyperliquid data client.
     ///
     /// The `stale_stream_*` options control the stream health monitor. With recovery
-    /// enabled, a stale stream is warned about first, then acted on once per recovery
-    /// cooldown. A stale order book delta stream, including depth that shares its stream,
-    /// starts shared book recovery, which resubscribes until a fresh snapshot arrives.
-    /// Depth-only and BBO streams receive a targeted resubscribe (preserving the original
-    /// `l2Book` options) and escalate to a full WebSocket reconnect after
-    /// `stale_stream_max_targeted_resubscribes` failed attempts. Fresh data resets the ladder. See the Hyperliquid integration guide
-    /// ("Stream health and recovery") for details.
+    /// enabled, the monitor warns on the first stale check and acts once per recovery
+    /// cooldown while the stream remains stale.
+    ///
+    /// Stale compact `l2` books, including depth-only, and stale `l2Book` streams with
+    /// delta subscriptions, including depth that shares those streams, use per-book
+    /// recovery. The client resubscribes until a fresh snapshot arrives.
+    ///
+    /// Stale depth-only `l2Book` streams and stale BBO streams receive targeted
+    /// resubscriptions. `l2Book` resubscriptions preserve the original precision options.
+    /// The client requests a full WebSocket reconnect after
+    /// `stale_stream_max_targeted_resubscribes` attempts without fresh data. Fresh data
+    /// resets the recovery ladder.
+    ///
+    /// See [Stream health and recovery](https://nautilustrader.io/docs/nightly/integrations/hyperliquid/#stream-health-and-recovery)
+    /// in the Hyperliquid integration guide.
     #[new]
     #[pyo3(signature = (
         environment = None,
@@ -134,8 +142,8 @@ impl HyperliquidDataClientConfig {
     }
 }
 
-#[pymethods]
 #[pyo3_stub_gen::derive::gen_stub_pymethods]
+#[pymethods]
 impl HyperliquidExecutionClientConfig {
     /// Configuration for the Hyperliquid execution client.
     #[new]
@@ -160,6 +168,7 @@ impl HyperliquidExecutionClientConfig {
         transport_backend = None,
         scheduled_cancel_timeout_secs = None,
         product_types = None,
+        perp_dexes = None,
     ))]
     #[expect(clippy::too_many_arguments)]
     fn py_new(
@@ -183,6 +192,7 @@ impl HyperliquidExecutionClientConfig {
         transport_backend: Option<TransportBackend>,
         scheduled_cancel_timeout_secs: Option<u64>,
         product_types: Option<Vec<crate::common::enums::HyperliquidProductType>>,
+        perp_dexes: Option<Vec<String>>,
     ) -> Self {
         let defaults = Self::default();
         Self {
@@ -210,6 +220,7 @@ impl HyperliquidExecutionClientConfig {
             outcome_settlement_poll_secs: defaults.outcome_settlement_poll_secs,
             scheduled_cancel_timeout_secs,
             product_types: product_types.unwrap_or(defaults.product_types),
+            perp_dexes,
         }
     }
 
@@ -229,6 +240,33 @@ mod tests {
     use rstest::rstest;
 
     use super::*;
+
+    #[rstest]
+    #[case::default(None, 30)]
+    #[case::configured(Some(2), 2)]
+    fn test_python_websocket_timeout(#[case] timeout_secs: Option<u64>, #[case] expected: u64) {
+        Python::initialize();
+        Python::attach(|py| {
+            let kwargs = PyDict::new(py);
+            if let Some(timeout_secs) = timeout_secs {
+                kwargs.set_item("ws_timeout_secs", timeout_secs).unwrap();
+            }
+
+            let config = py
+                .get_type::<HyperliquidDataClientConfig>()
+                .call((), Some(&kwargs))
+                .unwrap();
+            let getter = config
+                .getattr("ws_timeout_secs")
+                .unwrap()
+                .extract::<u64>()
+                .unwrap();
+            let native_config = config.extract::<HyperliquidDataClientConfig>().unwrap();
+
+            assert_eq!(getter, expected);
+            assert_eq!(native_config.ws_timeout_secs, expected);
+        });
+    }
 
     #[rstest]
     #[case::default(None)]
@@ -258,6 +296,36 @@ mod tests {
 
             assert_eq!(getter, timeout_secs);
             assert_eq!(rust_config.scheduled_cancel_timeout_secs, timeout_secs);
+        });
+    }
+
+    #[rstest]
+    #[case::unrestricted(None)]
+    #[case::default_dex_only(Some(vec![]))]
+    #[case::builder_dex(Some(vec!["xyz".to_string()]))]
+    fn test_python_perp_dexes(#[case] perp_dexes: Option<Vec<String>>) {
+        Python::initialize();
+        Python::attach(|py| {
+            let kwargs = PyDict::new(py);
+            if let Some(dexes) = &perp_dexes {
+                kwargs.set_item("perp_dexes", dexes).unwrap();
+            }
+
+            let config = py
+                .get_type::<HyperliquidExecutionClientConfig>()
+                .call((), Some(&kwargs))
+                .unwrap();
+            let getter = config
+                .getattr("perp_dexes")
+                .unwrap()
+                .extract::<Option<Vec<String>>>()
+                .unwrap();
+            let rust_config = config
+                .extract::<PyRef<HyperliquidExecutionClientConfig>>()
+                .unwrap();
+
+            assert_eq!(getter, perp_dexes);
+            assert_eq!(rust_config.perp_dexes, perp_dexes);
         });
     }
 }

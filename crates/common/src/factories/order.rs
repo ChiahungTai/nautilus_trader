@@ -35,10 +35,14 @@ use rust_decimal::Decimal;
 use ustr::Ustr;
 
 use crate::{
+    cache::Cache,
     clock::Clock,
     generators::{client_order_id::ClientOrderIdGenerator, order_list_id::OrderListIdGenerator},
 };
 
+/// Factory for creating validated orders with sequential or UUID client order IDs.
+///
+/// Omitting `client_order_id` on any order builder generates a fresh client order ID.
 #[derive(Debug)]
 pub struct OrderFactory {
     clock: Rc<RefCell<dyn Clock>>,
@@ -119,6 +123,20 @@ impl OrderFactory {
         self.order_list_id_generator.count()
     }
 
+    /// Restores the ID generator counts from the order and order list IDs in the cache.
+    ///
+    /// Each count continues from the highest sequence that matches this factory's ID format and
+    /// its trader and strategy tags, whichever strategy owns the order. A count never moves
+    /// backwards.
+    pub fn restore_id_counts(&mut self, cache: &Cache) {
+        let client_order_ids = cache.iter_client_order_ids(None, None, None, None);
+        self.order_id_generator.restore_count(client_order_ids);
+
+        let order_lists = cache.order_lists(None, None, None, None);
+        let order_list_ids = order_lists.into_iter().map(|order_list| order_list.id);
+        self.order_list_id_generator.restore_count(order_list_ids);
+    }
+
     /// Generates a new client order ID.
     pub fn generate_client_order_id(&mut self) -> ClientOrderId {
         self.order_id_generator.generate()
@@ -137,10 +155,14 @@ impl OrderFactory {
 
     /// Creates a new market order.
     ///
+    /// Defaults `time_in_force` to [`TimeInForce::Gtc`], `reduce_only` to `false`, and
+    /// `quote_quantity` to `false`.
+    ///
     /// # Panics
     ///
     /// Panics if the order parameters fail validation.
-    #[expect(clippy::too_many_arguments)]
+    #[must_use]
+    #[builder]
     pub fn market(
         &mut self,
         instrument_id: InstrumentId,
@@ -154,29 +176,30 @@ impl OrderFactory {
         tags: Option<Vec<Ustr>>,
         client_order_id: Option<ClientOrderId>,
     ) -> OrderAny {
-        self.try_market(
-            instrument_id,
-            order_side,
-            quantity,
-            time_in_force,
-            reduce_only,
-            quote_quantity,
-            exec_algorithm_id,
-            exec_algorithm_params,
-            tags,
-            client_order_id,
-        )
-        .unwrap_or_else(|e| panic!("{e}"))
+        self.try_market()
+            .instrument_id(instrument_id)
+            .order_side(order_side)
+            .quantity(quantity)
+            .maybe_time_in_force(time_in_force)
+            .maybe_reduce_only(reduce_only)
+            .maybe_quote_quantity(quote_quantity)
+            .maybe_exec_algorithm_id(exec_algorithm_id)
+            .maybe_exec_algorithm_params(exec_algorithm_params)
+            .maybe_tags(tags)
+            .maybe_client_order_id(client_order_id)
+            .call()
+            .unwrap_or_else(|e| panic!("{e}"))
     }
 
     /// Creates a new market order, returning an error instead of panicking on invalid parameters.
     ///
-    /// Uses [`TimeInForce::Gtc`] when `time_in_force` is `None`.
+    /// Defaults `time_in_force` to [`TimeInForce::Gtc`], `reduce_only` to `false`, and
+    /// `quote_quantity` to `false`.
     ///
     /// # Errors
     ///
     /// Returns an error if the parameters fail [`MarketOrder::new_checked`] validation.
-    #[expect(clippy::too_many_arguments)]
+    #[builder]
     pub fn try_market(
         &mut self,
         instrument_id: InstrumentId,
@@ -191,11 +214,13 @@ impl OrderFactory {
         client_order_id: Option<ClientOrderId>,
     ) -> anyhow::Result<OrderAny> {
         let client_order_id = client_order_id.unwrap_or_else(|| self.generate_client_order_id());
+
         let exec_spawn_id: Option<ClientOrderId> = if exec_algorithm_id.is_none() {
             None
         } else {
             Some(client_order_id)
         };
+
         let order = MarketOrder::new_checked(
             self.trader_id,
             self.strategy_id,
@@ -222,10 +247,14 @@ impl OrderFactory {
 
     /// Creates a new limit order.
     ///
+    /// Defaults `time_in_force` to [`TimeInForce::Gtc`], and `post_only`, `reduce_only`, and
+    /// `quote_quantity` to `false`.
+    ///
     /// # Panics
     ///
     /// Panics if the order parameters fail validation.
-    #[expect(clippy::too_many_arguments)]
+    #[must_use]
+    #[builder]
     pub fn limit(
         &mut self,
         instrument_id: InstrumentId,
@@ -233,7 +262,7 @@ impl OrderFactory {
         quantity: Quantity,
         price: Price,
         time_in_force: Option<TimeInForce>,
-        expire_time: Option<nautilus_core::UnixNanos>,
+        expire_time: Option<UnixNanos>,
         post_only: Option<bool>,
         reduce_only: Option<bool>,
         quote_quantity: Option<bool>,
@@ -287,11 +316,13 @@ impl OrderFactory {
         client_order_id: Option<ClientOrderId>,
     ) -> anyhow::Result<OrderAny> {
         let client_order_id = client_order_id.unwrap_or_else(|| self.generate_client_order_id());
+
         let exec_spawn_id: Option<ClientOrderId> = if exec_algorithm_id.is_none() {
             None
         } else {
             Some(client_order_id)
         };
+
         let order = LimitOrder::new_checked(
             self.trader_id,
             self.strategy_id,
@@ -324,10 +355,14 @@ impl OrderFactory {
 
     /// Creates a new stop-market order.
     ///
+    /// Defaults `trigger_type` to [`TriggerType::Default`], `time_in_force` to
+    /// [`TimeInForce::Gtc`], and `reduce_only` and `quote_quantity` to `false`.
+    ///
     /// # Panics
     ///
     /// Panics if the order parameters fail validation.
-    #[expect(clippy::too_many_arguments)]
+    #[must_use]
+    #[builder]
     pub fn stop_market(
         &mut self,
         instrument_id: InstrumentId,
@@ -336,7 +371,7 @@ impl OrderFactory {
         trigger_price: Price,
         trigger_type: Option<TriggerType>,
         time_in_force: Option<TimeInForce>,
-        expire_time: Option<nautilus_core::UnixNanos>,
+        expire_time: Option<UnixNanos>,
         reduce_only: Option<bool>,
         quote_quantity: Option<bool>,
         display_qty: Option<Quantity>,
@@ -389,11 +424,13 @@ impl OrderFactory {
         client_order_id: Option<ClientOrderId>,
     ) -> anyhow::Result<OrderAny> {
         let client_order_id = client_order_id.unwrap_or_else(|| self.generate_client_order_id());
+
         let exec_spawn_id: Option<ClientOrderId> = if exec_algorithm_id.is_none() {
             None
         } else {
             Some(client_order_id)
         };
+
         let order = StopMarketOrder::new_checked(
             self.trader_id,
             self.strategy_id,
@@ -426,10 +463,14 @@ impl OrderFactory {
 
     /// Creates a new stop-limit order.
     ///
+    /// Defaults `trigger_type` to [`TriggerType::Default`], `time_in_force` to
+    /// [`TimeInForce::Gtc`], and `post_only`, `reduce_only`, and `quote_quantity` to `false`.
+    ///
     /// # Panics
     ///
     /// Panics if the order parameters fail validation.
-    #[expect(clippy::too_many_arguments)]
+    #[must_use]
+    #[builder]
     pub fn stop_limit(
         &mut self,
         instrument_id: InstrumentId,
@@ -439,7 +480,7 @@ impl OrderFactory {
         trigger_price: Price,
         trigger_type: Option<TriggerType>,
         time_in_force: Option<TimeInForce>,
-        expire_time: Option<nautilus_core::UnixNanos>,
+        expire_time: Option<UnixNanos>,
         post_only: Option<bool>,
         reduce_only: Option<bool>,
         quote_quantity: Option<bool>,
@@ -497,11 +538,13 @@ impl OrderFactory {
         client_order_id: Option<ClientOrderId>,
     ) -> anyhow::Result<OrderAny> {
         let client_order_id = client_order_id.unwrap_or_else(|| self.generate_client_order_id());
+
         let exec_spawn_id: Option<ClientOrderId> = if exec_algorithm_id.is_none() {
             None
         } else {
             Some(client_order_id)
         };
+
         let order = StopLimitOrder::new_checked(
             self.trader_id,
             self.strategy_id,
@@ -536,17 +579,21 @@ impl OrderFactory {
 
     /// Creates a new market-to-limit order.
     ///
+    /// Defaults `time_in_force` to [`TimeInForce::Gtc`], and `reduce_only` and `quote_quantity`
+    /// to `false`.
+    ///
     /// # Panics
     ///
     /// Panics if the order parameters fail validation.
-    #[expect(clippy::too_many_arguments)]
+    #[must_use]
+    #[builder]
     pub fn market_to_limit(
         &mut self,
         instrument_id: InstrumentId,
         order_side: OrderSide,
         quantity: Quantity,
         time_in_force: Option<TimeInForce>,
-        expire_time: Option<nautilus_core::UnixNanos>,
+        expire_time: Option<UnixNanos>,
         reduce_only: Option<bool>,
         quote_quantity: Option<bool>,
         display_qty: Option<Quantity>,
@@ -589,11 +636,13 @@ impl OrderFactory {
         client_order_id: Option<ClientOrderId>,
     ) -> anyhow::Result<OrderAny> {
         let client_order_id = client_order_id.unwrap_or_else(|| self.generate_client_order_id());
+
         let exec_spawn_id: Option<ClientOrderId> = if exec_algorithm_id.is_none() {
             None
         } else {
             Some(client_order_id)
         };
+
         let order = MarketToLimitOrder::new_checked(
             self.trader_id,
             self.strategy_id,
@@ -623,10 +672,14 @@ impl OrderFactory {
 
     /// Creates a new market-if-touched order.
     ///
+    /// Defaults `trigger_type` to [`TriggerType::Default`], `time_in_force` to
+    /// [`TimeInForce::Gtc`], and `reduce_only` and `quote_quantity` to `false`.
+    ///
     /// # Panics
     ///
     /// Panics if the order parameters fail validation.
-    #[expect(clippy::too_many_arguments)]
+    #[must_use]
+    #[builder]
     pub fn market_if_touched(
         &mut self,
         instrument_id: InstrumentId,
@@ -635,7 +688,7 @@ impl OrderFactory {
         trigger_price: Price,
         trigger_type: Option<TriggerType>,
         time_in_force: Option<TimeInForce>,
-        expire_time: Option<nautilus_core::UnixNanos>,
+        expire_time: Option<UnixNanos>,
         reduce_only: Option<bool>,
         quote_quantity: Option<bool>,
         emulation_trigger: Option<TriggerType>,
@@ -685,11 +738,13 @@ impl OrderFactory {
         client_order_id: Option<ClientOrderId>,
     ) -> anyhow::Result<OrderAny> {
         let client_order_id = client_order_id.unwrap_or_else(|| self.generate_client_order_id());
+
         let exec_spawn_id: Option<ClientOrderId> = if exec_algorithm_id.is_none() {
             None
         } else {
             Some(client_order_id)
         };
+
         let order = MarketIfTouchedOrder::new_checked(
             self.trader_id,
             self.strategy_id,
@@ -721,10 +776,14 @@ impl OrderFactory {
 
     /// Creates a new limit-if-touched order.
     ///
+    /// Defaults `trigger_type` to [`TriggerType::Default`], `time_in_force` to
+    /// [`TimeInForce::Gtc`], and `post_only`, `reduce_only`, and `quote_quantity` to `false`.
+    ///
     /// # Panics
     ///
     /// Panics if the order parameters fail validation.
-    #[expect(clippy::too_many_arguments)]
+    #[must_use]
+    #[builder]
     pub fn limit_if_touched(
         &mut self,
         instrument_id: InstrumentId,
@@ -734,7 +793,7 @@ impl OrderFactory {
         trigger_price: Price,
         trigger_type: Option<TriggerType>,
         time_in_force: Option<TimeInForce>,
-        expire_time: Option<nautilus_core::UnixNanos>,
+        expire_time: Option<UnixNanos>,
         post_only: Option<bool>,
         reduce_only: Option<bool>,
         quote_quantity: Option<bool>,
@@ -792,11 +851,13 @@ impl OrderFactory {
         client_order_id: Option<ClientOrderId>,
     ) -> anyhow::Result<OrderAny> {
         let client_order_id = client_order_id.unwrap_or_else(|| self.generate_client_order_id());
+
         let exec_spawn_id: Option<ClientOrderId> = if exec_algorithm_id.is_none() {
             None
         } else {
             Some(client_order_id)
         };
+
         let order = LimitIfTouchedOrder::new_checked(
             self.trader_id,
             self.strategy_id,
@@ -831,10 +892,17 @@ impl OrderFactory {
 
     /// Creates a new trailing-stop-market order.
     ///
+    /// Defaults `trailing_offset_type` to [`TrailingOffsetType::Price`], `trigger_type` to
+    /// [`TriggerType::Default`], `time_in_force` to [`TimeInForce::Gtc`], and `reduce_only` and
+    /// `quote_quantity` to `false`. Omitting both `activation_price` and `trigger_price`
+    /// activates at market and derives the initial trigger from `trailing_offset` on the first
+    /// update.
+    ///
     /// # Panics
     ///
     /// Panics if the order parameters fail validation.
-    #[expect(clippy::too_many_arguments)]
+    #[must_use]
+    #[builder]
     pub fn trailing_stop_market(
         &mut self,
         instrument_id: InstrumentId,
@@ -846,7 +914,7 @@ impl OrderFactory {
         trigger_price: Option<Price>,
         trigger_type: Option<TriggerType>,
         time_in_force: Option<TimeInForce>,
-        expire_time: Option<nautilus_core::UnixNanos>,
+        expire_time: Option<UnixNanos>,
         reduce_only: Option<bool>,
         quote_quantity: Option<bool>,
         display_qty: Option<Quantity>,
@@ -905,6 +973,7 @@ impl OrderFactory {
         client_order_id: Option<ClientOrderId>,
     ) -> anyhow::Result<OrderAny> {
         let client_order_id = client_order_id.unwrap_or_else(|| self.generate_client_order_id());
+
         let exec_spawn_id: Option<ClientOrderId> = if exec_algorithm_id.is_none() {
             None
         } else {
@@ -950,10 +1019,17 @@ impl OrderFactory {
 
     /// Creates a new trailing-stop-limit order.
     ///
+    /// Defaults `trailing_offset_type` to [`TrailingOffsetType::Price`], `trigger_type` to
+    /// [`TriggerType::Default`], `time_in_force` to [`TimeInForce::Gtc`], and `post_only`,
+    /// `reduce_only`, and `quote_quantity` to `false`. Omitting `price`, `trigger_price`, and
+    /// `activation_price` activates at market and derives the initial trigger and limit prices
+    /// from the offsets on the first update.
+    ///
     /// # Panics
     ///
     /// Panics if the order parameters fail validation.
-    #[expect(clippy::too_many_arguments)]
+    #[must_use]
+    #[builder]
     pub fn trailing_stop_limit(
         &mut self,
         instrument_id: InstrumentId,
@@ -967,7 +1043,7 @@ impl OrderFactory {
         trigger_price: Option<Price>,
         trigger_type: Option<TriggerType>,
         time_in_force: Option<TimeInForce>,
-        expire_time: Option<nautilus_core::UnixNanos>,
+        expire_time: Option<UnixNanos>,
         post_only: Option<bool>,
         reduce_only: Option<bool>,
         quote_quantity: Option<bool>,
@@ -1033,6 +1109,7 @@ impl OrderFactory {
         client_order_id: Option<ClientOrderId>,
     ) -> anyhow::Result<OrderAny> {
         let client_order_id = client_order_id.unwrap_or_else(|| self.generate_client_order_id());
+
         let exec_spawn_id: Option<ClientOrderId> = if exec_algorithm_id.is_none() {
             None
         } else {
@@ -1112,7 +1189,6 @@ impl OrderFactory {
 
         let order_list_id = self.generate_order_list_id();
         let order_ids: Vec<ClientOrderId> = orders.iter().map(OrderAny::client_order_id).collect();
-
         for order in orders.iter_mut() {
             order.set_order_list_id(order_list_id);
         }
@@ -1777,23 +1853,24 @@ pub mod tests {
             ContingencyType, OrderSide, OrderType, TimeInForce, TrailingOffsetType, TriggerType,
         },
         identifiers::{
-            ClientOrderId, ExecAlgorithmId, InstrumentId, OrderListId,
+            ClientOrderId, ExecAlgorithmId, InstrumentId, OrderListId, StrategyId,
             stubs::{strategy_id_ema_cross, trader_id},
         },
-        orders::Order,
-        types::Price,
+        orders::{Order, OrderList, builder::OrderTestBuilder},
+        types::{Price, Quantity},
     };
     use rstest::{fixture, rstest};
     use rust_decimal::Decimal;
     use ustr::Ustr;
 
-    use crate::{clock::VirtualClock, factories::OrderFactory};
+    use crate::{cache::Cache, clock::VirtualClock, factories::OrderFactory};
 
     #[fixture]
     pub fn order_factory() -> OrderFactory {
         let trader_id = trader_id();
         let strategy_id = strategy_id_ema_cross();
         let clock = Rc::new(RefCell::new(VirtualClock::new()));
+
         OrderFactory::new(
             trader_id,
             strategy_id,
@@ -1866,11 +1943,82 @@ pub mod tests {
         );
     }
 
+    #[rstest]
+    #[case::contiguous("EMACross-001", &["001-001-1", "001-001-2"], 2)]
+    #[case::gaps("EMACross-001", &["001-001-3", "001-001-10", "001-001-9"], 10)]
+    #[case::reconciled_as_external("EXTERNAL", &["001-001-4"], 4)]
+    #[case::other_tags("EMACross-002", &["001-002-5", "002-001-6", "001-0011-7"], 0)]
+    fn test_restore_id_counts_continues_from_highest_cached_sequence(
+        mut order_factory: OrderFactory,
+        #[case] strategy_id: StrategyId,
+        #[case] suffixes: &[&str],
+        #[case] expected: usize,
+    ) {
+        let mut cache = Cache::default();
+        let instrument_id = InstrumentId::from("AUD/USD.SIM");
+
+        for suffix in suffixes {
+            let client_order_id = ClientOrderId::from(format!("O-19700101-000000-{suffix}"));
+            let order_list_id = OrderListId::from(format!("OL-19700101-000000-{suffix}").as_str());
+            let order = OrderTestBuilder::new(OrderType::Market)
+                .strategy_id(strategy_id)
+                .instrument_id(instrument_id)
+                .client_order_id(client_order_id)
+                .order_list_id(order_list_id)
+                .quantity(Quantity::from(1))
+                .build();
+
+            let order_list = OrderList::new(
+                order_list_id,
+                instrument_id,
+                strategy_id,
+                vec![client_order_id],
+                UnixNanos::default(),
+            );
+
+            cache.add_order(order, None, None, false).unwrap();
+            cache.add_order_list(order_list).unwrap();
+        }
+
+        order_factory.restore_id_counts(&cache);
+
+        let counts = (
+            order_factory.client_order_id_count(),
+            order_factory.order_list_id_count(),
+        );
+
+        let client_order_id = order_factory.generate_client_order_id();
+        let order_list_id = order_factory.generate_order_list_id();
+
+        let next = expected + 1;
+        assert_eq!(counts, (expected, expected));
+        assert_eq!(
+            client_order_id,
+            ClientOrderId::from(format!("O-19700101-000000-001-001-{next}"))
+        );
+        assert_eq!(
+            order_list_id,
+            OrderListId::from(format!("OL-19700101-000000-001-001-{next}").as_str())
+        );
+    }
+
+    #[rstest]
+    fn test_restore_id_counts_never_lowers_counts(mut order_factory: OrderFactory) {
+        order_factory.set_client_order_id_count(7);
+        order_factory.set_order_list_id_count(9);
+
+        order_factory.restore_id_counts(&Cache::default());
+
+        assert_eq!(order_factory.client_order_id_count(), 7);
+        assert_eq!(order_factory.order_list_id_count(), 9);
+    }
+
     #[fixture]
     pub fn order_factory_with_uuids() -> OrderFactory {
         let trader_id = trader_id();
         let strategy_id = strategy_id_ema_cross();
         let clock = Rc::new(RefCell::new(VirtualClock::new()));
+
         OrderFactory::new(
             trader_id,
             strategy_id,
@@ -1887,6 +2035,7 @@ pub mod tests {
         let trader_id = trader_id();
         let strategy_id = strategy_id_ema_cross();
         let clock = Rc::new(RefCell::new(VirtualClock::new()));
+
         OrderFactory::new(
             trader_id,
             strategy_id,
@@ -1903,6 +2052,7 @@ pub mod tests {
         let trader_id = trader_id();
         let strategy_id = strategy_id_ema_cross();
         let clock = Rc::new(RefCell::new(VirtualClock::new()));
+
         OrderFactory::new(
             trader_id,
             strategy_id,
@@ -1949,35 +2099,40 @@ pub mod tests {
     }
 
     #[rstest]
-    fn test_market_order(mut order_factory: OrderFactory) {
-        let market_order = order_factory.market(
-            InstrumentId::from("BTCUSDT.BINANCE"),
-            OrderSide::Buy,
-            100.into(),
-            Some(TimeInForce::Gtc),
-            Some(false),
-            Some(false),
-            None,
-            None,
-            None,
-            None,
-        );
-        // TODO: Add additional polymorphic getters
+    #[case::reduce_only(true, false)]
+    #[case::quote_quantity(false, true)]
+    fn test_market_order(
+        mut order_factory: OrderFactory,
+        #[case] reduce_only: bool,
+        #[case] quote_quantity: bool,
+    ) {
+        let tags = [Ustr::from("entry")];
+        let market_order = order_factory
+            .market()
+            .instrument_id(InstrumentId::from("BTCUSDT.BINANCE"))
+            .order_side(OrderSide::Buy)
+            .quantity(100.into())
+            .time_in_force(TimeInForce::Ioc)
+            .reduce_only(reduce_only)
+            .quote_quantity(quote_quantity)
+            .tags(tags.to_vec())
+            .call();
+
         assert_eq!(market_order.instrument_id(), "BTCUSDT.BINANCE".into());
         assert_eq!(market_order.order_side(), OrderSide::Buy);
         assert_eq!(market_order.quantity(), 100.into());
-        // assert_eq!(market_order.time_in_force(), TimeInForce::Gtc);
-        // assert!(!market_order.is_reduce_only);
-        // assert!(!market_order.is_quote_quantity);
+        assert_eq!(market_order.time_in_force(), TimeInForce::Ioc);
+        assert_eq!(market_order.is_reduce_only(), reduce_only);
+        assert_eq!(market_order.is_quote_quantity(), quote_quantity);
         assert_eq!(market_order.exec_algorithm_id(), None);
-        // assert_eq!(market_order.exec_algorithm_params(), None);
-        // assert_eq!(market_order.exec_spawn_id, None);
-        // assert_eq!(market_order.tags, None);
+        assert_eq!(market_order.exec_algorithm_params(), None);
+        assert_eq!(market_order.exec_spawn_id(), None);
+        assert_eq!(market_order.tags(), Some(tags.as_slice()));
         assert_eq!(
             market_order.client_order_id(),
             ClientOrderId::new("O-19700101-000000-001-001-1")
         );
-        // assert_eq!(market_order.order_list_id(), None);
+        assert_eq!(market_order.order_list_id(), None);
     }
 
     #[rstest]
@@ -1988,18 +2143,15 @@ pub mod tests {
         let exec_algorithm_id = ExecAlgorithmId::from("TWAP");
         let exec_algorithm_params =
             IndexMap::from([(Ustr::from("interval_secs"), Ustr::from("10"))]);
-        let order = order_factory.market(
-            InstrumentId::from("BTCUSDT.BINANCE"),
-            OrderSide::Buy,
-            100.into(),
-            Some(TimeInForce::Gtc),
-            Some(false),
-            Some(false),
-            Some(exec_algorithm_id),
-            Some(exec_algorithm_params.clone()),
-            None,
-            Some(client_order_id),
-        );
+        let order = order_factory
+            .market()
+            .instrument_id(InstrumentId::from("BTCUSDT.BINANCE"))
+            .order_side(OrderSide::Buy)
+            .quantity(100.into())
+            .exec_algorithm_id(exec_algorithm_id)
+            .exec_algorithm_params(exec_algorithm_params.clone())
+            .client_order_id(client_order_id)
+            .call();
 
         assert_eq!(order.client_order_id(), client_order_id);
         assert_eq!(order.exec_algorithm_id(), Some(exec_algorithm_id));
@@ -2011,29 +2163,22 @@ pub mod tests {
 
     #[rstest]
     fn test_limit_order(mut order_factory: OrderFactory) {
-        let limit_order = order_factory.limit(
-            InstrumentId::from("BTCUSDT.BINANCE"),
-            OrderSide::Buy,
-            100.into(),
-            Price::from("50000.00"),
-            Some(TimeInForce::Gtc),
-            None,
-            Some(false),
-            Some(false),
-            Some(false),
-            None,
-            None,
-            None,
-            None,
-            None,
-            None,
-            None,
-        );
+        let limit_order = order_factory
+            .limit()
+            .instrument_id(InstrumentId::from("BTCUSDT.BINANCE"))
+            .order_side(OrderSide::Buy)
+            .quantity(100.into())
+            .price(Price::from("50000.00"))
+            .call();
 
         assert_eq!(limit_order.instrument_id(), "BTCUSDT.BINANCE".into());
         assert_eq!(limit_order.order_side(), OrderSide::Buy);
         assert_eq!(limit_order.quantity(), 100.into());
         assert_eq!(limit_order.price(), Some(Price::from("50000.00")));
+        assert_eq!(limit_order.time_in_force(), TimeInForce::Gtc);
+        assert!(!limit_order.is_post_only());
+        assert!(!limit_order.is_reduce_only());
+        assert!(!limit_order.is_quote_quantity());
         assert_eq!(
             limit_order.client_order_id(),
             ClientOrderId::new("O-19700101-000000-001-001-1")
@@ -2042,102 +2187,63 @@ pub mod tests {
 
     #[rstest]
     fn test_limit_order_with_post_only(mut order_factory: OrderFactory) {
-        let limit_order = order_factory.limit(
-            InstrumentId::from("BTCUSDT.BINANCE"),
-            OrderSide::Buy,
-            100.into(),
-            Price::from("50000.00"),
-            Some(TimeInForce::Gtc),
-            None,
-            Some(true), // post_only
-            Some(false),
-            Some(false),
-            None,
-            None,
-            None,
-            None,
-            None,
-            None,
-            None,
-        );
+        let limit_order = order_factory
+            .limit()
+            .instrument_id(InstrumentId::from("BTCUSDT.BINANCE"))
+            .order_side(OrderSide::Buy)
+            .quantity(100.into())
+            .price(Price::from("50000.00"))
+            .post_only(true)
+            .call();
 
         assert!(limit_order.is_post_only());
     }
 
     #[rstest]
     fn test_limit_order_with_display_qty(mut order_factory: OrderFactory) {
-        let limit_order = order_factory.limit(
-            InstrumentId::from("BTCUSDT.BINANCE"),
-            OrderSide::Buy,
-            100.into(),
-            Price::from("50000.00"),
-            Some(TimeInForce::Gtc),
-            None,
-            Some(false),     // post_only
-            Some(false),     // reduce_only
-            Some(false),     // quote_quantity
-            Some(50.into()), // display_qty
-            None,
-            None,
-            None,
-            None,
-            None,
-            None,
-        );
+        let limit_order = order_factory
+            .limit()
+            .instrument_id(InstrumentId::from("BTCUSDT.BINANCE"))
+            .order_side(OrderSide::Buy)
+            .quantity(100.into())
+            .price(Price::from("50000.00"))
+            .display_qty(50.into())
+            .call();
 
         assert_eq!(limit_order.display_qty(), Some(50.into()));
     }
 
     #[rstest]
     fn test_stop_market_order(mut order_factory: OrderFactory) {
-        let stop_order = order_factory.stop_market(
-            InstrumentId::from("BTCUSDT.BINANCE"),
-            OrderSide::Sell,
-            100.into(),
-            Price::from("45000.00"),
-            Some(TriggerType::LastPrice),
-            Some(TimeInForce::Gtc),
-            None,
-            Some(false),
-            Some(false),
-            None,
-            None,
-            None,
-            None,
-            None,
-            None,
-            None,
-        );
+        let stop_order = order_factory
+            .stop_market()
+            .instrument_id(InstrumentId::from("BTCUSDT.BINANCE"))
+            .order_side(OrderSide::Sell)
+            .quantity(100.into())
+            .trigger_price(Price::from("45000.00"))
+            .trigger_type(TriggerType::LastPrice)
+            .call();
 
         assert_eq!(stop_order.instrument_id(), "BTCUSDT.BINANCE".into());
         assert_eq!(stop_order.order_side(), OrderSide::Sell);
         assert_eq!(stop_order.quantity(), 100.into());
         assert_eq!(stop_order.trigger_price(), Some(Price::from("45000.00")));
         assert_eq!(stop_order.trigger_type(), Some(TriggerType::LastPrice));
+        assert_eq!(stop_order.time_in_force(), TimeInForce::Gtc);
+        assert!(!stop_order.is_reduce_only());
     }
 
     #[rstest]
     fn test_stop_limit_order(mut order_factory: OrderFactory) {
-        let stop_limit_order = order_factory.stop_limit(
-            InstrumentId::from("BTCUSDT.BINANCE"),
-            OrderSide::Sell,
-            100.into(),
-            Price::from("45100.00"), // limit price
-            Price::from("45000.00"), // trigger price
-            Some(TriggerType::LastPrice),
-            Some(TimeInForce::Gtc),
-            None,
-            Some(false),
-            Some(false),
-            Some(false),
-            None,
-            None,
-            None,
-            None,
-            None,
-            None,
-            None,
-        );
+        let stop_limit_order = order_factory
+            .stop_limit()
+            .instrument_id(InstrumentId::from("BTCUSDT.BINANCE"))
+            .order_side(OrderSide::Sell)
+            .quantity(100.into())
+            .price(Price::from("45100.00"))
+            .trigger_price(Price::from("45000.00"))
+            .trigger_type(TriggerType::LastPrice)
+            .call();
 
         assert_eq!(stop_limit_order.instrument_id(), "BTCUSDT.BINANCE".into());
         assert_eq!(stop_limit_order.order_side(), OrderSide::Sell);
@@ -2155,23 +2261,14 @@ pub mod tests {
 
     #[rstest]
     fn test_market_if_touched_order(mut order_factory: OrderFactory) {
-        let mit_order = order_factory.market_if_touched(
-            InstrumentId::from("BTCUSDT.BINANCE"),
-            OrderSide::Buy,
-            100.into(),
-            Price::from("48000.00"),
-            Some(TriggerType::LastPrice),
-            Some(TimeInForce::Gtc),
-            None,
-            Some(false),
-            Some(false),
-            None,
-            None,
-            None,
-            None,
-            None,
-            None,
-        );
+        let mit_order = order_factory
+            .market_if_touched()
+            .instrument_id(InstrumentId::from("BTCUSDT.BINANCE"))
+            .order_side(OrderSide::Buy)
+            .quantity(100.into())
+            .trigger_price(Price::from("48000.00"))
+            .trigger_type(TriggerType::LastPrice)
+            .call();
 
         assert_eq!(mit_order.instrument_id(), "BTCUSDT.BINANCE".into());
         assert_eq!(mit_order.order_side(), OrderSide::Buy);
@@ -2182,26 +2279,15 @@ pub mod tests {
 
     #[rstest]
     fn test_limit_if_touched_order(mut order_factory: OrderFactory) {
-        let lit_order = order_factory.limit_if_touched(
-            InstrumentId::from("BTCUSDT.BINANCE"),
-            OrderSide::Buy,
-            100.into(),
-            Price::from("48100.00"), // limit price
-            Price::from("48000.00"), // trigger price
-            Some(TriggerType::LastPrice),
-            Some(TimeInForce::Gtc),
-            None,
-            Some(false),
-            Some(false),
-            Some(false),
-            None,
-            None,
-            None,
-            None,
-            None,
-            None,
-            None,
-        );
+        let lit_order = order_factory
+            .limit_if_touched()
+            .instrument_id(InstrumentId::from("BTCUSDT.BINANCE"))
+            .order_side(OrderSide::Buy)
+            .quantity(100.into())
+            .price(Price::from("48100.00"))
+            .trigger_price(Price::from("48000.00"))
+            .trigger_type(TriggerType::LastPrice)
+            .call();
 
         assert_eq!(lit_order.instrument_id(), "BTCUSDT.BINANCE".into());
         assert_eq!(lit_order.order_side(), OrderSide::Buy);
@@ -2213,25 +2299,18 @@ pub mod tests {
 
     #[rstest]
     fn test_market_to_limit_order(mut order_factory: OrderFactory) {
-        let mtl_order = order_factory.market_to_limit(
-            InstrumentId::from("BTCUSDT.BINANCE"),
-            OrderSide::Buy,
-            100.into(),
-            Some(TimeInForce::Gtc),
-            None,
-            Some(false),
-            Some(false),
-            None,
-            None,
-            None,
-            None,
-            None,
-        );
+        let mtl_order = order_factory
+            .market_to_limit()
+            .instrument_id(InstrumentId::from("BTCUSDT.BINANCE"))
+            .order_side(OrderSide::Buy)
+            .quantity(100.into())
+            .call();
 
         assert_eq!(mtl_order.instrument_id(), "BTCUSDT.BINANCE".into());
         assert_eq!(mtl_order.order_side(), OrderSide::Buy);
         assert_eq!(mtl_order.quantity(), 100.into());
         assert_eq!(mtl_order.order_type(), OrderType::MarketToLimit);
+        assert_eq!(mtl_order.time_in_force(), TimeInForce::Gtc);
         assert_eq!(
             mtl_order.client_order_id(),
             ClientOrderId::new("O-19700101-000000-001-001-1")
@@ -2239,31 +2318,70 @@ pub mod tests {
     }
 
     #[rstest]
-    fn test_trailing_stop_limit_order(mut order_factory: OrderFactory) {
-        let tsl_order = order_factory.trailing_stop_limit(
-            InstrumentId::from("BTCUSDT.BINANCE"),
-            OrderSide::Sell,
-            100.into(),
-            Some(Price::from("45100.00")), // limit price
-            Decimal::new(10, 2),           // limit_offset
-            Decimal::new(50, 2),           // trailing_offset
-            Some(TrailingOffsetType::Price),
-            Some(Price::from("45000.00")),
-            Some(Price::from("45000.00")), // trigger_price
-            Some(TriggerType::LastPrice),
-            Some(TimeInForce::Gtc),
-            None,
-            Some(false), // post_only
-            Some(true),  // reduce_only
-            Some(false), // quote_quantity
-            None,
-            None,
-            None,
-            None,
-            None,
-            None,
-            None,
+    fn test_trailing_stop_market_order_defaults_and_overrides(mut order_factory: OrderFactory) {
+        let default_order = order_factory
+            .trailing_stop_market()
+            .instrument_id(InstrumentId::from("BTCUSDT.BINANCE"))
+            .order_side(OrderSide::Sell)
+            .quantity(100.into())
+            .trailing_offset(Decimal::new(50, 2))
+            .call();
+
+        assert_eq!(default_order.order_type(), OrderType::TrailingStopMarket);
+        assert_eq!(default_order.time_in_force(), TimeInForce::Gtc);
+        assert_eq!(default_order.trigger_type(), Some(TriggerType::Default));
+        assert_eq!(
+            default_order.trailing_offset_type(),
+            Some(TrailingOffsetType::Price)
         );
+        assert!(!default_order.is_reduce_only());
+        assert!(!default_order.is_quote_quantity());
+
+        let custom_order = order_factory
+            .trailing_stop_market()
+            .instrument_id(InstrumentId::from("BTCUSDT.BINANCE"))
+            .order_side(OrderSide::Sell)
+            .quantity(100.into())
+            .trailing_offset(Decimal::new(25, 2))
+            .trailing_offset_type(TrailingOffsetType::BasisPoints)
+            .activation_price(Price::from("45000.00"))
+            .trigger_price(Price::from("44900.00"))
+            .trigger_type(TriggerType::LastPrice)
+            .time_in_force(TimeInForce::Gtd)
+            .expire_time(UnixNanos::from(100))
+            .reduce_only(true)
+            .call();
+
+        assert_eq!(
+            custom_order.trailing_offset_type(),
+            Some(TrailingOffsetType::BasisPoints)
+        );
+        assert_eq!(
+            custom_order.activation_price(),
+            Some(Price::from("45000.00"))
+        );
+        assert_eq!(custom_order.trigger_price(), Some(Price::from("44900.00")));
+        assert_eq!(custom_order.trigger_type(), Some(TriggerType::LastPrice));
+        assert_eq!(custom_order.time_in_force(), TimeInForce::Gtd);
+        assert_eq!(custom_order.expire_time(), Some(UnixNanos::from(100)));
+        assert!(custom_order.is_reduce_only());
+    }
+
+    #[rstest]
+    fn test_trailing_stop_limit_order(mut order_factory: OrderFactory) {
+        let tsl_order = order_factory
+            .trailing_stop_limit()
+            .instrument_id(InstrumentId::from("BTCUSDT.BINANCE"))
+            .order_side(OrderSide::Sell)
+            .quantity(100.into())
+            .price(Price::from("45100.00"))
+            .limit_offset(Decimal::new(10, 2))
+            .trailing_offset(Decimal::new(50, 2))
+            .activation_price(Price::from("45000.00"))
+            .trigger_price(Price::from("45000.00"))
+            .trigger_type(TriggerType::LastPrice)
+            .reduce_only(true)
+            .call();
 
         assert_eq!(tsl_order.instrument_id(), "BTCUSDT.BINANCE".into());
         assert_eq!(tsl_order.order_side(), OrderSide::Sell);
@@ -2274,6 +2392,118 @@ pub mod tests {
         assert_eq!(tsl_order.trigger_type(), Some(TriggerType::LastPrice));
         assert_eq!(tsl_order.trailing_offset(), Some(Decimal::new(50, 2)));
         assert_eq!(tsl_order.limit_offset(), Some(Decimal::new(10, 2)));
+        assert!(tsl_order.is_reduce_only());
+        assert!(!tsl_order.is_post_only());
+    }
+
+    #[rstest]
+    fn test_order_factory_builder_defaults(mut order_factory: OrderFactory) {
+        let instrument_id = InstrumentId::from("BTCUSDT.BINANCE");
+
+        let market = order_factory
+            .market()
+            .instrument_id(instrument_id)
+            .order_side(OrderSide::Buy)
+            .quantity(100.into())
+            .call();
+        assert_eq!(market.time_in_force(), TimeInForce::Gtc);
+        assert!(!market.is_reduce_only());
+        assert!(!market.is_quote_quantity());
+
+        let try_market = order_factory
+            .try_market()
+            .instrument_id(instrument_id)
+            .order_side(OrderSide::Buy)
+            .quantity(100.into())
+            .call()
+            .unwrap();
+        assert_eq!(try_market.time_in_force(), TimeInForce::Gtc);
+        assert!(!try_market.is_reduce_only());
+        assert!(!try_market.is_quote_quantity());
+
+        let invalid = order_factory
+            .try_market()
+            .instrument_id(instrument_id)
+            .order_side(OrderSide::Buy)
+            .quantity(100.into())
+            .time_in_force(TimeInForce::Gtd)
+            .call()
+            .unwrap_err();
+        assert!(
+            invalid.to_string().contains("GTD"),
+            "expected GTD validation error, was: {invalid}",
+        );
+
+        let stop_market = order_factory
+            .stop_market()
+            .instrument_id(instrument_id)
+            .order_side(OrderSide::Sell)
+            .quantity(100.into())
+            .trigger_price(Price::from("45000.00"))
+            .call();
+        assert_eq!(stop_market.trigger_type(), Some(TriggerType::Default));
+        assert_eq!(stop_market.time_in_force(), TimeInForce::Gtc);
+        assert!(!stop_market.is_reduce_only());
+        assert!(!stop_market.is_quote_quantity());
+
+        let stop_limit = order_factory
+            .stop_limit()
+            .instrument_id(instrument_id)
+            .order_side(OrderSide::Sell)
+            .quantity(100.into())
+            .price(Price::from("45100.00"))
+            .trigger_price(Price::from("45000.00"))
+            .call();
+        assert_eq!(stop_limit.trigger_type(), Some(TriggerType::Default));
+        assert_eq!(stop_limit.time_in_force(), TimeInForce::Gtc);
+        assert!(!stop_limit.is_post_only());
+        assert!(!stop_limit.is_reduce_only());
+        assert!(!stop_limit.is_quote_quantity());
+
+        let mit = order_factory
+            .market_if_touched()
+            .instrument_id(instrument_id)
+            .order_side(OrderSide::Buy)
+            .quantity(100.into())
+            .trigger_price(Price::from("48000.00"))
+            .call();
+        assert_eq!(mit.trigger_type(), Some(TriggerType::Default));
+        assert_eq!(mit.time_in_force(), TimeInForce::Gtc);
+        assert!(!mit.is_reduce_only());
+        assert!(!mit.is_quote_quantity());
+
+        let lit = order_factory
+            .limit_if_touched()
+            .instrument_id(instrument_id)
+            .order_side(OrderSide::Buy)
+            .quantity(100.into())
+            .price(Price::from("48100.00"))
+            .trigger_price(Price::from("48000.00"))
+            .call();
+        assert_eq!(lit.trigger_type(), Some(TriggerType::Default));
+        assert_eq!(lit.time_in_force(), TimeInForce::Gtc);
+        assert!(!lit.is_post_only());
+        assert!(!lit.is_reduce_only());
+        assert!(!lit.is_quote_quantity());
+
+        let trailing_limit = order_factory
+            .trailing_stop_limit()
+            .instrument_id(instrument_id)
+            .order_side(OrderSide::Sell)
+            .quantity(100.into())
+            .limit_offset(Decimal::new(10, 2))
+            .trailing_offset(Decimal::new(50, 2))
+            .call();
+        assert_eq!(trailing_limit.price(), None);
+        assert_eq!(
+            trailing_limit.trailing_offset_type(),
+            Some(TrailingOffsetType::Price)
+        );
+        assert_eq!(trailing_limit.trigger_type(), Some(TriggerType::Default));
+        assert_eq!(trailing_limit.time_in_force(), TimeInForce::Gtc);
+        assert!(!trailing_limit.is_post_only());
+        assert!(!trailing_limit.is_reduce_only());
+        assert!(!trailing_limit.is_quote_quantity());
     }
 
     #[rstest]
@@ -2891,30 +3121,18 @@ pub mod tests {
     #[rstest]
     #[should_panic(expected = "share the same venue")]
     fn test_create_list_panics_on_mixed_venues(mut order_factory: OrderFactory) {
-        let binance = order_factory.market(
-            InstrumentId::from("BTCUSDT.BINANCE"),
-            OrderSide::Buy,
-            100.into(),
-            None,
-            None,
-            None,
-            None,
-            None,
-            None,
-            None,
-        );
-        let bybit = order_factory.market(
-            InstrumentId::from("BTCUSDT.BYBIT"),
-            OrderSide::Buy,
-            100.into(),
-            None,
-            None,
-            None,
-            None,
-            None,
-            None,
-            None,
-        );
+        let binance = order_factory
+            .market()
+            .instrument_id(InstrumentId::from("BTCUSDT.BINANCE"))
+            .order_side(OrderSide::Buy)
+            .quantity(100.into())
+            .call();
+        let bybit = order_factory
+            .market()
+            .instrument_id(InstrumentId::from("BTCUSDT.BYBIT"))
+            .order_side(OrderSide::Buy)
+            .quantity(100.into())
+            .call();
 
         let mut orders = vec![binance, bybit];
         let _ = order_factory.create_list(&mut orders, UnixNanos::default());
@@ -2922,42 +3140,20 @@ pub mod tests {
 
     #[rstest]
     fn test_create_list_from_plain_orders(mut order_factory: OrderFactory) {
-        let entry = order_factory.limit(
-            InstrumentId::from("BTCUSDT.BINANCE"),
-            OrderSide::Buy,
-            100.into(),
-            Price::from("50000.00"),
-            None,
-            None,
-            None,
-            None,
-            None,
-            None,
-            None,
-            None,
-            None,
-            None,
-            None,
-            None,
-        );
-        let sl = order_factory.stop_market(
-            InstrumentId::from("BTCUSDT.BINANCE"),
-            OrderSide::Sell,
-            100.into(),
-            Price::from("45000.00"),
-            None,
-            None,
-            None,
-            None,
-            None,
-            None,
-            None,
-            None,
-            None,
-            None,
-            None,
-            None,
-        );
+        let entry = order_factory
+            .limit()
+            .instrument_id(InstrumentId::from("BTCUSDT.BINANCE"))
+            .order_side(OrderSide::Buy)
+            .quantity(100.into())
+            .price(Price::from("50000.00"))
+            .call();
+        let sl = order_factory
+            .stop_market()
+            .instrument_id(InstrumentId::from("BTCUSDT.BINANCE"))
+            .order_side(OrderSide::Sell)
+            .quantity(100.into())
+            .trigger_price(Price::from("45000.00"))
+            .call();
 
         let mut orders = vec![entry.clone(), sl.clone()];
         let order_list = order_factory.create_list(&mut orders, UnixNanos::default());

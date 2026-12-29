@@ -321,7 +321,9 @@ impl OKXWebSocketClient {
     ///
     /// # Errors
     ///
-    /// Returns an error if the request fails.
+    /// Returns an error if:
+    /// - Only some credential fields are provided.
+    /// - A credential is blank.
     #[allow(clippy::too_many_arguments)]
     pub fn new(
         url: Option<String>,
@@ -335,9 +337,10 @@ impl OKXWebSocketClient {
         proxy_url: Option<String>,
     ) -> anyhow::Result<Self> {
         let url = url.unwrap_or(OKX_WS_PUBLIC_URL.to_string());
+
         let credential = match (api_key, api_secret, api_passphrase) {
             (Some(key), Some(secret), Some(passphrase)) => {
-                Some(Credential::new(key, secret, passphrase))
+                Some(Credential::try_new(key, secret, passphrase)?)
             }
             (None, None, None) => None,
             _ => anyhow::bail!(
@@ -419,8 +422,9 @@ impl OKXWebSocketClient {
     ///
     /// # Errors
     ///
-    /// Returns an error if credential values cannot be loaded or if the
-    /// client fails to initialize.
+    /// Returns an error if:
+    /// - A required credential environment variable is missing or contains invalid Unicode.
+    /// - A credential is blank.
     #[allow(clippy::too_many_arguments)]
     pub fn with_credentials(
         url: Option<String>,
@@ -455,8 +459,9 @@ impl OKXWebSocketClient {
     ///
     /// # Errors
     ///
-    /// Returns an error if required environment variables are missing or if
-    /// the client fails to initialize.
+    /// Returns an error if:
+    /// - A required environment variable is missing or contains invalid Unicode.
+    /// - A credential is blank.
     pub fn from_env() -> anyhow::Result<Self> {
         let url = get_env_var("OKX_WS_URL")?;
         let api_key = get_env_var("OKX_API_KEY")?;
@@ -621,11 +626,13 @@ impl OKXWebSocketClient {
         action: &str,
     ) -> Result<(Ustr, u64), OKXWsError> {
         let inst_id_symbol = inst_id.symbol.inner();
+
         let inst_id_code = inst_id_codes.get(&inst_id_symbol).copied().ok_or_else(|| {
             OKXWsError::ClientError(format!(
                 "No instIdCode cached for {inst_id}, cannot {action} order"
             ))
         })?;
+
         Ok((inst_id_symbol, inst_id_code))
     }
 
@@ -673,11 +680,14 @@ impl OKXWebSocketClient {
                 anyhow::anyhow!("Failed to start WebSocket handler task generation: {e}")
             })?;
         }
+
         let handler_spawner = self.handler_tasks.spawner().map_err(|e| {
             anyhow::anyhow!("Failed to acquire WebSocket handler task spawner: {e}")
         })?;
+
         let handler_abort = CancellationToken::new();
         *self.handler_abort.lock() = handler_abort.clone();
+
         let mut rollback = ConnectRollback {
             handler_tasks: Arc::clone(&self.handler_tasks),
             signal: Arc::clone(&self.signal),
@@ -822,7 +832,6 @@ impl OKXWebSocketClient {
                         .retain(|topic, _| is_topic_subscribed(&subscriptions_state, topic));
 
                     let args = subscription_args(&subscriptions, &subscriptions_state);
-
                     for chunk in subscription_arg_batches(&args) {
                         if let Err(e) = cmd_tx_for_reconnect.send(HandlerCommand::Subscribe {
                             args: chunk.to_vec(),
@@ -917,6 +926,7 @@ impl OKXWebSocketClient {
                                 log::debug!("Stop signal received, ending message processing");
                                 break;
                             }
+
                             log::debug!("WebSocket stream closed");
                             break;
                         }
@@ -935,6 +945,7 @@ impl OKXWebSocketClient {
         if let Some(control) = &self.socket_control {
             control.register(move || reconnect_handle.request_reconnect());
         }
+
         log::debug!("Sent WebSocket client to handler");
 
         if self.credential.is_some()
@@ -947,6 +958,7 @@ impl OKXWebSocketClient {
             if let Some(control) = &self.socket_control {
                 control.deregister();
             }
+
             self.out_rx = None;
 
             match shutdown_result {
@@ -1254,7 +1266,6 @@ impl OKXWebSocketClient {
     /// Returns an error if the unsubscribe request fails to send.
     pub async fn unsubscribe_all(&self) -> Result<(), OKXWsError> {
         let all_args = subscription_args(&self.subscriptions, &self.subscriptions_state);
-
         if all_args.is_empty() {
             log::debug!("No active subscriptions to unsubscribe from");
             return Ok(());
@@ -1295,6 +1306,7 @@ impl OKXWebSocketClient {
             inst_family: None,
             inst_id: None,
         };
+
         self.subscribe(vec![arg]).await
     }
 
@@ -1548,6 +1560,7 @@ impl OKXWebSocketClient {
         } else {
             OKXWsChannel::Trades
         };
+
         self.subscribe_inst_id(channel, instrument_id.symbol.inner())
             .await
     }
@@ -1672,6 +1685,7 @@ impl OKXWebSocketClient {
             inst_family: Some(inst_family),
             inst_id: None,
         };
+
         self.subscribe(vec![arg]).await
     }
 
@@ -1691,6 +1705,7 @@ impl OKXWebSocketClient {
             inst_family: None,
             inst_id: None,
         };
+
         self.subscribe(vec![arg]).await
     }
 
@@ -1721,6 +1736,7 @@ impl OKXWebSocketClient {
         } else {
             conventions
         };
+
         self.option_greeks_subs.insert(instrument_id, set);
     }
 
@@ -1782,6 +1798,7 @@ impl OKXWebSocketClient {
             inst_family: None,
             inst_id: None,
         };
+
         self.unsubscribe(vec![arg]).await
     }
 
@@ -1932,6 +1949,7 @@ impl OKXWebSocketClient {
                 // No matching subscriber recorded; nothing to do.
                 return Ok(());
             };
+
             *count = count.saturating_sub(1);
             *count == 0
         };
@@ -1949,6 +1967,7 @@ impl OKXWebSocketClient {
             inst_family: None,
             inst_id: Some(base_pair),
         };
+
         self.unsubscribe(vec![arg]).await
     }
 
@@ -1964,6 +1983,7 @@ impl OKXWebSocketClient {
             inst_family: Some(inst_family),
             inst_id: None,
         };
+
         self.unsubscribe(vec![arg]).await
     }
 
@@ -1979,6 +1999,7 @@ impl OKXWebSocketClient {
             inst_family: None,
             inst_id: None,
         };
+
         self.unsubscribe(vec![arg]).await
     }
 
@@ -2010,6 +2031,7 @@ impl OKXWebSocketClient {
         } else {
             OKXWsChannel::Trades
         };
+
         self.unsubscribe_inst_id(channel, instrument_id.symbol.inner())
             .await
     }
@@ -2041,6 +2063,7 @@ impl OKXWebSocketClient {
             inst_family: None,
             inst_id: None,
         };
+
         self.subscribe(vec![arg]).await
     }
 
@@ -2059,6 +2082,7 @@ impl OKXWebSocketClient {
             inst_family: None,
             inst_id: None,
         };
+
         self.unsubscribe(vec![arg]).await
     }
 
@@ -2074,6 +2098,7 @@ impl OKXWebSocketClient {
             inst_family: None,
             inst_id: None,
         };
+
         self.subscribe(vec![arg]).await
     }
 
@@ -2089,6 +2114,7 @@ impl OKXWebSocketClient {
             inst_family: None,
             inst_id: None,
         };
+
         self.unsubscribe(vec![arg]).await
     }
 
@@ -2185,6 +2211,7 @@ impl OKXWebSocketClient {
             inst_family: None,
             inst_id: None,
         };
+
         self.subscribe(vec![arg]).await
     }
 
@@ -2203,6 +2230,7 @@ impl OKXWebSocketClient {
             inst_family: None,
             inst_id: None,
         };
+
         self.unsubscribe(vec![arg]).await
     }
 
@@ -2221,6 +2249,7 @@ impl OKXWebSocketClient {
             inst_family: None,
             inst_id: None,
         };
+
         self.subscribe(vec![arg]).await
     }
 
@@ -2239,6 +2268,7 @@ impl OKXWebSocketClient {
             inst_family: None,
             inst_id: None,
         };
+
         self.unsubscribe(vec![arg]).await
     }
 
@@ -2254,6 +2284,7 @@ impl OKXWebSocketClient {
             inst_family: None,
             inst_id: None,
         };
+
         self.subscribe(vec![arg]).await
     }
 
@@ -2269,6 +2300,7 @@ impl OKXWebSocketClient {
             inst_family: None,
             inst_id: None,
         };
+
         self.unsubscribe(vec![arg]).await
     }
 
@@ -2291,6 +2323,7 @@ impl OKXWebSocketClient {
             inst_family: None,
             inst_id: None,
         };
+
         self.subscribe(vec![arg]).await
     }
 
@@ -2309,6 +2342,7 @@ impl OKXWebSocketClient {
             inst_family: None,
             inst_id: None,
         };
+
         self.unsubscribe(vec![arg]).await
     }
 
@@ -2331,6 +2365,7 @@ impl OKXWebSocketClient {
             inst_family: None,
             inst_id: None,
         };
+
         self.subscribe(vec![arg]).await
     }
 
@@ -2349,6 +2384,7 @@ impl OKXWebSocketClient {
             inst_family: None,
             inst_id: None,
         };
+
         self.unsubscribe(vec![arg]).await
     }
 
@@ -2363,6 +2399,7 @@ impl OKXWebSocketClient {
         client_order_ids: Vec<ClientOrderId>,
     ) -> Result<(), OKXWsError> {
         let request_id = self.generate_unique_request_id();
+
         let request = OKXWsRequest::<Value> {
             id: Some(request_id.clone()),
             op: super::enums::OKXWsOperation::BatchOrders,
@@ -2396,6 +2433,7 @@ impl OKXWebSocketClient {
         causation_ids: Vec<(ClientOrderId, UUID4)>,
     ) -> Result<(), OKXWsError> {
         let request_id = self.generate_unique_request_id();
+
         let request = OKXWsRequest::<Value> {
             id: Some(request_id.clone()),
             op: super::enums::OKXWsOperation::BatchCancelOrders,
@@ -2438,6 +2476,7 @@ impl OKXWebSocketClient {
         client_order_ids: Vec<ClientOrderId>,
     ) -> Result<(), OKXWsError> {
         let request_id = self.generate_unique_request_id();
+
         let request = OKXWsRequest::<Value> {
             id: Some(request_id.clone()),
             op: super::enums::OKXWsOperation::BatchAmendOrders,
@@ -2516,6 +2555,7 @@ impl OKXWebSocketClient {
                     "No instIdCode cached for {instrument_id}, cannot submit order"
                 ))
             })?;
+
         builder.inst_id_code(inst_id_code);
 
         builder.td_mode(td_mode);
@@ -2524,9 +2564,11 @@ impl OKXWebSocketClient {
         let (instrument_type, quote_currency) = {
             let instruments = self.instruments_cache.load();
             let symbol = instrument_id.symbol.inner();
+
             let instrument = instruments.get(&symbol).ok_or_else(|| {
                 OKXWsError::ClientError(format!("Unknown instrument {instrument_id}"))
             })?;
+
             let instrument_type = okx_instrument_type(instrument)
                 .map_err(|e| OKXWsError::ClientError(e.to_string()))?;
             (instrument_type, instrument.quote_currency())
@@ -2559,7 +2601,6 @@ impl OKXWebSocketClient {
             }
             OKXInstrumentType::Option => {
                 builder.ccy(quote_currency.to_string());
-
                 if position_side.is_none() {
                     builder.pos_side(OKXPositionSide::Net);
                 }
@@ -2567,7 +2608,6 @@ impl OKXWebSocketClient {
             OKXInstrumentType::Events => {}
             _ => {
                 builder.ccy(quote_currency.to_string());
-
                 if position_side.is_none() {
                     builder.pos_side(OKXPositionSide::Net);
                 }
@@ -2598,7 +2638,6 @@ impl OKXWebSocketClient {
         }
 
         builder.side(order_side);
-
         if let Some(pos_side) = position_side {
             builder.pos_side(pos_side);
         }
@@ -2688,6 +2727,7 @@ impl OKXWebSocketClient {
             .map_err(|e| OKXWsError::ClientError(format!("Build order params error: {e}")))?;
 
         let request_id = self.generate_unique_request_id();
+
         let request = OKXWsRequest {
             id: Some(request_id.clone()),
             op: super::enums::OKXWsOperation::Order,
@@ -2717,7 +2757,6 @@ impl OKXWebSocketClient {
         };
 
         let result = self.send_cmd(cmd).await;
-
         if result.is_err() {
             self.pending_orders.remove(&cl_ord_key);
         }
@@ -2797,8 +2836,8 @@ impl OKXWebSocketClient {
                     "No instIdCode cached for {instrument_id}, cannot amend order"
                 ))
             })?;
-        builder.inst_id_code(inst_id_code);
 
+        builder.inst_id_code(inst_id_code);
         if let Some(venue_order_id) = venue_order_id {
             builder.ord_id(venue_order_id.as_str());
         }
@@ -2843,6 +2882,7 @@ impl OKXWebSocketClient {
             .map_err(|e| OKXWsError::ClientError(format!("Build amend params error: {e}")))?;
 
         let request_id = self.generate_unique_request_id();
+
         let request = OKXWsRequest {
             id: Some(request_id.clone()),
             op: super::enums::OKXWsOperation::AmendOrder,
@@ -2867,7 +2907,6 @@ impl OKXWebSocketClient {
         };
 
         let result = self.send_cmd(cmd).await;
-
         if result.is_err() {
             self.pending_command_ids.remove(&request_id);
         }
@@ -2926,8 +2965,8 @@ impl OKXWebSocketClient {
                     "No instIdCode cached for {instrument_id}, cannot cancel order"
                 ))
             })?;
-        builder.inst_id_code(inst_id_code);
 
+        builder.inst_id_code(inst_id_code);
         if let Some(venue_order_id) = venue_order_id {
             builder.ord_id(venue_order_id.as_str());
         }
@@ -2951,6 +2990,7 @@ impl OKXWebSocketClient {
             .map_err(|e| OKXWsError::ClientError(format!("Build cancel params error: {e}")))?;
 
         let request_id = self.generate_unique_request_id();
+
         let request = OKXWsRequest {
             id: Some(request_id.clone()),
             op: super::enums::OKXWsOperation::CancelOrder,
@@ -2975,7 +3015,6 @@ impl OKXWebSocketClient {
         };
 
         let result = self.send_cmd(cmd).await;
-
         if result.is_err() {
             self.pending_command_ids.remove(&request_id);
         }
@@ -3040,6 +3079,7 @@ impl OKXWebSocketClient {
         };
 
         let request_id = self.generate_unique_request_id();
+
         let request = OKXWsRequest {
             id: Some(request_id.clone()),
             op: super::enums::OKXWsOperation::MassCancel,
@@ -3097,6 +3137,7 @@ impl OKXWebSocketClient {
         )>,
     ) -> Result<(), OKXWsError> {
         let client_order_ids: Vec<ClientOrderId> = orders.iter().map(|o| o.3).collect();
+
         let args: Vec<Value> = {
             let mut args = Vec::with_capacity(orders.len());
             let inst_id_codes = self.inst_id_code_cache.load();
@@ -3135,7 +3176,6 @@ impl OKXWebSocketClient {
                 builder.td_mode(td_mode);
                 builder.cl_ord_id(cl_ord_id.as_str());
                 builder.side(ord_side);
-
                 if inst_type != OKXInstrumentType::Events
                     && let Some(instrument) = instruments.get(&inst_id_symbol)
                 {
@@ -3230,6 +3270,7 @@ impl OKXWebSocketClient {
                     .map_err(|e| OKXWsError::JsonError(e.to_string()))?;
                 args.push(val);
             }
+
             args
         };
 
@@ -3257,6 +3298,7 @@ impl OKXWebSocketClient {
         )>,
     ) -> Result<(), OKXWsError> {
         let client_order_ids: Vec<ClientOrderId> = orders.iter().map(|o| o.2).collect();
+
         let args: Vec<Value> = {
             let mut args = Vec::with_capacity(orders.len());
             let inst_id_codes = self.inst_id_code_cache.load();
@@ -3279,7 +3321,6 @@ impl OKXWebSocketClient {
                 builder.inst_id_code(inst_id_code);
 
                 builder.cl_ord_id(cl_ord_id.as_str());
-
                 if let Some(request_id) = request_id {
                     builder.req_id(request_id);
                 }
@@ -3303,10 +3344,12 @@ impl OKXWebSocketClient {
                 let params = builder.build().map_err(|e| {
                     OKXWsError::ClientError(format!("Build amend batch params error: {e}"))
                 })?;
+
                 let val = serde_json::to_value(params)
                     .map_err(|e| OKXWsError::JsonError(e.to_string()))?;
                 args.push(val);
             }
+
             args
         };
 
@@ -3342,6 +3385,7 @@ impl OKXWebSocketClient {
             .iter()
             .filter_map(|(_, cl_ord_id, _)| *cl_ord_id)
             .collect();
+
         let args: Vec<Value> = {
             let mut args = Vec::with_capacity(orders.len());
             let inst_id_codes = self.inst_id_code_cache.load();
@@ -3355,7 +3399,6 @@ impl OKXWebSocketClient {
                     "cancel",
                 )?;
                 builder.inst_id_code(inst_id_code);
-
                 if let Some(c) = cl_ord_id {
                     builder.cl_ord_id(c.as_str());
                 }
@@ -3367,10 +3410,12 @@ impl OKXWebSocketClient {
                 let params = builder.build().map_err(|e| {
                     OKXWsError::ClientError(format!("Build cancel batch params error: {e}"))
                 })?;
+
                 let val = serde_json::to_value(params)
                     .map_err(|e| OKXWsError::JsonError(e.to_string()))?;
                 args.push(val);
             }
+
             args
         };
 
@@ -3440,8 +3485,8 @@ impl OKXWebSocketClient {
                     "No instIdCode cached for {instrument_id}, cannot cancel algo order"
                 ))
             })?;
-        builder.inst_id_code(inst_id_code);
 
+        builder.inst_id_code(inst_id_code);
         if let Some(algo_id) = algo_order_id {
             builder.algo_id(algo_id);
         }
@@ -3455,6 +3500,7 @@ impl OKXWebSocketClient {
             .map_err(|e| OKXWsError::ClientError(format!("Build cancel algo params error: {e}")))?;
 
         let request_id = self.generate_unique_request_id();
+
         let request = OKXWsRequest {
             id: Some(request_id.clone()),
             op: super::enums::OKXWsOperation::CancelAlgos,
@@ -3979,6 +4025,7 @@ mod tests {
         let signal = DropSignal(Some(drop_tx));
         let handler_abort = CancellationToken::new();
         *client.handler_abort.lock() = handler_abort.clone();
+
         client
             .handler_tasks
             .spawn(async move {
@@ -4063,6 +4110,7 @@ mod tests {
                 std::future::pending::<()>().await;
             })
             .expect("handler task should register");
+
         let retained = client.clone();
 
         client.close().await.expect("close with retained clone");
@@ -4090,6 +4138,7 @@ mod tests {
                 std::future::pending::<()>().await;
             })
             .expect("handler task should register");
+
         started_rx.await.expect("blocking task started");
         client.begin_shutdown();
 

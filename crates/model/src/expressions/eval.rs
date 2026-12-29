@@ -31,6 +31,7 @@ const MAX_LOCALS: usize = 16;
 /// Evaluation uses a fixed-size inline stack with no heap allocation.
 #[derive(Clone, Debug)]
 pub(crate) struct CompiledExpression {
+    pub(crate) quote_plan: QuotePlan,
     code: Vec<Instruction>,
     input_len: usize,
     result_type: ValueType,
@@ -39,6 +40,7 @@ pub(crate) struct CompiledExpression {
 impl Default for CompiledExpression {
     fn default() -> Self {
         Self {
+            quote_plan: QuotePlan::Monotone(Vec::new()),
             code: Vec::new(),
             input_len: 0,
             result_type: ValueType::Empty,
@@ -83,7 +85,6 @@ impl CompiledExpression {
         let mut sp: usize = 0;
         let mut locals = [0.0_f64; MAX_LOCALS];
         let mut pc = 0;
-
         while pc < self.code.len() {
             if let Some(ref mut t) = trace {
                 t.push(pc);
@@ -97,6 +98,7 @@ impl CompiledExpression {
                 }
                 Instruction::PushBool(v) => {
                     debug_assert!(sp < MAX_STACK, "stack overflow at pc={pc}");
+
                     stack[sp] = if *v { 1.0 } else { 0.0 };
                     sp += 1;
                 }
@@ -199,6 +201,12 @@ impl CompiledExpression {
     }
 }
 
+#[derive(Clone, Debug)]
+pub(crate) enum QuotePlan {
+    Monotone(Vec<usize>),
+    Combinations(Vec<usize>),
+}
+
 #[derive(Clone, Debug, PartialEq)]
 enum Instruction {
     PushNumber(f64),
@@ -284,6 +292,7 @@ pub(super) fn compile(program: &Program, bindings: &Bindings) -> Result<Compiled
 
 #[derive(Clone, Debug)]
 struct LocalInfo {
+    decreasing: Option<bool>,
     slot: usize,
     value_type: ValueType,
 }
@@ -329,7 +338,6 @@ impl<'a> Compiler<'a> {
                 }
                 Statement::Expr(expr) => {
                     let expr_type = self.compile_expr(expr)?;
-
                     if is_value_position(index) {
                         result_type = expr_type;
                     } else {
@@ -354,11 +362,124 @@ impl<'a> Compiler<'a> {
             });
         }
 
+        let quote_plan = self.quote_plan(program);
         Ok(CompiledExpression {
+            quote_plan,
             code: self.code,
             input_len: self.bindings.input_len(),
             result_type,
         })
+    }
+
+    fn quote_plan(&mut self, program: &Program) -> QuotePlan {
+        let input_len = self.bindings.input_len();
+        let mut directions = vec![None; input_len];
+        if self.record_program_directions(program, &mut directions) {
+            let decreasing = directions
+                .iter()
+                .enumerate()
+                .filter_map(|(i, direction)| (*direction == Some(true)).then_some(i))
+                .collect();
+            return QuotePlan::Monotone(decreasing);
+        }
+
+        let mut used = vec![false; input_len];
+
+        for instruction in &self.code {
+            if let Instruction::LoadInput(slot) = instruction {
+                used[*slot] = true;
+            }
+        }
+
+        let slots = used
+            .iter()
+            .enumerate()
+            .filter_map(|(i, used)| used.then_some(i))
+            .collect();
+        QuotePlan::Combinations(slots)
+    }
+
+    fn record_program_directions(
+        &mut self,
+        program: &Program,
+        directions: &mut [Option<bool>],
+    ) -> bool {
+        let Some((Statement::Expr(result), statements)) = program.statements.split_last() else {
+            return false;
+        };
+
+        if !self.record_directions(result, false, directions) {
+            return false;
+        }
+
+        // Walk assignments backwards so each use refers to the last preceding definition.
+        for statement in statements.iter().rev() {
+            let Statement::Assign { name, expr } = statement else {
+                return false;
+            };
+
+            let Some(decreasing) = self
+                .locals
+                .get_mut(name)
+                .and_then(|local| local.decreasing.take())
+            else {
+                return false;
+            };
+
+            if !self.record_directions(expr, decreasing, directions) {
+                return false;
+            }
+        }
+
+        self.locals.values().all(|local| local.decreasing.is_none())
+    }
+
+    // A repeated input must move every term in the same direction to use just two corners
+    fn record_directions(
+        &mut self,
+        expr: &Expr,
+        decreasing: bool,
+        directions: &mut [Option<bool>],
+    ) -> bool {
+        match expr {
+            Expr::Number(value) => value.is_finite(),
+            Expr::Input(slot) => *directions[*slot].get_or_insert(decreasing) == decreasing,
+            Expr::Name(name) => self
+                .locals
+                .get_mut(name)
+                .is_some_and(|local| *local.decreasing.get_or_insert(decreasing) == decreasing),
+            Expr::Unary {
+                op: UnaryOp::Neg,
+                expr,
+            } => self.record_directions(expr, !decreasing, directions),
+            Expr::Binary {
+                left,
+                op: op @ (BinaryOp::Add | BinaryOp::Sub),
+                right,
+            } => {
+                self.record_directions(left, decreasing, directions)
+                    && self.record_directions(
+                        right,
+                        decreasing ^ (*op == BinaryOp::Sub),
+                        directions,
+                    )
+            }
+            Expr::Binary {
+                left,
+                op: BinaryOp::Mul | BinaryOp::Div,
+                right,
+            } if matches!(right.as_ref(), Expr::Number(n) if *n > 0.0 && n.is_finite()) => {
+                self.record_directions(left, decreasing, directions)
+            }
+            Expr::Binary {
+                left,
+                op: BinaryOp::Mul,
+                right,
+            } if matches!(left.as_ref(), Expr::Number(n) if *n > 0.0 && n.is_finite()) => {
+                self.record_directions(right, decreasing, directions)
+            }
+            _ => false,
+        }
     }
 
     fn compile_expr(&mut self, expr: &Expr) -> Result<ValueType> {
@@ -459,6 +580,7 @@ impl<'a> Compiler<'a> {
                         right: right_type,
                     });
                 }
+
                 self.code
                     .push(Instruction::Binary(to_binary_instruction(op)));
                 self.pop_n(1);
@@ -495,6 +617,7 @@ impl<'a> Compiler<'a> {
                 name: name.to_string(),
             });
         };
+
         let builtin_name = builtin.name();
 
         if builtin == Builtin::If {
@@ -514,10 +637,10 @@ impl<'a> Compiler<'a> {
             }
             Builtin::Min | Builtin::Max => {
                 ensure_min_arg_count(builtin_name, args.len(), 1)?;
-
                 for arg_type in &arg_types {
                     ensure_type(*arg_type, ValueType::Number, builtin_name)?;
                 }
+
                 ValueType::Number
             }
             Builtin::If => unreachable!("handled above"),
@@ -605,13 +728,21 @@ impl<'a> Compiler<'a> {
                     right: value_type,
                 });
             }
+
             return Ok(local.slot);
         }
 
         let slot = self.next_local_slot;
         self.next_local_slot += 1;
-        self.locals
-            .insert(name.to_string(), LocalInfo { slot, value_type });
+        self.locals.insert(
+            name.to_string(),
+            LocalInfo {
+                decreasing: None,
+                slot,
+                value_type,
+            },
+        );
+
         Ok(slot)
     }
 }
@@ -1109,9 +1240,11 @@ mod tests {
         b.add(1, "AUD/USD.SIM").unwrap();
 
         let compiled = compile_numeric("if(x > 0, AUD/USD.SIM / x, 42)", &b).unwrap();
+
         let skipped_index = find_instruction_index(&compiled, |instruction| {
             matches!(instruction, Instruction::LoadInput(1))
         });
+
         let (value, trace) = compiled.eval_number_trace(&[0.0, 99.0]).unwrap();
 
         assert_eq!(value, 42.0);
@@ -1125,9 +1258,11 @@ mod tests {
         b.add(1, "AUD/USD.SIM").unwrap();
 
         let compiled = compile("x > 0 && AUD/USD.SIM > 0", &b).unwrap();
+
         let skipped_index = find_instruction_index(&compiled, |instruction| {
             matches!(instruction, Instruction::LoadInput(1))
         });
+
         let (value, trace) = compiled.eval_number_trace(&[0.0, 99.0]).unwrap();
 
         assert_eq!(value, 0.0);
@@ -1141,9 +1276,11 @@ mod tests {
         b.add(1, "AUD/USD.SIM").unwrap();
 
         let compiled = compile("x > 0 || AUD/USD.SIM > 0", &b).unwrap();
+
         let skipped_index = find_instruction_index(&compiled, |instruction| {
             matches!(instruction, Instruction::LoadInput(1))
         });
+
         let (value, trace) = compiled.eval_number_trace(&[5.0, 99.0]).unwrap();
 
         assert_eq!(value, 1.0);

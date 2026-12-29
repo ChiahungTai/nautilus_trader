@@ -76,28 +76,19 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
 
     let raw = LighterRawHttpClient::new(environment, None, 30, None)?;
     let client = LighterHttpClient::from_raw_with_registry(raw, Arc::default());
+    client.verify_ecdsa_api_key(Some(&credential)).await?;
 
     let auth = build_auth_token_for(&credential)?;
     println!("Auth token minted ({} chars)", auth.expose_secret().len());
 
     // Mirror production; probe `L` keeps the explicit negative case.
     let query = LighterTradesQuery {
-        authorization: None,
         auth: Some(auth.clone()),
-        market_id: None,
         account_index: Some(credential.account_index()),
-        order_index: None,
-        order_index_str: None,
-        integrator_account_index: None,
         sort_by: LighterTradeSortBy::Timestamp,
         sort_dir: Some(LighterSortDirection::Desc),
-        cursor: None,
-        from_timestamp: None,
-        ask_filter: None,
-        role: None,
-        trade_type: None,
         limit: LIGHTER_REST_PAGE_SIZE,
-        aggregate: None,
+        ..Default::default()
     };
 
     println!("Probe #1: mirror of generate_fill_reports (no market_id, no from_timestamp)");
@@ -273,6 +264,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
 
     println!();
     println!("Probe #9: GET /api/v1/recentTrades (sanity, simpler endpoint) market_id=0");
+
     let recent = LighterRecentTradesQuery {
         market_id: 0,
         limit: 5,
@@ -294,24 +286,16 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
 
     println!();
     println!("=== URL serialized from our struct (probe #1 shape) ===");
+
     let probe1 = LighterTradesQuery {
-        authorization: None,
         auth: Some(auth.clone()),
-        market_id: None,
         account_index: Some(credential.account_index()),
-        order_index: None,
-        order_index_str: None,
-        integrator_account_index: None,
         sort_by: LighterTradeSortBy::Timestamp,
         sort_dir: Some(LighterSortDirection::Desc),
-        cursor: None,
-        from_timestamp: None,
-        ask_filter: None,
-        role: None,
-        trade_type: None,
         limit: LIGHTER_REST_PAGE_SIZE,
-        aggregate: None,
+        ..Default::default()
     };
+
     let mut serialized = url::Url::parse("https://x/api/v1/trades")?;
     serialized.set_query(Some(&serde_urlencoded::to_string(&probe1)?));
     println!("  URL: {}", redact_auth(serialized.as_str()));
@@ -324,6 +308,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         .build()?;
     let base = "https://mainnet.zklighter.elliot.ai/api/v1/trades";
     let auth_param = auth.expose_secret();
+
     let url_variants: &[RawQueryProbe<'_>] = &[
         (
             "A: bare market_id+limit, no sort_by",
@@ -504,6 +489,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
                 } else {
                     body
                 };
+
                 println!("Probe {label}");
                 println!("  URL: {}", redact_auth(url.as_ref()));
                 println!("  STATUS: {status}");
@@ -524,6 +510,7 @@ fn redact_auth(url: &str) -> String {
     let Ok(parsed) = url::Url::parse(url) else {
         return url.to_string();
     };
+
     let pairs: Vec<(String, String)> = parsed
         .query_pairs()
         .map(|(k, v)| {
@@ -532,16 +519,20 @@ fn redact_auth(url: &str) -> String {
             } else {
                 v.into_owned()
             };
+
             (k.into_owned(), masked)
         })
         .collect();
+
     let mut out = parsed;
     out.set_query(None);
+
     {
         let mut q = out.query_pairs_mut();
         for (k, v) in &pairs {
             q.append_pair(k, v);
         }
     }
+
     out.to_string()
 }

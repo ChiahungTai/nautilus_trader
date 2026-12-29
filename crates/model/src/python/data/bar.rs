@@ -38,7 +38,7 @@ use pyo3::{
 };
 
 use crate::{
-    data::bar::{Bar, BarSpecification, BarType},
+    data::{Bar, BarSpecification, BarType, TradeTick},
     enums::{AggregationSource, BarAggregation, PriceType},
     identifiers::InstrumentId,
     python::common::PY_MODULE_MODEL,
@@ -48,8 +48,8 @@ use crate::{
     },
 };
 
-#[pymethods]
 #[pyo3_stub_gen::derive::gen_stub_pymethods]
+#[pymethods]
 impl BarSpecification {
     /// Represents a bar aggregation specification including a step, aggregation
     /// method/rule and price type.
@@ -120,6 +120,7 @@ impl BarSpecification {
                 self.aggregation
             )));
         }
+
         Ok(self.timedelta())
     }
 
@@ -167,6 +168,7 @@ impl BarSpecification {
                 self.aggregation
             )));
         }
+
         let td = self.timedelta();
         u64::try_from(td.as_nanos())
             .map_err(|_| to_pyvalue_err(format!("Interval overflows nanoseconds, was {td:?}")))
@@ -181,9 +183,9 @@ impl BarSpecification {
                 "Duration must be positive, was {duration:?}"
             )));
         }
+
         let total_secs_f64 = duration.as_millis() as f64 / 1000.0;
         let days = duration.as_hours() / 24;
-
         let (step, aggregation) = if days >= 7 {
             (days / 7, BarAggregation::Week)
         } else if days >= 1 {
@@ -272,6 +274,7 @@ impl BarSpecification {
                 "The `BarSpecification` string value was malformed, was {value}"
             )));
         }
+
         let step: usize = pieces[2].parse().map_err(to_pyvalue_err)?;
         let aggregation = BarAggregation::from_str(pieces[1]).map_err(to_pyvalue_err)?;
         let price_type = PriceType::from_str(pieces[0]).map_err(to_pyvalue_err)?;
@@ -279,8 +282,8 @@ impl BarSpecification {
     }
 }
 
-#[pymethods]
 #[pyo3_stub_gen::derive::gen_stub_pymethods]
+#[pymethods]
 impl BarType {
     /// Represents a bar type including the instrument ID, bar specification and
     /// aggregation source.
@@ -424,8 +427,8 @@ impl BarType {
     }
 }
 
-#[pymethods]
 #[pyo3_stub_gen::derive::gen_stub_pymethods]
+#[pymethods]
 #[expect(clippy::too_many_arguments)]
 impl Bar {
     /// Represents an aggregated bar.
@@ -521,6 +524,39 @@ impl Bar {
     #[pyo3(name = "ts_init")]
     fn py_ts_init(&self) -> u64 {
         self.ts_init.as_u64()
+    }
+
+    /// Converts a LAST bar to synthetic trades in open, high, low, close order.
+    ///
+    /// Pass the instrument's `size_increment`. The ticks retain the bar's price and size precision
+    /// and both timestamps. Use the completed bar's availability time as `ts_init`.
+    ///
+    /// The total size is the bar volume rounded down to a whole number of increments. Every trade
+    /// has no aggressor side. The number of increments determines which prices appear.
+    ///
+    /// - Zero increments yield no ticks.
+    /// - One increment yields the close.
+    /// - Two increments yield high and close, or low and close if the high equals the close and
+    ///   the low differs.
+    /// - Three increments yield the close and two earlier legs. The path omits the last earlier leg that equals
+    ///   the close, or the open if all earlier prices differ from the close.
+    /// - Four or more increments yield all four legs. The open, high, and low each receive a quarter of
+    ///   the increments rounded down, and the close receives the rest.
+    ///
+    /// Trade IDs derive from the timestamp pair and the OHLC leg. To avoid duplicate IDs within
+    /// an instrument, use one source stream per instrument with unique `(ts_event, ts_init)` pairs.
+    /// Preserve the returned tick order in replay.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if:
+    /// - The bar's price type differs from LAST.
+    /// - Any OHLC price or the volume is undefined or invalid.
+    /// - The OHLC prices use different precisions.
+    /// - The size increment is zero, undefined, invalid, or uses a different precision from the volume.
+    #[pyo3(name = "to_trade_ticks")]
+    fn py_to_trade_ticks(&self, size_increment: Quantity) -> PyResult<Vec<TradeTick>> {
+        self.to_trade_ticks(size_increment).map_err(to_pyvalue_err)
     }
 
     #[staticmethod]
@@ -658,17 +694,20 @@ impl Bar {
     }
 }
 
+#[pyo3_stub_gen::derive::gen_stub_pymethods]
 #[pymethods]
 impl Bar {
     #[staticmethod]
     #[pyo3(name = "from_json")]
-    fn py_from_json(data: &[u8]) -> PyResult<Self> {
+    fn py_from_json(#[gen_stub(override_type(type_repr = "bytes"))] data: &[u8]) -> PyResult<Self> {
         Self::from_json_bytes(data).map_err(to_pyvalue_err)
     }
 
     #[staticmethod]
     #[pyo3(name = "from_msgpack")]
-    fn py_from_msgpack(data: &[u8]) -> PyResult<Self> {
+    fn py_from_msgpack(
+        #[gen_stub(override_type(type_repr = "bytes"))] data: &[u8],
+    ) -> PyResult<Self> {
         Self::from_msgpack_bytes(data).map_err(to_pyvalue_err)
     }
 }

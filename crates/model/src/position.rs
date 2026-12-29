@@ -94,8 +94,8 @@ use crate::{
 /// - A sub-Money PnL remainder preserves fractional amounts between updates.
 ///
 /// [`Money`] results round midpoint to even at their native fixed-point scale. `realized_return`
-/// is a floating-point analytics projection. For non-premium inverse positions, it divides
-/// gross closing PnL by the entry notional consumed by those closes, excluding fees and funding.
+/// is a floating-point analytics projection. It divides gross closing PnL by the absolute entry
+/// value consumed by those closes, excluding fees and funding.
 #[repr(C)]
 #[derive(Clone, Debug, Serialize, Deserialize)]
 #[cfg_attr(
@@ -157,12 +157,12 @@ pub struct Position {
     /// The instrument's negative-price allowance, absent in older serialized positions.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub allows_negative_price: Option<bool>,
-    /// Gross trading PnL from inverse closes in the current episode.
+    /// Gross trading PnL from closes in the current episode.
     #[serde(default, skip_serializing_if = "Decimal::is_zero")]
-    pub inverse_gross_pnl_closed: Decimal,
-    /// Entry notional consumed by inverse closes in the current episode.
+    pub gross_pnl_closed: Decimal,
+    /// Absolute entry value consumed by closes in the current episode, before the multiplier.
     #[serde(default, skip_serializing_if = "Decimal::is_zero")]
-    pub inverse_entry_notional_closed: Decimal,
+    pub entry_value_closed: Decimal,
     /// The first fill whose retained settlement commission contributes to a cycle with no fills.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub fee_only_fill_id: Option<UUID4>,
@@ -244,8 +244,8 @@ impl Position {
             qty_closed: Decimal::ZERO,
             realized_pnl_remainder: Decimal::ZERO,
             allows_negative_price: Some(instrument.allows_negative_price()),
-            inverse_gross_pnl_closed: Decimal::ZERO,
-            inverse_entry_notional_closed: Decimal::ZERO,
+            gross_pnl_closed: Decimal::ZERO,
+            entry_value_closed: Decimal::ZERO,
             fee_only_fill_id: None,
         };
 
@@ -306,8 +306,8 @@ impl Position {
             qty_closed: self.qty_closed,
             realized_pnl_remainder: self.realized_pnl_remainder,
             allows_negative_price: self.allows_negative_price,
-            inverse_gross_pnl_closed: self.inverse_gross_pnl_closed,
-            inverse_entry_notional_closed: self.inverse_entry_notional_closed,
+            gross_pnl_closed: self.gross_pnl_closed,
+            entry_value_closed: self.entry_value_closed,
             fee_only_fill_id: self.fee_only_fill_id,
         }
     }
@@ -361,6 +361,7 @@ impl Position {
         self.replay_events.retain(|event| {
             !matches!(event, PositionReplayEvent::Filled(fill) if fill.client_order_id == client_order_id)
         });
+
         self.fill_voids
             .retain(|record| record.event.client_order_id != client_order_id);
 
@@ -560,6 +561,7 @@ impl Position {
     fn check_fill_accounting(&self, fill: &OrderFilled) -> CorrectnessResult<(Decimal, Decimal)> {
         let last_px = price(fill.last_px)?;
         let last_qty = qty(fill.last_qty)?;
+
         if let Some(commission) = fill.commission {
             amount(commission)?;
         }
@@ -599,6 +601,16 @@ impl Position {
                 PositionReplayEvent::InstrumentClosed(close) => {
                     price(close.close_price)?;
                 }
+                PositionReplayEvent::Settled {
+                    close,
+                    qty,
+                    commission,
+                    ..
+                } => {
+                    price(close.close_price)?;
+                    self::qty(*qty)?;
+                    amount(*commission)?;
+                }
                 PositionReplayEvent::Adjusted(_) => {}
             }
         }
@@ -628,6 +640,7 @@ impl Position {
             {
                 return Ok(PositionFillOutcome::Ignored);
             }
+
             let mut next = self.clone();
             next.apply_price_restatement(fill, record_replay)?;
             *self = next;
@@ -699,13 +712,7 @@ impl Position {
         }
 
         if let Some(commission) = fill.commission {
-            let total = match next.commissions.get(&commission.currency) {
-                Some(total) => total
-                    .checked_add(commission)
-                    .ok_or_else(|| invalid("position commission overflow"))?,
-                None => commission,
-            };
-
+            let total = next.commission_total(commission)?;
             next.commissions.insert(commission.currency, total);
         }
 
@@ -920,6 +927,7 @@ impl Position {
             self.cycle_open_qty_for_trade(fill.trade_id)?
         }
         .min(open_qty);
+
         if open_qty.is_zero() || trade_qty.is_zero() {
             return Ok(());
         }
@@ -983,7 +991,7 @@ impl Position {
 
                     signed_qty = after;
                 }
-                PositionReplayEvent::InstrumentClosed(_) => {}
+                PositionReplayEvent::InstrumentClosed(_) | PositionReplayEvent::Settled { .. } => {}
             }
         }
 
@@ -1177,6 +1185,7 @@ impl Position {
         prior_qty: Decimal,
     ) -> CorrectnessResult<()> {
         let open_qty = add(prior_qty, last_qty)?;
+
         if !prior_qty.is_zero()
             && self
                 .instrument_class
@@ -1240,25 +1249,24 @@ impl Position {
         let cost_close = add_rounded(self.cost_close, mul_rounded(last_px, closing_qty)?)?;
         let qty_closed = add(self.qty_closed, closing_qty)?;
         let avg_px_close = div(cost_close, qty_closed)?;
-        let mut inverse_gross_pnl_closed = self.inverse_gross_pnl_closed;
-        let mut inverse_entry_notional_closed = self.inverse_entry_notional_closed;
 
-        let realized_return = if let Some(entry_value) = inverse_entry_value {
-            let entry_notional = mul_rounded(
-                mul_rounded(closing_qty, entry_value)?,
-                qty(self.multiplier)?,
-            )?;
-            inverse_gross_pnl_closed =
-                add_pnl(inverse_gross_pnl_closed, pnl, self.settlement_currency)?;
-            inverse_entry_notional_closed =
-                add_rounded(inverse_entry_notional_closed, entry_notional)?;
-            if inverse_entry_notional_closed.is_zero() {
-                0.0
-            } else {
-                inverse_gross_pnl_closed.as_f64() / inverse_entry_notional_closed.as_f64()
-            }
+        // Neither rounding nor overflow in these values may reject the fill
+        let entry_value = match inverse_entry_value {
+            Some(entry_value) => closing_qty.saturating_mul(entry_value),
+            None => allocated_cost.abs(),
+        };
+
+        let gross_pnl_closed = self.gross_pnl_closed.saturating_add(pnl);
+        let entry_value_closed = self.entry_value_closed.saturating_add(entry_value);
+        let realized_return = if gross_pnl_closed.is_zero() || entry_value_closed.is_zero() {
+            0.0
         } else {
-            self.calculate_return(self.avg_px_open, avg_px_close)
+            let mut entry_notional = entry_value_closed.as_f64();
+            if !self.has_unit_multiplier() {
+                entry_notional *= qty(self.multiplier)?.as_f64();
+            }
+
+            gross_pnl_closed.as_f64() / entry_notional
         };
 
         self.accumulate_pnl(add_pnl(pnl, -commission, self.settlement_currency)?)?;
@@ -1267,8 +1275,8 @@ impl Position {
         self.qty_closed = qty_closed;
         self.avg_px_close = Some(avg_px_close);
         self.realized_return = realized_return;
-        self.inverse_gross_pnl_closed = inverse_gross_pnl_closed;
-        self.inverse_entry_notional_closed = inverse_entry_notional_closed;
+        self.gross_pnl_closed = gross_pnl_closed;
+        self.entry_value_closed = entry_value_closed;
         Ok(())
     }
 
@@ -1341,12 +1349,16 @@ impl Position {
             difference
         };
 
-        if self.multiplier.precision <= FIXED_PRECISION && self.multiplier.raw == FIXED_SCALAR_RAW {
+        if self.has_unit_multiplier() {
             return Ok((difference, inverse_entry_value));
         }
 
         let pnl = mul_rounded(difference, self::qty(self.multiplier)?)?;
         Ok((pnl, inverse_entry_value))
+    }
+
+    fn has_unit_multiplier(&self) -> bool {
+        self.multiplier.precision <= FIXED_PRECISION && self.multiplier.raw == FIXED_SCALAR_RAW
     }
 
     /// Applies a position adjustment event.
@@ -1549,6 +1561,40 @@ impl Position {
     /// the position is not open, or the settlement PnL cannot be represented. An error leaves the
     /// position unchanged.
     pub fn apply_instrument_close(&mut self, close: InstrumentClose) -> anyhow::Result<()> {
+        self.validate_instrument_close(close)?;
+        self.apply_instrument_close_state(close, None)?;
+        self.replay_events
+            .push(PositionReplayEvent::InstrumentClosed(close));
+        Ok(())
+    }
+
+    /// Closes the position at the venue payout and records its share of the settlement fee.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if the close is invalid or the settlement PnL or fee cannot be represented.
+    pub fn apply_settlement(
+        &mut self,
+        close: InstrumentClose,
+        commission: Money,
+        trade_id: TradeId,
+    ) -> anyhow::Result<()> {
+        self.validate_instrument_close(close)?;
+        let side = self.side;
+        let qty = self.quantity;
+        self.apply_instrument_close_state(close, Some(commission))?;
+        self.replay_events.push(PositionReplayEvent::Settled {
+            close,
+            side,
+            qty,
+            commission,
+            trade_id,
+        });
+
+        Ok(())
+    }
+
+    fn validate_instrument_close(&self, close: InstrumentClose) -> anyhow::Result<()> {
         anyhow::ensure!(
             close.instrument_id == self.instrument_id,
             "instrument close {} does not match position instrument {}",
@@ -1566,13 +1612,13 @@ impl Position {
             self.id,
         );
 
-        self.apply_instrument_close_state(close, true)
+        Ok(())
     }
 
     fn apply_instrument_close_state(
         &mut self,
         close: InstrumentClose,
-        record_replay: bool,
+        commission: Option<Money>,
     ) -> anyhow::Result<()> {
         if self.side == PositionSide::Flat {
             return Ok(());
@@ -1580,11 +1626,20 @@ impl Position {
 
         let last_px = price(close.close_price)?;
         let qty = self.signed_qty.abs();
-        self.close_fill(last_px, qty, qty, Decimal::ZERO)?;
+        let commission = commission.filter(|fee| !fee.is_zero());
+        let commission_pnl = match commission {
+            Some(fee) if fee.currency == self.settlement_currency => amount(fee)?,
+            _ => Decimal::ZERO,
+        };
 
-        if record_replay {
-            self.replay_events
-                .push(PositionReplayEvent::InstrumentClosed(close));
+        let commission_total = commission
+            .map(|fee| self.commission_total(fee))
+            .transpose()?;
+
+        self.close_fill(last_px, qty, qty, commission_pnl)?;
+
+        if let Some(total) = commission_total {
+            self.commissions.insert(total.currency, total);
         }
 
         self.side = PositionSide::Flat;
@@ -1596,6 +1651,15 @@ impl Position {
         self.duration_ns = close.ts_event.saturating_duration_since(self.ts_opened);
         self.debug_assert_invariants();
         Ok(())
+    }
+
+    fn commission_total(&self, commission: Money) -> CorrectnessResult<Money> {
+        match self.commissions.get(&commission.currency) {
+            Some(total) => total
+                .checked_add(commission)
+                .ok_or_else(|| invalid("position commission overflow")),
+            None => Ok(commission),
+        }
     }
 
     fn debug_assert_invariants(&self) {
@@ -1860,7 +1924,13 @@ impl Position {
                     self.apply_adjustment_state(*adjustment, false)?;
                 }
                 PositionReplayEvent::InstrumentClosed(close) => {
-                    self.apply_instrument_close_state(*close, false)
+                    self.apply_instrument_close_state(*close, None)
+                        .map_err(|e| invalid(&e.to_string()))?;
+                }
+                PositionReplayEvent::Settled {
+                    close, commission, ..
+                } => {
+                    self.apply_instrument_close_state(*close, Some(*commission))
                         .map_err(|e| invalid(&e.to_string()))?;
                 }
             }
@@ -2007,6 +2077,7 @@ impl Position {
             .checked_add(commission)
             .ok_or_else(|| invalid("position commission overflow"))?;
         self.commissions.insert(commission.currency, total);
+
         if commission.currency == self.settlement_currency {
             if self.events.is_empty() && self.realized_pnl.is_none() {
                 self.opening_order_id = fill.client_order_id;
@@ -2076,6 +2147,7 @@ impl Position {
             fill.ts_event,
             fill.ts_init,
         );
+
         self.apply_adjustment_state(adjustment, false)
     }
 
@@ -2125,24 +2197,8 @@ impl Position {
         self.realized_return = 0.0;
         self.cost_close = Decimal::ZERO;
         self.qty_closed = Decimal::ZERO;
-        self.inverse_gross_pnl_closed = Decimal::ZERO;
-        self.inverse_entry_notional_closed = Decimal::ZERO;
-    }
-
-    fn calculate_return(&self, open: Decimal, close: Decimal) -> f64 {
-        if open.is_zero() {
-            return 0.0;
-        }
-
-        let open = open.as_f64();
-        let close = close.as_f64();
-        let points = if self.side == PositionSide::Short {
-            open - close
-        } else {
-            close - open
-        };
-
-        points / open
+        self.gross_pnl_closed = Decimal::ZERO;
+        self.entry_value_closed = Decimal::ZERO;
     }
 
     /// Returns the realized PnL increment for reducing this position at `last`.
@@ -2436,7 +2492,7 @@ impl Position {
     pub fn is_settled(&self) -> bool {
         matches!(
             self.replay_events.last(),
-            Some(PositionReplayEvent::InstrumentClosed(_))
+            Some(PositionReplayEvent::InstrumentClosed(_) | PositionReplayEvent::Settled { .. })
         )
     }
 
@@ -2500,12 +2556,21 @@ impl Display for Position {
     }
 }
 
+/// An event used to rebuild a position in application order.
 #[expect(clippy::large_enum_variant)]
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub enum PositionReplayEvent {
     Filled(OrderFilled),
     Adjusted(PositionAdjusted),
     InstrumentClosed(InstrumentClose),
+    /// An account settlement with the position's exposure before closing and its share of the fee.
+    Settled {
+        close: InstrumentClose,
+        side: PositionSide,
+        qty: Quantity,
+        commission: Money,
+        trade_id: TradeId,
+    },
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -2531,6 +2596,22 @@ fn invalid(message: &str) -> CorrectnessError {
 }
 
 pub(crate) fn from_raw(mut raw: i128, mut scale: u32) -> CorrectnessResult<Decimal> {
+    let out_of_bounds = |_| invalid("position input exceeds exact Decimal representation");
+
+    // Avoid dividing all three Decimal limbs for each trailing zero
+    if let Ok(mut mantissa) = i64::try_from(raw) {
+        if mantissa == 0 {
+            return Ok(Decimal::ZERO);
+        }
+
+        while scale > 0 && mantissa % 10 == 0 {
+            mantissa /= 10;
+            scale -= 1;
+        }
+
+        return Decimal::try_new(mantissa, scale).map_err(out_of_bounds);
+    }
+
     if let Ok(value) = Decimal::try_from_i128_with_scale(raw, scale) {
         return Ok(value.normalize());
     }
@@ -2540,8 +2621,7 @@ pub(crate) fn from_raw(mut raw: i128, mut scale: u32) -> CorrectnessResult<Decim
         scale -= 1;
     }
 
-    Decimal::try_from_i128_with_scale(raw, scale)
-        .map_err(|_| invalid("position input exceeds exact Decimal representation"))
+    Decimal::try_from_i128_with_scale(raw, scale).map_err(out_of_bounds)
 }
 
 #[allow(
@@ -2924,12 +3004,20 @@ pub(crate) fn notional(
     money(amount, currency)
 }
 
+/// Returns the commission for the closing quantity and the remainder, in that order.
+///
+/// The closing share rounds toward zero in raw fixed-point units.
+///
+/// # Errors
+///
+/// Returns an error if the closing quantity is zero or at least the total, or if the
+/// quantities or commission allocation cannot be represented.
 #[allow(
     clippy::useless_conversion,
     clippy::unnecessary_fallible_conversions,
     reason = "raw integer widths vary between standard and high precision"
 )]
-pub(crate) fn split_commission_qty(
+pub fn split_commission_qty(
     commission: Money,
     closing_qty: Quantity,
     total_qty: Quantity,
@@ -3652,6 +3740,7 @@ mod tests {
             position.ts_last,
             position.ts_last,
         );
+
         let adjustment = adjusted
             .apply_adjustment(adjustment)
             .map(|()| adjusted.realized_pnl.unwrap());
@@ -4712,6 +4801,7 @@ mod tests {
             UnixNanos::from(2),
             UnixNanos::from(2),
         );
+
         stub_position_long.apply_adjustment(adjustment).unwrap();
 
         if close {
@@ -4775,6 +4865,7 @@ mod tests {
             voided_qty: source_fill.last_qty,
             commission_voided: source_fill.commission,
         });
+
         let mut expected = stub_position_long.clone();
         expected.replay_events.clear();
         expected.fill_voids.clear();
@@ -4964,6 +5055,29 @@ mod tests {
         assert_eq!(position.size_precision, size_precision);
         assert_eq!(position.multiplier.precision, multiplier_precision);
         assert_eq!(position.settlement_currency.precision, quote_precision);
+    }
+
+    #[cfg(feature = "defi")]
+    #[rstest]
+    fn test_realized_return_accepts_high_precision_multiplier(mut audusd_sim: CurrencyPair) {
+        audusd_sim.multiplier = Quantity::from_decimal_dp(dec!(2), 18).unwrap();
+        let instrument = InstrumentAny::CurrencyPair(audusd_sim);
+
+        let fill = |trade_id, side, price| {
+            OrderFilledSpec::builder()
+                .instrument_id(instrument.id())
+                .trade_id(TradeId::from(trade_id))
+                .order_side(side)
+                .last_px(Price::from(price))
+                .position_id(PositionId::from("P-1"))
+                .build()
+        };
+
+        let mut position = Position::new(&instrument, fill("T-1", OrderSide::Buy, "1.00000"));
+        position.apply(&fill("T-2", OrderSide::Sell, "1.50000"));
+
+        assert!(position.is_closed());
+        assert_eq!(position.realized_return, 0.5);
     }
 
     #[cfg(feature = "defi")]
@@ -5210,6 +5324,7 @@ mod tests {
         if causal_duplicate {
             fill_duplicate.causation_id = Some(fill_open.event_id);
         }
+
         let fill_reopen = OrderFilledSpec::builder()
             .instrument_id(instrument.id())
             .client_order_id(ClientOrderId::from("O-3"))
@@ -5366,6 +5481,261 @@ mod tests {
         assert_eq!(position.side, PositionSide::Long);
         // Weighted avg_px_open: (50_000 * -5 + 50_000 * -7) / 100_000 = -6.0
         assert_eq!(position.avg_px_open, dec!(-6.0));
+    }
+
+    #[rstest]
+    #[case::long_gain(OrderSide::Buy, "-5.00", "-4.00", "1.00 USD", 0.2)]
+    #[case::long_loss(OrderSide::Buy, "-4.00", "-5.00", "-1.00 USD", -0.25)]
+    #[case::short_gain(OrderSide::Sell, "-4.00", "-5.00", "1.00 USD", 0.25)]
+    #[case::short_loss(OrderSide::Sell, "-5.00", "-4.00", "-1.00 USD", -0.2)]
+    #[case::zero_entry(OrderSide::Buy, "0.00", "1.00", "1.00 USD", 0.0)]
+    fn test_realized_return_matches_pnl_sign_for_non_positive_entry(
+        #[case] entry_side: OrderSide,
+        #[case] entry_px: &str,
+        #[case] exit_px: &str,
+        #[case] expected_pnl: &str,
+        #[case] expected_return: f64,
+    ) {
+        let instrument = InstrumentAny::FuturesContract(futures_contract_es(None, None));
+        let entry = OrderFilledSpec::builder()
+            .instrument_id(instrument.id())
+            .client_order_id(ClientOrderId::from("O-ENTRY"))
+            .trade_id(TradeId::from("T-ENTRY"))
+            .order_side(entry_side)
+            .last_qty(Quantity::from(1))
+            .last_px(Price::from(entry_px))
+            .currency(instrument.quote_currency())
+            .position_id(PositionId::from("P-RETURN"))
+            .build();
+        let exit = OrderFilledSpec::builder()
+            .instrument_id(instrument.id())
+            .client_order_id(ClientOrderId::from("O-EXIT"))
+            .trade_id(TradeId::from("T-EXIT"))
+            .order_side(entry_side.opposite())
+            .last_qty(Quantity::from(1))
+            .last_px(Price::from(exit_px))
+            .currency(instrument.quote_currency())
+            .position_id(PositionId::from("P-RETURN"))
+            .build();
+
+        let mut position = Position::new(&instrument, entry);
+        position.apply(&exit);
+
+        assert_eq!(position.realized_pnl, Some(Money::from(expected_pnl)));
+        assert_eq!(position.realized_return, expected_return);
+    }
+
+    #[rstest]
+    #[case::long(OrderSide::Buy, ["10.00", "11.00", "30.00", "21.00"], 0.06)]
+    #[case::short(OrderSide::Sell, ["10.00", "9.00", "30.00", "19.00"], 0.06)]
+    #[case::negative_entry(OrderSide::Buy, ["-10.00", "-9.00", "-30.00", "-19.00"], 0.06)]
+    #[case::mixed_entry(OrderSide::Buy, ["-10.00", "-9.00", "30.00", "11.00"], 0.1)]
+    fn test_realized_return_uses_closed_entry_value_after_scaling_in(
+        #[case] entry_side: OrderSide,
+        #[case] prices: [&str; 4],
+        #[case] expected_return: f64,
+    ) {
+        let mut contract = futures_contract_es(None, None);
+        contract.multiplier = Quantity::from(50);
+        let instrument = InstrumentAny::FuturesContract(contract);
+        let exit_side = entry_side.opposite();
+
+        let mut fills = [
+            ("T-1", entry_side, 2),
+            ("T-2", exit_side, 1),
+            ("T-3", entry_side, 1),
+            ("T-4", exit_side, 2),
+        ]
+        .into_iter()
+        .zip(prices)
+        .map(|((trade_id, side, quantity), price)| {
+            OrderFilledSpec::builder()
+                .instrument_id(instrument.id())
+                .client_order_id(ClientOrderId::from(trade_id))
+                .trade_id(TradeId::from(trade_id))
+                .order_side(side)
+                .last_qty(Quantity::from(quantity))
+                .last_px(Price::from(price))
+                .currency(instrument.quote_currency())
+                .position_id(PositionId::from("P-RETURN"))
+                .build()
+        });
+
+        let mut position = Position::new(&instrument, fills.next().unwrap());
+        position.apply(&fills.next().unwrap());
+        let partial_return = position.realized_return;
+        position.apply(&fills.next().unwrap());
+        let scaled_in_return = position.realized_return;
+        let mut position: Position =
+            serde_json::from_slice(&serde_json::to_vec(&position).unwrap()).unwrap();
+        position.apply(&fills.next().unwrap());
+
+        assert_eq!(partial_return, 0.1);
+        assert_eq!(scaled_in_return, 0.1);
+        assert_eq!(position.realized_return, expected_return);
+        assert_eq!(position.realized_pnl, Some(Money::from("150.00 USD")));
+        assert!(position.is_closed());
+    }
+
+    #[rstest]
+    fn test_realized_return_is_positive_zero_for_break_even_short() {
+        let instrument = InstrumentAny::FuturesContract(futures_contract_es(None, None));
+
+        let fill = |trade_id, side| {
+            OrderFilledSpec::builder()
+                .instrument_id(instrument.id())
+                .trade_id(TradeId::from(trade_id))
+                .order_side(side)
+                .last_qty(Quantity::from(1))
+                .last_px(Price::from("10.25"))
+                .currency(instrument.quote_currency())
+                .position_id(PositionId::from("P-RETURN"))
+                .build()
+        };
+
+        let mut position = Position::new(&instrument, fill("T-1", OrderSide::Sell));
+        position.apply(&fill("T-2", OrderSide::Buy));
+
+        assert!(position.is_closed());
+        assert_eq!(position.realized_return.to_bits(), 0.0_f64.to_bits());
+    }
+
+    #[rstest]
+    fn test_close_accepts_entry_value_too_small_to_change_closed_total() {
+        let instrument = InstrumentAny::FuturesContract(futures_contract_es(None, None));
+
+        let fill = |trade_id, side, quantity, price| {
+            OrderFilledSpec::builder()
+                .instrument_id(instrument.id())
+                .trade_id(TradeId::from(trade_id))
+                .order_side(side)
+                .last_qty(Quantity::from(quantity))
+                .last_px(Price::from(price))
+                .currency(instrument.quote_currency())
+                .position_id(PositionId::from("P-RETURN"))
+                .build()
+        };
+
+        let mut position = Position::new(
+            &instrument,
+            fill("T-1", OrderSide::Buy, "1000000.000000001", "1000000"),
+        );
+
+        position.apply(&fill("T-2", OrderSide::Sell, "1000000", "1000000"));
+        position.apply(&fill(
+            "T-3",
+            OrderSide::Buy,
+            "0.000000001",
+            "-999999.999999999",
+        ));
+        let entry_value_open = position.cost_open;
+        position
+            .try_apply(&fill("T-4", OrderSide::Sell, "0.000000002", "0"))
+            .unwrap();
+
+        assert_eq!(entry_value_open, dec!(0.000000000000000001));
+        assert!(position.is_closed());
+        assert_eq!(position.entry_value_closed, dec!(1000000000000));
+    }
+
+    #[cfg(feature = "high-precision")]
+    #[rstest]
+    #[case::single_close(&["10000000000000"])]
+    #[case::two_closes(&["5000000000000", "5000000000000"])]
+    fn test_close_accepts_entry_value_beyond_decimal_range(
+        mut btcusd_bybit: CryptoPerpetual,
+        #[case] closing_quantities: &[&str],
+    ) {
+        btcusd_bybit.multiplier = Quantity::from("0.0000000000000001");
+        let instrument = InstrumentAny::CryptoPerpetual(btcusd_bybit);
+
+        let fill = |trade_id, side, quantity| {
+            OrderFilledSpec::builder()
+                .instrument_id(instrument.id())
+                .trade_id(TradeId::from(trade_id))
+                .order_side(side)
+                .last_qty(Quantity::from(quantity))
+                .last_px(Price::from("0.0000000000000001"))
+                .currency(instrument.quote_currency())
+                .position_id(PositionId::from("P-RETURN"))
+                .build()
+        };
+
+        let mut position =
+            Position::new(&instrument, fill("T-1", OrderSide::Buy, "10000000000000"));
+
+        for (trade_id, quantity) in ["T-2", "T-3"].into_iter().zip(closing_quantities) {
+            position
+                .try_apply(&fill(trade_id, OrderSide::Sell, quantity))
+                .unwrap();
+        }
+
+        assert!(position.is_closed());
+        assert_eq!(position.realized_return, 0.0);
+    }
+
+    #[cfg(feature = "high-precision")]
+    #[rstest]
+    fn test_close_accepts_entry_value_below_decimal_range(btcusd_bybit: CryptoPerpetual) {
+        let instrument = InstrumentAny::CryptoPerpetual(btcusd_bybit);
+
+        let fill = |trade_id, side| {
+            OrderFilledSpec::builder()
+                .instrument_id(instrument.id())
+                .trade_id(TradeId::from(trade_id))
+                .order_side(side)
+                .last_qty(Quantity::from("0.0000000000000001"))
+                .last_px(Price::from("10000000000000"))
+                .currency(instrument.quote_currency())
+                .position_id(PositionId::from("P-RETURN"))
+                .build()
+        };
+
+        let mut position = Position::new(&instrument, fill("T-1", OrderSide::Buy));
+        position.try_apply(&fill("T-2", OrderSide::Sell)).unwrap();
+
+        assert!(position.is_closed());
+        assert_eq!(position.realized_return, 0.0);
+    }
+
+    #[cfg(feature = "high-precision")]
+    #[rstest]
+    fn test_close_accepts_pnl_too_small_to_change_closed_total() {
+        let instrument = InstrumentAny::FuturesContract(futures_contract_es(None, None));
+
+        let fill = |trade_id, side, quantity: u64, price, commission| {
+            OrderFilledSpec::builder()
+                .instrument_id(instrument.id())
+                .trade_id(TradeId::from(trade_id))
+                .order_side(side)
+                .last_qty(Quantity::from(quantity))
+                .last_px(Price::from(price))
+                .currency(instrument.quote_currency())
+                .commission(Money::from(commission))
+                .position_id(PositionId::from("P-RETURN"))
+                .build()
+        };
+
+        let mut position = Position::new(&instrument, fill("T-1", OrderSide::Buy, 2, "1", "0 USD"));
+        position.apply(&fill(
+            "T-2",
+            OrderSide::Sell,
+            1,
+            "10000000000001",
+            "10000000000000 USD",
+        ));
+        position
+            .try_apply(&fill(
+                "T-3",
+                OrderSide::Sell,
+                1,
+                "0.9999999999999999",
+                "0 USD",
+            ))
+            .unwrap();
+
+        assert!(position.is_closed());
+        assert_eq!(position.realized_return, 5_000_000_000_000.0);
     }
 
     #[rstest]
@@ -5656,7 +6026,7 @@ mod tests {
         assert!(!position.is_short());
         assert!(!position.is_open());
         assert!(position.is_closed());
-        assert_eq!(position.realized_return, (1.00011_f64 - 1.00001) / 1.00001);
+        assert_eq!(position.realized_return, 0.0001 / 1.00001);
         assert_eq!(position.realized_pnl, Some(Money::from("13.0 USD")));
         assert_eq!(position.unrealized_pnl(last).unwrap(), Money::from("0 USD"));
         assert_eq!(position.commissions(), vec![Money::from("2 USD")]);
@@ -5793,7 +6163,10 @@ mod tests {
         assert_eq!(position.ts_opened, 0);
         assert_eq!(position.avg_px_open, dec!(1.0));
         assert_eq!(position.events.len(), 2);
-        // assert_eq!(position.trade_ids, vec![fill1.trade_id, fill2.trade_id]);  // TODO
+        assert_eq!(
+            position.trade_ids,
+            AHashSet::from([TradeId::new("1"), TradeId::new("2")])
+        );
         assert_eq!(position.ts_closed, Some(UnixNanos::default()));
         assert_eq!(position.avg_px_close, Some(dec!(1.0)));
         assert!(!position.is_long());
@@ -6413,6 +6786,7 @@ mod tests {
             .ts_event(UnixNanos::from(1))
             .build();
         let fill_voided = matching_fill_void(&fill, Quantity::from(2), None);
+
         let adjustment = PositionAdjusted::new(
             fill.trader_id,
             fill.strategy_id,
@@ -6427,6 +6801,7 @@ mod tests {
             UnixNanos::from(2),
             UnixNanos::from(2),
         );
+
         let mut position = Position::new(&instrument, fill);
         position.apply_adjustment(adjustment).unwrap();
 
@@ -6570,7 +6945,6 @@ mod tests {
         let instrument = InstrumentAny::BinaryOption(binary_option);
         let fill = binary_fill(&instrument, "T-OPEN", "10.00", "0.400", 100);
         let mut position = Position::new(&instrument, fill.clone());
-
         if void_fill {
             position
                 .apply_fill_void(
@@ -6603,7 +6977,6 @@ mod tests {
         let instrument = InstrumentAny::BinaryOption(binary_option);
         let fill = binary_fill(&instrument, "T-OPEN", "10.00", "0.400", 100);
         let mut position = Position::new(&instrument, fill);
-
         if settle_first {
             position
                 .apply_instrument_close(contract_expired(&instrument, "1.000"))
@@ -6657,6 +7030,7 @@ mod tests {
     fn test_fill_void_returns_all_closed_cycle_pnl(audusd_sim: CurrencyPair) {
         let instrument = InstrumentAny::CurrencyPair(audusd_sim);
         let position_id = PositionId::from("P-VOID-CYCLES");
+
         let fill = |client_order_id: &str,
                     trade_id: &str,
                     order_side: OrderSide,
@@ -6675,6 +7049,7 @@ mod tests {
                 .ts_event(UnixNanos::from(ts_event))
                 .build()
         };
+
         let fills = [
             fill("O-OPEN-1", "T-OPEN-1", OrderSide::Buy, 10, "1.0", 1),
             fill("O-CLOSE-1", "T-CLOSE-1", OrderSide::Sell, 10, "2.0", 2),
@@ -6682,6 +7057,7 @@ mod tests {
             fill("O-CLOSE-2", "T-CLOSE-2", OrderSide::Sell, 10, "5.0", 4),
             fill("O-CURRENT", "T-CURRENT", OrderSide::Buy, 5, "6.0", 5),
         ];
+
         let current = fills.last().unwrap();
         let fill_voided = matching_fill_void(current, Quantity::from(1), None);
         let mut position = Position::new(&instrument, fills[0].clone());
@@ -7808,15 +8184,6 @@ mod tests {
     }
 
     #[rstest]
-    fn test_calculate_return_with_zero_open_price(stub_position_long: Position) {
-        assert_eq!(
-            stub_position_long.calculate_return(Decimal::ZERO, dec!(1.5)),
-            0.0
-        );
-        assert_eq!(stub_position_long.calculate_return(dec!(2), dec!(3)), 0.5);
-    }
-
-    #[rstest]
     fn test_calculate_points_inverse_rejects_non_positive_prices(btcusd_bybit: CryptoPerpetual) {
         let btcusd_bybit = InstrumentAny::CryptoPerpetual(btcusd_bybit);
         let order = OrderTestBuilder::new(OrderType::Market)
@@ -8890,6 +9257,7 @@ mod tests {
             .side(OrderSide::Buy)
             .quantity(Quantity::from("1.0000"))
             .build();
+
         let OrderEventAny::Filled(buy_fill) = TestOrderEventStubs::filled(
             &buy,
             &instrument,
@@ -8924,6 +9292,7 @@ mod tests {
             .side(OrderSide::Sell)
             .quantity(Quantity::from("0.9990"))
             .build();
+
         let OrderEventAny::Filled(sell_fill) = TestOrderEventStubs::filled(
             &sell,
             &instrument,
@@ -10070,6 +10439,7 @@ mod tests {
             UnixNanos::default(),
             UnixNanos::default(),
         );
+
         position.apply_adjustment(funding_adjustment).unwrap();
         assert_eq!(position.adjustments.len(), 2);
 
@@ -10118,6 +10488,7 @@ mod tests {
             adj.adjustment_type == PositionAdjustmentType::Funding
                 && adj.pnl_change == Some(Money::new(10.0, btc_usdt.quote_currency()))
         });
+
         assert!(has_funding, "Funding adjustment should be preserved");
 
         // Verify realized_pnl includes the funding payment
@@ -10588,6 +10959,7 @@ mod tests {
                 0.25,
             )
         };
+
         let instrument = InstrumentAny::CurrencyPair(currency_pair_btcusdt());
         let position_id = PositionId::new("P-REVERSAL-EPISODE");
         let open_order = OrderTestBuilder::new(OrderType::Market)
@@ -10640,6 +11012,7 @@ mod tests {
         assert_eq!(position.avg_px_open, Price::from(reversal_px).as_decimal());
         assert_eq!(position.avg_px_close, None);
         assert_eq!(position.realized_return, 0.0);
+
         if expected_side == PositionSide::Long {
             assert_eq!(position.buy_qty, Quantity::from("2"));
             assert_eq!(position.sell_qty, Quantity::from("0"));
@@ -10647,6 +11020,7 @@ mod tests {
             assert_eq!(position.buy_qty, Quantity::from("0"));
             assert_eq!(position.sell_qty, Quantity::from("2"));
         }
+
         assert_eq!(position.realized_pnl, Some(Money::from("157 USDT")));
 
         for (client_order_id, trade_id, quantity, price, ts_event) in [
@@ -10738,6 +11112,7 @@ mod tests {
             UnixNanos::default(),
             UnixNanos::default(),
         );
+
         position.apply_adjustment(adjustment).unwrap();
 
         assert_eq!(
@@ -11026,6 +11401,7 @@ mod tests {
         assert_eq!(position.buy_qty, Quantity::from("1.00000"));
 
         assert_eq!(position.adjustments.len(), 2);
+
         for adj in &position.adjustments {
             assert_eq!(adj.adjustment_type, PositionAdjustmentType::Commission);
             assert_eq!(
@@ -11267,6 +11643,7 @@ mod tests {
             (dec!(300), dec!(0.80), 1_u64),
             (dec!(-100), dec!(1.00), 2_u64),
         ];
+
         let (net_qty, net_px) = fold_net_position(&legs);
         assert_eq!(net_qty, dec!(200));
         assert_eq!(net_px, dec!(0.80));
@@ -11292,6 +11669,7 @@ mod tests {
             (dec!(-50), dec!(2.00), 2_u64),
             (dec!(-100), dec!(3.00), 3_u64),
         ];
+
         let (net_qty, net_px) = fold_net_position(&legs);
         assert_eq!(net_qty, dec!(-50));
         assert_eq!(net_px, dec!(3.00));
@@ -11305,6 +11683,7 @@ mod tests {
             (dec!(-100), dec!(2.00), 2_u64),
             (dec!(100), dec!(3.00), 3_u64),
         ];
+
         let (net_qty, net_px) = fold_net_position(&legs);
         assert_eq!(net_qty, dec!(50));
         assert_eq!(net_px, dec!(3.00));
@@ -11318,6 +11697,7 @@ mod tests {
             (Decimal::ZERO, dec!(99.0), 2_u64),
             (dec!(50), dec!(2.0), 3_u64),
         ];
+
         let (net_qty, net_px) = fold_net_position(&legs);
         assert_eq!(net_qty, dec!(150));
         // (100 * 1.0 + 50 * 2.0) / 150 = 200/150 = 1.333
@@ -11357,6 +11737,7 @@ mod tests {
             (dec!(-100), dec!(1.50), 2_u64),
             (dec!(50), dec!(3.00), 3_u64),
         ];
+
         let (net_qty, net_px) = fold_net_position(&legs);
         assert_eq!(net_qty, dec!(50));
         assert_eq!(net_px, dec!(3.00));
@@ -11370,11 +11751,13 @@ mod tests {
             (dec!(-50), dec!(2.00), 2_u64),
             (dec!(-100), dec!(3.00), 3_u64),
         ];
+
         let shuffled = [
             (dec!(-100), dec!(3.00), 3_u64),
             (dec!(100), dec!(1.00), 1_u64),
             (dec!(-50), dec!(2.00), 2_u64),
         ];
+
         assert_eq!(fold_net_position(&in_order), fold_net_position(&shuffled));
     }
 
@@ -11414,6 +11797,7 @@ mod tests {
                 position = Some(Position::new(instrument, event));
             }
         }
+
         let p = position.expect("at least one fill");
         (p.signed_qty, p.avg_px_open)
     }
@@ -11428,6 +11812,7 @@ mod tests {
                 } else {
                     -Decimal::from(qty)
                 };
+
                 (signed, Decimal::from(px), ts)
             })
             .collect()
@@ -11533,6 +11918,8 @@ mod tests {
     #[case(0, 56, Some((0, 0)))]
     #[case(123_450_000, 7, Some((12345, 3)))]
     #[case(-123_450_000, 7, Some((-12345, 3)))]
+    #[case(-42_000, 2, Some((-420, 0)))]
+    #[case(i128::from(i64::MIN), 16, Some((i128::from(i64::MIN), 16)))]
     #[case(Decimal::MAX.mantissa() * 10, 1, Some((Decimal::MAX.mantissa(), 0)))]
     #[case(Decimal::MAX.mantissa() * 10 + 1, 1, None)]
     #[case(10, 29, Some((1, 28)))]

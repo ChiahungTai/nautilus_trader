@@ -24,9 +24,8 @@
 //! and hard-faulted records are retained for the lifetime of the initialized client; capacity
 //! exhaustion faults the client.
 //!
-//! Observed fills that carry no venue trade ID (maker fills rebuilt from reconciliation reports)
-//! are held as unbound legs keyed by their deterministic leg trade ID, and move into their trade
-//! record once venue evidence for that trade is admitted.
+//! Observed fills with a composite leg trade ID and no raw venue trade ID stay unbound until
+//! admitted venue evidence identifies their trade record.
 
 use std::fmt::Debug;
 
@@ -53,12 +52,23 @@ use super::{
         SettlementState, UncertainOrder, UncertainOrderKind,
     },
 };
-use crate::common::enums::PolymarketTradeStatus;
+use crate::{
+    common::enums::PolymarketTradeStatus,
+    execution::parse::{is_composite_taker_trade_id, is_nex_trade_id, match_time_span},
+};
 
 #[derive(Default)]
 pub(crate) struct CollectedFillReports {
     pub(crate) reports: Vec<FillReport>,
     pub(crate) venue_trade_ids: AHashMap<TradeId, String>,
+}
+
+impl CollectedFillReports {
+    pub(crate) fn push(&mut self, report: FillReport, venue_trade_id: &str) {
+        self.venue_trade_ids
+            .insert(report.trade_id, venue_trade_id.to_string());
+        self.reports.push(report);
+    }
 }
 
 /// Registry state guarded by one mutex.
@@ -72,10 +82,12 @@ struct RegistryInner {
     session: u64,
     session_orders: FifoCache<VenueOrderId, 100_000>,
     open_orders: AHashMap<ClientOrderId, (VenueOrderId, InstrumentId)>,
+    rest_canceled_orders: AHashSet<VenueOrderId>,
     records: AHashMap<String, SettlementRecord>,
     leg_trade_ids: AHashMap<TradeId, String>,
     unbound_legs: AHashMap<TradeId, SettlementLeg>,
-    settled_on_arrival: AHashSet<TradeId>,
+    // Accepted NEX taker reports also retain the raw ID omitted by reconciled core events
+    settled_on_arrival: AHashMap<TradeId, Option<Box<str>>>,
     uncertain_orders: AHashMap<VenueOrderId, UncertainOrder>,
     hydrated: usize,
     account_refresh_requested: bool,
@@ -91,10 +103,11 @@ impl Default for RegistryInner {
             session: 0,
             session_orders: FifoCache::new(),
             open_orders: AHashMap::new(),
+            rest_canceled_orders: AHashSet::new(),
             records: AHashMap::new(),
             leg_trade_ids: AHashMap::new(),
             unbound_legs: AHashMap::new(),
-            settled_on_arrival: AHashSet::new(),
+            settled_on_arrival: AHashMap::new(),
             uncertain_orders: AHashMap::new(),
             hydrated: 0,
             account_refresh_requested: false,
@@ -213,7 +226,6 @@ impl SettlementRegistry {
         noted_at: UnixNanos,
     ) {
         let mut inner = self.inner.lock();
-
         if !inner.session_orders.contains(&expected_venue_order_id) {
             insert_stream_gap_order(
                 &mut inner.uncertain_orders,
@@ -225,6 +237,14 @@ impl SettlementRegistry {
         } else if venue_order_id != expected_venue_order_id {
             inner.session_orders.add(venue_order_id);
         }
+    }
+
+    pub(crate) fn note_rest_cancellations(&self, canceled: &[String]) {
+        self.inner.lock().rest_canceled_orders.extend(
+            canceled
+                .iter()
+                .filter_map(|id| VenueOrderId::new_checked(id).ok()),
+        );
     }
 
     /// Records that the engine holds `client_order_id` open under `venue_order_id`.
@@ -252,7 +272,6 @@ impl SettlementRegistry {
     pub(crate) fn note_stream_gap(&self, noted_at: UnixNanos) {
         let mut guard = self.inner.lock();
         let inner = &mut *guard;
-
         for (venue_order_id, instrument_id) in inner.open_orders.values() {
             insert_stream_gap_order(
                 &mut inner.uncertain_orders,
@@ -342,12 +361,12 @@ impl SettlementRegistry {
     pub(crate) fn admit_stream_trade(&self, admitted: &AdmittedTrade) -> Vec<SettlementAction> {
         let mut inner = self.inner.lock();
         let key = admitted.venue_trade_id.as_str();
+
         let session = inner.session;
-        if inner.client_fault.is_some() || !ensure_record(&mut inner, key, session) {
+        if !ensure_admitted_record(&mut inner, admitted, session) {
             return Vec::new();
         }
 
-        bind_unbound_legs(&mut inner, key, &admitted.legs);
         let mut actions = Vec::new();
         stream_transition(&mut inner, key, admitted, &mut actions);
         self.wake_if_awaiting_resolution(&inner, key);
@@ -367,11 +386,11 @@ impl SettlementRegistry {
 
         let mut inner = self.inner.lock();
         let key = admitted.venue_trade_id.as_str();
-        if inner.client_fault.is_some() || !ensure_record(&mut inner, key, 0) {
+
+        if !ensure_admitted_record(&mut inner, admitted, 0) {
             return Vec::new();
         }
 
-        bind_unbound_legs(&mut inner, key, &admitted.legs);
         let mut actions = Vec::new();
         rest_transition(
             &mut inner,
@@ -380,6 +399,16 @@ impl SettlementRegistry {
             terminal_failed,
             &mut actions,
         );
+
+        if let Some(record) = inner.records.get_mut(key) {
+            if record.hard_fault.is_some() {
+                record.note_conflicting_orders(&admitted.legs);
+            } else if record.settlement.is_rest_terminal() {
+                record.conflicting_order_ids = None;
+                record.has_unattributed_evidence = false;
+            }
+        }
+
         actions
     }
 
@@ -593,7 +622,7 @@ impl SettlementRegistry {
     /// Those fills are admitted only after the trade is confirmed, so collateral accounting does
     /// not lock them against a snapshot that may already exclude the spend.
     pub(crate) fn settled_on_arrival(&self, trade_id: &TradeId) -> bool {
-        self.inner.lock().settled_on_arrival.contains(trade_id)
+        self.inner.lock().settled_on_arrival.contains_key(trade_id)
     }
 
     /// Locks settlement authority until the returned view is dropped.
@@ -614,12 +643,7 @@ impl SettlementRegistry {
             .lock()
             .records
             .get(venue_trade_id)
-            .is_some_and(|record| {
-                matches!(
-                    record.settlement,
-                    SettlementState::StreamConfirmed | SettlementState::RestConfirmed
-                )
-            })
+            .is_some_and(|record| record.settlement.is_confirmed())
     }
 
     /// Returns whether confirmed settlement may authorize terminal order bookkeeping.
@@ -631,13 +655,7 @@ impl SettlementRegistry {
             .lock()
             .records
             .get(venue_trade_id)
-            .is_some_and(|record| {
-                record.hard_fault.is_none()
-                    && matches!(
-                        record.settlement,
-                        SettlementState::StreamConfirmed | SettlementState::RestConfirmed
-                    )
-            })
+            .is_some_and(SettlementRecord::authorizes_terminal_bookkeeping)
     }
 
     /// Returns whether the trade holds a sticky hard fault.
@@ -649,14 +667,101 @@ impl SettlementRegistry {
             .is_some_and(|record| record.hard_fault.is_some())
     }
 
+    pub(crate) fn has_submission_evidence(
+        &self,
+        client_order_id: &ClientOrderId,
+        venue_order_id: &VenueOrderId,
+    ) -> bool {
+        let inner = self.inner.lock();
+        !inner.live
+            || inner.uncertain_orders.contains_key(venue_order_id)
+            || inner.rest_canceled_orders.contains(venue_order_id)
+            || inner
+                .open_orders
+                .get(client_order_id)
+                .is_some_and(|(id, _)| id == venue_order_id)
+            || inner
+                .unbound_legs
+                .values()
+                .any(|leg| &leg.venue_order_id == venue_order_id)
+            || inner.records.values().any(|record| {
+                record_has_order_evidence(record, venue_order_id)
+                    || record
+                        .conflicting_order_ids
+                        .as_ref()
+                        .is_some_and(|ids| ids.contains(venue_order_id))
+                    || (record.legs.is_empty()
+                        && record.is_unresolved()
+                        && (record.conflicting_order_ids.is_none()
+                            || record.has_unattributed_evidence))
+            })
+    }
+
     /// Returns whether a hard-faulted trade touches this order.
     ///
     /// The scan includes terminal REST legs when the faulting transition stored them. A missing
     /// record does not block.
     pub(crate) fn blocks_terminal_bookkeeping(&self, venue_order_id: &VenueOrderId) -> bool {
         self.inner.lock().records.values().any(|record| {
-            record.hard_fault.is_some() && faulted_record_touches_order(record, venue_order_id)
+            record.hard_fault.is_some() && record_touches_order(record, venue_order_id)
         })
+    }
+
+    pub(crate) fn confirms_legacy_taker_fill(
+        &self,
+        venue_order_id: VenueOrderId,
+        quantity: Decimal,
+    ) -> bool {
+        self.inner.lock().records.iter().any(|(id, record)| {
+            record.authorizes_terminal_bookkeeping()
+                && record.legs.iter().any(|leg| {
+                    leg.venue_order_id == venue_order_id
+                        && leg.liquidity_side == LiquiditySide::Taker
+                        && leg.last_qty.as_decimal() == quantity
+                })
+                && !is_nex_trade_id(id)
+        })
+    }
+
+    pub(crate) fn terminal_confirmed_fill_quantity(
+        &self,
+        venue_order_id: &VenueOrderId,
+    ) -> Option<Decimal> {
+        let inner = self.inner.lock();
+        if inner.rest_canceled_orders.contains(venue_order_id) {
+            return None;
+        }
+
+        let mut quantity = Decimal::ZERO;
+
+        for record in inner.records.values() {
+            if record.hard_fault.is_some() && record_touches_order(record, venue_order_id) {
+                return None;
+            }
+
+            for leg in record
+                .legs
+                .iter()
+                .filter(|leg| leg.venue_order_id == *venue_order_id)
+            {
+                match record.settlement {
+                    SettlementState::Provisional | SettlementState::Quarantined => return None,
+                    SettlementState::StreamConfirmed | SettlementState::RestConfirmed => {
+                        if leg.venue_evidence
+                            && matches!(
+                                leg.application,
+                                LegApplication::FillPending | LegApplication::FillObserved
+                            )
+                        {
+                            quantity += leg.last_qty.as_decimal();
+                        }
+                    }
+                    SettlementState::RestFailed => {}
+                }
+            }
+        }
+
+        Some(quantity)
     }
 
     /// Returns whether the registry holds evidence or an observed fill for the trade.
@@ -733,7 +838,10 @@ impl SettlementRegistry {
                 report.last_qty = stored.last_qty;
                 report.last_px = stored.last_px;
                 report.commission = stored.commission.clone();
-                report.ts_event = stored.ts_event;
+                report.ts_event = stored
+                    .applied_fill
+                    .as_ref()
+                    .map_or(stored.ts_event, |fill| fill.ts_event);
             }
         }
 
@@ -744,6 +852,7 @@ impl SettlementRegistry {
     ///
     /// Reconciliation emits these reports after confirmation, so collateral accounting must not
     /// lock their spend against a snapshot that already excludes it.
+    /// Accepted NEX taker reports retain the raw trade ID and bind matching unbound fills.
     pub(crate) fn accept_fill_reports(
         &self,
         collected: &CollectedFillReports,
@@ -768,7 +877,6 @@ impl SettlementRegistry {
                     })?;
 
             let record = inner.records.get(venue_trade_id);
-
             if let Some(record) = record {
                 anyhow::ensure!(
                     record.settlement != SettlementState::RestFailed && !record.is_unresolved(),
@@ -791,7 +899,6 @@ impl SettlementRegistry {
                 report.trade_id,
             );
             let stored = retained.or_else(|| inner.unbound_legs.get(&report.trade_id));
-
             if let Some(stored) = stored {
                 let incoming = AdmittedLeg {
                     venue_order_id: report.venue_order_id,
@@ -817,9 +924,21 @@ impl SettlementRegistry {
             }
         }
 
-        inner
-            .settled_on_arrival
-            .extend(reports.iter().map(|report| report.trade_id));
+        for report in reports {
+            let venue_trade_id = (report.liquidity_side == LiquiditySide::Taker
+                && is_composite_taker_trade_id(report.trade_id))
+            .then(|| collected.venue_trade_ids[&report.trade_id].as_str());
+
+            inner
+                .settled_on_arrival
+                .entry(report.trade_id)
+                .or_insert_with(|| venue_trade_id.map(Box::from));
+
+            if let Some(key) = venue_trade_id {
+                bind_unbound_legs(&mut inner, key, std::iter::once(report.trade_id));
+            }
+        }
+
         Ok(())
     }
 
@@ -1105,6 +1224,7 @@ impl SettlementRegistry {
         if let Some(record) = inner.records.get_mut(venue_trade_id)
             && record.hard_fault.is_none()
         {
+            record.has_unattributed_evidence = true;
             if record.settlement.is_rest_terminal() {
                 if !record.refresh_requested {
                     log::warn!(
@@ -1167,13 +1287,7 @@ impl ConfirmedFills<'_> {
             .leg_trade_ids
             .get(trade_id)
             .and_then(|key| self.inner.records.get(key))
-            .is_some_and(|record| {
-                record.hard_fault.is_none()
-                    && matches!(
-                        record.settlement,
-                        SettlementState::StreamConfirmed | SettlementState::RestConfirmed
-                    )
-            })
+            .is_some_and(SettlementRecord::authorizes_terminal_bookkeeping)
     }
 }
 
@@ -1192,12 +1306,7 @@ fn stream_transition(
     let new_legs: Vec<AdmittedLeg> = admitted
         .legs
         .iter()
-        .filter(|incoming| {
-            !record
-                .legs
-                .iter()
-                .any(|leg| leg.venue_order_id == incoming.venue_order_id)
-        })
+        .filter(|incoming| !record_has_order_evidence(record, &incoming.venue_order_id))
         .cloned()
         .collect();
 
@@ -1208,6 +1317,7 @@ fn stream_transition(
     };
 
     if record.hard_fault.is_some() {
+        record.note_conflicting_orders(&new_legs);
         return;
     }
 
@@ -1228,6 +1338,8 @@ fn stream_transition(
                 for leg in &new_legs {
                     inner.leg_trade_ids.insert(leg.trade_id, key.to_string());
                 }
+
+                return;
             }
         }
         // Remain quarantined and continue targeted resolution
@@ -1241,6 +1353,9 @@ fn stream_transition(
             }
         }
     }
+
+    // An unadmitted leg still contradicts a definitive refusal for its order
+    record.note_conflicting_orders(&new_legs);
 }
 
 /// Applies stream evidence to a record not yet settled through REST, returning whether the new
@@ -1261,6 +1376,10 @@ fn admit_provisional_evidence(
     if contradicts {
         enter_quarantined(record);
         return false;
+    }
+
+    if admitted.status == PolymarketTradeStatus::Confirmed {
+        confirm_observed_legs(record, &admitted.legs);
     }
 
     record
@@ -1341,7 +1460,6 @@ fn rest_transition(
     record.terminal_rest_legs = Some(admitted_legs.to_vec());
     record.refresh_requested = false;
     inner.account_refresh_requested = true;
-
     if terminal_failed {
         enter_rest_failed(inner, key, admitted_legs, actions);
     } else {
@@ -1419,7 +1537,27 @@ fn enter_rest_confirmed(
         return;
     }
 
-    inner.settled_on_arrival.extend(settled_on_arrival);
+    confirm_observed_legs(record, admitted);
+
+    for trade_id in settled_on_arrival {
+        inner.settled_on_arrival.entry(trade_id).or_default();
+    }
+}
+
+fn confirm_observed_legs(record: &mut SettlementRecord, admitted: &[AdmittedLeg]) {
+    for leg in record
+        .legs
+        .iter_mut()
+        .filter(|leg| !leg.venue_evidence && leg.application == LegApplication::FillObserved)
+    {
+        if let Some(incoming) = admitted
+            .iter()
+            .find(|incoming| !leg_evidence_conflicts(leg, incoming, true))
+        {
+            leg.venue_evidence = true;
+            leg.taker_fee_basis = incoming.taker_fee_basis;
+        }
+    }
 }
 
 fn enter_rest_failed(
@@ -1554,7 +1692,14 @@ fn admitted_economics_diverge(stored: &SettlementLeg, incoming: &AdmittedLeg) ->
     stored.last_qty != incoming.last_qty
         || stored.last_px != incoming.last_px
         || stored.commission != incoming.commission
-        || stored.ts_event != incoming.ts_event
+        || match_times_diverge(stored.ts_event, incoming.ts_event)
+}
+
+// Stream and cached fills can hold the whole second of a match that REST reports in microseconds
+fn match_times_diverge(stored: UnixNanos, incoming: UnixNanos) -> bool {
+    let stored = match_time_span(stored);
+    let incoming = match_time_span(incoming);
+    stored.end() < incoming.start() || incoming.end() < stored.start()
 }
 
 fn legs_materially_equal(previous: &[AdmittedLeg], incoming: &[AdmittedLeg]) -> bool {
@@ -1612,7 +1757,7 @@ impl RetainedFailedFill {
     }
 }
 
-fn faulted_record_touches_order(record: &SettlementRecord, venue_order_id: &VenueOrderId) -> bool {
+fn record_touches_order(record: &SettlementRecord, venue_order_id: &VenueOrderId) -> bool {
     record
         .legs
         .iter()
@@ -1621,6 +1766,16 @@ fn faulted_record_touches_order(record: &SettlementRecord, venue_order_id: &Venu
             .terminal_rest_legs
             .as_ref()
             .is_some_and(|legs| legs.iter().any(|leg| &leg.venue_order_id == venue_order_id))
+}
+
+fn record_has_order_evidence(record: &SettlementRecord, venue_order_id: &VenueOrderId) -> bool {
+    if let Some(legs) = &record.terminal_rest_legs
+        && record.hard_fault.is_none()
+    {
+        return legs.iter().any(|leg| &leg.venue_order_id == venue_order_id);
+    }
+
+    record_touches_order(record, venue_order_id)
 }
 
 fn hard_fault(inner: &mut RegistryInner, key: &str, reason: String) {
@@ -1686,21 +1841,54 @@ fn ensure_record(inner: &mut RegistryInner, key: &str, admitted_session: u64) ->
     true
 }
 
-/// Moves unbound observed legs into the record that venue evidence now identifies, matching on
-/// the deterministic leg trade ID.
-fn bind_unbound_legs(inner: &mut RegistryInner, key: &str, legs: &[AdmittedLeg]) {
-    for admitted in legs {
-        let Some(leg) = inner.unbound_legs.remove(&admitted.trade_id) else {
+fn ensure_admitted_record(
+    inner: &mut RegistryInner,
+    admitted: &AdmittedTrade,
+    session: u64,
+) -> bool {
+    if inner.client_fault.is_some() {
+        return false;
+    }
+
+    let key = admitted.venue_trade_id.as_str();
+
+    let remaining = match admitted.legs.as_slice() {
+        [taker, rest @ ..] if taker.liquidity_side == LiquiditySide::Taker => {
+            // Transfer an observed taker leg before checking capacity for a new record
+            bind_unbound_legs(inner, key, std::iter::once(taker.trade_id));
+            rest
+        }
+        legs => legs,
+    };
+
+    if !ensure_record(inner, key, session) {
+        return false;
+    }
+
+    bind_unbound_legs(inner, key, remaining.iter().map(|leg| leg.trade_id));
+    true
+}
+
+/// Moves unbound observed legs into the trade record that venue evidence identifies by leg ID.
+/// Creates a session-zero record when the trade has no record yet.
+fn bind_unbound_legs(
+    inner: &mut RegistryInner,
+    key: &str,
+    trade_ids: impl IntoIterator<Item = TradeId>,
+) {
+    for trade_id in trade_ids {
+        let Some(leg) = inner.unbound_legs.remove(&trade_id) else {
             continue;
         };
 
+        inner.leg_trade_ids.insert(trade_id, key.to_string());
+        // A new record replaces the unbound leg's existing capacity slot
         inner
-            .leg_trade_ids
-            .insert(admitted.trade_id, key.to_string());
-
-        if let Some(record) = inner.records.get_mut(key) {
-            record.legs.push(leg);
-        }
+            .records
+            .entry(key.to_string())
+            .or_insert_with(|| SettlementRecord::new(key.to_string(), 0))
+            .legs
+            .push(leg);
     }
 }
 
@@ -1767,11 +1955,19 @@ fn observed_leg_mut<'a>(
     fill: &OrderFilled,
 ) -> Option<&'a mut SettlementLeg> {
     let trade_id = fill.trade_id;
+
     let key = inner
         .leg_trade_ids
         .get(&trade_id)
         .cloned()
-        .or_else(|| observed_trade_key(fill));
+        .or_else(|| observed_trade_key(fill))
+        .or_else(|| {
+            inner
+                .settled_on_arrival
+                .get(&trade_id)
+                .and_then(Option::as_deref)
+                .map(str::to_string)
+        });
 
     let Some(key) = key else {
         if !inner.unbound_legs.contains_key(&trade_id) {
@@ -1798,11 +1994,7 @@ fn observed_leg_mut<'a>(
     record.leg_by_trade_id(&trade_id)
 }
 
-/// Derives the venue trade key for an observed core event.
-///
-/// Trade-sourced fills carry the raw venue trade ID in `info["id"]`, and a taker leg's trade ID
-/// is the venue trade ID itself. A maker fill rebuilt from a fill report carries only its
-/// composite leg trade ID, which is not invertible, so it has no derivable key.
+// A composite leg ID cannot recover the raw venue trade ID needed for a targeted REST read
 fn observed_trade_key(fill: &OrderFilled) -> Option<String> {
     if let Some(id) = fill
         .info
@@ -1812,7 +2004,8 @@ fn observed_trade_key(fill: &OrderFilled) -> Option<String> {
         return Some(id.to_string());
     }
 
-    (fill.liquidity_side == LiquiditySide::Taker).then(|| fill.trade_id.to_string())
+    (fill.liquidity_side == LiquiditySide::Taker && !is_composite_taker_trade_id(fill.trade_id))
+        .then(|| fill.trade_id.to_string())
 }
 
 fn observed_leg(fill: &OrderFilled) -> SettlementLeg {
@@ -1964,6 +2157,7 @@ pub(crate) mod tests {
     }
 
     const TRADE: &str = "trade-1";
+    const NEX_TRADE: &str = "0x18f111d20c52b5175062b50475d9668371bbc5f6572e656d2be3ccb8d09ecd10";
 
     fn live_registry() -> SettlementRegistry {
         let registry = SettlementRegistry::new(AccountId::from("POLYMARKET-001"));
@@ -1988,6 +2182,14 @@ pub(crate) mod tests {
 
     fn taker_leg() -> AdmittedLeg {
         admitted_leg("0xtaker", TRADE, LiquiditySide::Taker)
+    }
+
+    fn nex_taker_leg() -> AdmittedLeg {
+        admitted_leg(
+            "0x1234567890abcdef1234567890abcdef1234567890abcdef1234567890abcdef12",
+            "0x18f111d20c52b5175062b5047-abcdef12",
+            LiquiditySide::Taker,
+        )
     }
 
     fn maker_leg(order: &str) -> AdmittedLeg {
@@ -2131,6 +2333,7 @@ pub(crate) mod tests {
         fill.reconciliation = true;
         registry.observe_fill_applied(&fill);
         let order = filled_order(&fill, &[]);
+
         let reports = [
             observed.fill_report(registry.account_id, UnixNanos::from(1)),
             reported.fill_report(registry.account_id, UnixNanos::from(1)),
@@ -2245,7 +2448,6 @@ pub(crate) mod tests {
             let mut next = applied_void(&fill);
             next.correction_id = Ustr::from("void-2");
             next.voided_qty = Quantity::from(format!("{cumulative_voided}.00").as_str());
-
             if hydrated {
                 registry.hydrate_void(&next);
             } else {
@@ -2581,6 +2783,53 @@ pub(crate) mod tests {
     }
 
     #[rstest]
+    fn test_accepted_nex_report_preserves_trade_identity_on_application(
+        #[values(false, true)] restored: bool,
+    ) {
+        let registry = live_registry();
+        let leg = nex_taker_leg();
+        let mut fill = applied_fill(&leg, None);
+        fill.reconciliation = true;
+        if restored {
+            registry.hydrate_fill(&fill);
+        }
+
+        let report = registry
+            .build_fill_report(NEX_TRADE, &leg, UnixNanos::from(1))
+            .unwrap();
+        let mut collected = CollectedFillReports::default();
+        collected.push(report, NEX_TRADE);
+        registry.accept_fill_reports(&collected).unwrap();
+        let settlement_after_report = settlement_state(&registry, NEX_TRADE);
+        registry.accept_fill_reports(&collected).unwrap();
+
+        if !restored {
+            assert!(registry.observe_fill_applied(&fill).is_none());
+        }
+
+        let settlement_after_application = settlement_state(&registry, NEX_TRADE);
+        registry.quarantine_known_trade(NEX_TRADE);
+
+        assert_eq!(
+            settlement_after_report,
+            restored.then_some(SettlementState::Provisional)
+        );
+        assert_eq!(
+            settlement_after_application,
+            Some(SettlementState::Provisional)
+        );
+        assert_eq!(registry.pending_resolutions(), vec![NEX_TRADE]);
+        assert_eq!(
+            leg_application(&registry, &leg.trade_id),
+            Some(LegApplication::FillObserved)
+        );
+        let inner = registry.inner.lock();
+        let record = &inner.records[NEX_TRADE];
+        assert_eq!(record.admitted_session, 0);
+        assert_eq!(record.legs.len(), 1);
+    }
+
+    #[rstest]
     #[case::failed_same_legs(PolymarketTradeStatus::Failed, false)]
     #[case::failed_changed_legs(PolymarketTradeStatus::Failed, true)]
     #[case::confirmed_changed_legs(PolymarketTradeStatus::Confirmed, true)]
@@ -2687,7 +2936,6 @@ pub(crate) mod tests {
             .apply(TestOrderEventStubs::submitted(&order, fill.account_id))
             .unwrap();
         order.apply(OrderEventAny::Filled(fill.clone())).unwrap();
-
         for voided in voids {
             order
                 .apply(OrderEventAny::FillVoided(voided.clone()))
@@ -2744,6 +2992,8 @@ pub(crate) mod tests {
     #[case::price(|leg: &mut AdmittedLeg| leg.last_px = Price::from("0.60"), true)]
     #[case::commission(|leg: &mut AdmittedLeg| leg.commission = Money::from("0.01 pUSD"), true)]
     #[case::timestamp(|leg: &mut AdmittedLeg| leg.ts_event = UnixNanos::from(2_000), true)]
+    #[case::whole_second_of_timestamp(|leg: &mut AdmittedLeg| leg.ts_event = UnixNanos::from(0), false)]
+    #[case::next_whole_second(|leg: &mut AdmittedLeg| leg.ts_event = UnixNanos::from(1_000_000_000), true)]
     #[case::side(|leg: &mut AdmittedLeg| leg.order_side = OrderSide::Sell, true)]
     #[case::instrument(|leg: &mut AdmittedLeg| leg.instrument_id = InstrumentId::from("TOKEN-B.POLYMARKET"), true)]
     #[case::liquidity(|leg: &mut AdmittedLeg| leg.liquidity_side = LiquiditySide::Maker, true)]
@@ -2757,7 +3007,6 @@ pub(crate) mod tests {
     ) {
         let registry = live_registry();
         let original = applied_taker(&registry);
-
         if rest_settled {
             registry.admit_rest_result(&trade(
                 PolymarketTradeStatus::Confirmed,
@@ -2810,6 +3059,83 @@ pub(crate) mod tests {
         assert_eq!(stored.instrument_id, original.instrument_id);
         assert_eq!(stored.order_side, original.order_side);
         assert_eq!(stored.liquidity_side, original.liquidity_side);
+    }
+
+    #[rstest]
+    fn test_report_keeps_time_of_fill_applied_from_rest_report() {
+        let registry = live_registry();
+
+        let stream = AdmittedLeg {
+            ts_event: UnixNanos::from(1_000_000_000),
+            ..taker_leg()
+        };
+
+        registry.note_order_submitted(stream.venue_order_id);
+        registry.admit_stream_trade(&trade(PolymarketTradeStatus::Matched, vec![stream.clone()]));
+        registry.note_leg_enqueued(&stream.trade_id);
+
+        let rest = AdmittedLeg {
+            ts_event: UnixNanos::from(1_750_000_000),
+            ..stream
+        };
+
+        registry.admit_rest_result(&trade(PolymarketTradeStatus::Confirmed, vec![rest.clone()]));
+        registry.observe_fill_applied(&applied_fill(&rest, Some(TRADE)));
+
+        let report = registry
+            .build_fill_report(TRADE, &rest, UnixNanos::from(3_000_000_000_u64))
+            .unwrap();
+
+        assert_eq!(report.ts_event, rest.ts_event);
+    }
+
+    #[rstest]
+    #[case::subsecond_in_applied_second(1_000_000_000, 1_750_000_000, false)]
+    #[case::whole_second_of_applied_subsecond(1_750_000_000, 1_000_000_000, false)]
+    #[case::subsecond_in_next_second(1_000_000_000, 2_250_000_000, true)]
+    #[case::distinct_subseconds(1_250_000_000, 1_750_000_000, true)]
+    #[case::subsecond_in_previous_second(2_000_000_000, 1_750_000_000, true)]
+    fn test_terminal_rest_match_time_against_applied_fill(
+        #[case] applied_ts: u64,
+        #[case] rest_ts: u64,
+        #[case] conflicts: bool,
+    ) {
+        let registry = live_registry();
+
+        let applied = AdmittedLeg {
+            ts_event: UnixNanos::from(applied_ts),
+            ..taker_leg()
+        };
+
+        registry.note_order_submitted(applied.venue_order_id);
+        registry.admit_stream_trade(&trade(
+            PolymarketTradeStatus::Matched,
+            vec![applied.clone()],
+        ));
+        registry.note_leg_enqueued(&applied.trade_id);
+        registry.observe_fill_applied(&applied_fill(&applied, Some(TRADE)));
+
+        let rest = AdmittedLeg {
+            ts_event: UnixNanos::from(rest_ts),
+            ..applied
+        };
+
+        let actions = registry
+            .admit_rest_result(&trade(PolymarketTradeStatus::Confirmed, vec![rest.clone()]));
+        let report = registry.build_fill_report(TRADE, &rest, UnixNanos::from(3_000_000_000_u64));
+
+        assert!(actions.is_empty());
+        assert_eq!(trade_hard_fault(&registry, TRADE).is_some(), conflicts);
+
+        if conflicts {
+            assert!(report.is_err());
+        } else {
+            assert_eq!(
+                settlement_state(&registry, TRADE),
+                Some(SettlementState::RestConfirmed)
+            );
+            assert_eq!(report.unwrap().ts_event, applied.ts_event);
+        }
     }
 
     #[rstest]
@@ -3150,6 +3476,7 @@ pub(crate) mod tests {
             leg_application(&registry, &incoming.trade_id),
             Some(LegApplication::Absent)
         );
+
         {
             let inner = registry.inner.lock();
             assert_eq!(inner.leg_trade_ids.get(&original.trade_id), None);
@@ -3178,7 +3505,6 @@ pub(crate) mod tests {
         }
 
         let fill = applied_fill(&incoming, Some(TRADE));
-
         if declined {
             registry.observe_fill_declined(&OrderEventAny::Filled(fill));
         } else {
@@ -3251,7 +3577,6 @@ pub(crate) mod tests {
         let registry = live_registry();
         let mut applied = taker_leg();
         applied.last_qty = Quantity::from("714.285710");
-
         if report_routed {
             registry.note_order_submitted(applied.venue_order_id);
             registry.admit_stream_trade(&trade(
@@ -3401,7 +3726,6 @@ pub(crate) mod tests {
     ) {
         let registry = live_registry();
         let leg = taker_leg();
-
         if note_order {
             registry.note_order_submitted(leg.venue_order_id);
         }
@@ -3439,7 +3763,6 @@ pub(crate) mod tests {
         let leg = taker_leg();
         let expected = VenueOrderId::from("0xexpected");
         registry.note_order_submitted(expected);
-
         if reconnect {
             registry.begin_session();
         }
@@ -3594,6 +3917,154 @@ pub(crate) mod tests {
     }
 
     #[rstest]
+    #[case::quarantine(false, false)]
+    #[case::terminal_refresh(true, false)]
+    #[case::contradictory_rest_refresh(true, true)]
+    fn test_conflicting_replays_keep_submission_evidence_until_rest_resolution(
+        #[case] rest_settled: bool,
+        #[case] contradictory_rest: bool,
+    ) {
+        let registry = live_registry();
+        let original = maker_leg("0xoriginal");
+        let pending = [taker_leg(), maker_leg("0xpending")];
+        for leg in std::iter::once(&original).chain(&pending) {
+            registry.note_order_submitted(leg.venue_order_id);
+        }
+
+        let terminal = trade(PolymarketTradeStatus::Confirmed, vec![original.clone()]);
+        if rest_settled {
+            registry.admit_rest_result(&terminal);
+        } else {
+            registry.admit_stream_trade(&trade(PolymarketTradeStatus::Matched, vec![original]));
+        }
+
+        for leg in &pending {
+            let actions = registry
+                .admit_stream_trade(&trade(PolymarketTradeStatus::Mined, vec![leg.clone()]));
+            assert!(actions.is_empty());
+        }
+
+        let client_order_id = ClientOrderId::from("O-PENDING");
+        assert_eq!(registry.pending_resolutions(), vec![TRADE.to_string()]);
+
+        for leg in &pending {
+            assert!(registry.has_submission_evidence(&client_order_id, &leg.venue_order_id));
+        }
+
+        assert!(
+            !registry
+                .has_submission_evidence(&client_order_id, &VenueOrderId::from("0xunrelated"),)
+        );
+
+        let rest_only = maker_leg("0xrest-only");
+
+        let rest_result = if contradictory_rest {
+            trade(PolymarketTradeStatus::Confirmed, vec![rest_only.clone()])
+        } else {
+            terminal
+        };
+
+        registry.admit_rest_result(&rest_result);
+
+        assert!(registry.pending_resolutions().is_empty());
+        assert_eq!(
+            trade_hard_fault(&registry, TRADE).is_some(),
+            contradictory_rest
+        );
+        assert_eq!(
+            registry.has_submission_evidence(&client_order_id, &rest_only.venue_order_id),
+            contradictory_rest
+        );
+
+        for leg in &pending {
+            assert_eq!(
+                registry.has_submission_evidence(&client_order_id, &leg.venue_order_id),
+                contradictory_rest
+            );
+        }
+    }
+
+    #[rstest]
+    #[case::attributed(false)]
+    #[case::unattributed(true)]
+    fn test_failed_trade_with_no_admitted_legs_scopes_submit_evidence(#[case] unattributed: bool) {
+        let registry = live_registry();
+        let leg = taker_leg();
+        let client_order_id = ClientOrderId::from("O-PENDING");
+        let unrelated = VenueOrderId::from("0xunrelated");
+
+        if unattributed {
+            registry.quarantine_invalid_trade(TRADE);
+        }
+
+        let failed = trade(PolymarketTradeStatus::Failed, vec![leg.clone()]);
+        registry.admit_stream_trade(&failed);
+
+        assert_eq!(registry.pending_resolutions(), vec![TRADE.to_string()]);
+        assert!(registry.has_submission_evidence(&client_order_id, &leg.venue_order_id));
+        assert_eq!(
+            registry.has_submission_evidence(&client_order_id, &unrelated),
+            unattributed
+        );
+
+        registry.admit_rest_result(&failed);
+
+        assert!(registry.pending_resolutions().is_empty());
+        assert!(!registry.has_submission_evidence(&client_order_id, &unrelated));
+    }
+
+    #[rstest]
+    fn test_stream_replay_after_hard_fault_retains_order_evidence() {
+        let registry = live_registry();
+        let original = maker_leg("0xoriginal");
+        registry.note_order_submitted(original.venue_order_id);
+        registry.admit_stream_trade(&trade(PolymarketTradeStatus::Matched, vec![original]));
+        force_trade_fault(&registry, TRADE, "contradictory evidence");
+
+        let pending = taker_leg();
+        let replay = trade(PolymarketTradeStatus::Confirmed, vec![pending.clone()]);
+        let actions = registry.admit_stream_trade(&replay);
+
+        assert!(actions.is_empty());
+        assert!(
+            registry.has_submission_evidence(
+                &ClientOrderId::from("O-PENDING"),
+                &pending.venue_order_id,
+            )
+        );
+    }
+
+    #[rstest]
+    fn test_terminal_rest_supersedes_unapplied_stream_order_evidence() {
+        let registry = live_registry();
+        let pending = taker_leg();
+        let client_order_id = ClientOrderId::from("O-PENDING");
+        let stale = trade(PolymarketTradeStatus::Matched, vec![pending.clone()]);
+
+        assert!(registry.admit_stream_trade(&stale).is_empty());
+        assert!(registry.has_submission_evidence(&client_order_id, &pending.venue_order_id));
+
+        let confirmed = maker_leg("0xconfirmed");
+        let terminal = trade(PolymarketTradeStatus::Confirmed, vec![confirmed.clone()]);
+        registry.admit_rest_result(&terminal);
+
+        assert_eq!(
+            settlement_state(&registry, TRADE),
+            Some(SettlementState::RestConfirmed)
+        );
+        assert!(!registry.has_submission_evidence(&client_order_id, &pending.venue_order_id));
+        assert!(registry.has_submission_evidence(&client_order_id, &confirmed.venue_order_id));
+
+        let replay = trade(
+            PolymarketTradeStatus::Confirmed,
+            vec![pending.clone(), confirmed],
+        );
+        assert!(registry.admit_stream_trade(&replay).is_empty());
+        assert!(registry.has_submission_evidence(&client_order_id, &pending.venue_order_id));
+        assert_eq!(registry.pending_resolutions(), vec![TRADE.to_string()]);
+    }
+
+    #[rstest]
     fn test_later_conflicting_rest_result_hard_faults() {
         let registry = live_registry();
         let leg = taker_leg();
@@ -3730,7 +4201,6 @@ pub(crate) mod tests {
         registry.note_order_submitted(leg.venue_order_id);
         registry.admit_stream_trade(&trade(PolymarketTradeStatus::Matched, vec![leg.clone()]));
         registry.note_leg_enqueued(&leg.trade_id);
-
         if rest_failed_first {
             registry.admit_stream_trade(&trade(PolymarketTradeStatus::Failed, vec![leg.clone()]));
             registry.admit_rest_result(&trade(PolymarketTradeStatus::Failed, vec![leg.clone()]));
@@ -3799,6 +4269,92 @@ pub(crate) mod tests {
             Some((TRADE.to_string(), leg.trade_id))
         );
         assert!(duplicate.is_none());
+    }
+
+    #[rstest]
+    #[case::observed_confirmed(false, false, PolymarketTradeStatus::Confirmed)]
+    #[case::observed_failed(false, false, PolymarketTradeStatus::Failed)]
+    #[case::hydrated_confirmed(true, false, PolymarketTradeStatus::Confirmed)]
+    #[case::hydrated_failed(true, false, PolymarketTradeStatus::Failed)]
+    #[case::hydrated_void(true, true, PolymarketTradeStatus::Failed)]
+    fn test_reconciled_nex_taker_fill_binds_to_trade_evidence(
+        #[case] hydrate: bool,
+        #[case] voided: bool,
+        #[case] status: PolymarketTradeStatus,
+    ) {
+        let registry = live_registry();
+        let leg = nex_taker_leg();
+        let mut fill = applied_fill(&leg, None);
+        fill.reconciliation = true;
+        if hydrate {
+            registry.hydrate_fill(&fill);
+        } else {
+            assert_eq!(registry.observe_fill_applied(&fill), None);
+        }
+
+        if voided {
+            registry.hydrate_void(&applied_void(&fill));
+        }
+
+        let admitted = AdmittedTrade {
+            venue_trade_id: NEX_TRADE.to_string(),
+            status,
+            legs: vec![leg.clone()],
+        };
+
+        let actions = registry.admit_rest_result(&admitted);
+        let replay = registry.admit_rest_result(&admitted);
+
+        assert_eq!(apply_count(&actions), 0);
+        assert!(replay.is_empty());
+
+        if status == PolymarketTradeStatus::Failed && !voided {
+            assert_eq!(voided_trade_ids(&actions), vec![leg.trade_id]);
+            assert_eq!(voided_fill(&actions), &fill);
+        } else {
+            assert!(actions.is_empty());
+        }
+
+        let inner = registry.inner.lock();
+        assert!(inner.unbound_legs.is_empty());
+        assert_eq!(inner.leg_trade_ids[&leg.trade_id], NEX_TRADE);
+        assert_eq!(inner.records.len(), 1);
+        let retained = &inner.records[NEX_TRADE].legs[0];
+        assert_eq!(retained.applied_fill.as_deref(), Some(&fill));
+        assert_eq!(
+            retained.application,
+            if voided {
+                LegApplication::VoidObserved
+            } else if status == PolymarketTradeStatus::Failed {
+                LegApplication::VoidPending
+            } else {
+                LegApplication::FillObserved
+            }
+        );
+    }
+
+    #[rstest]
+    fn test_nex_stream_replay_preserves_hydrated_fill_session() {
+        let registry = live_registry();
+        let leg = nex_taker_leg();
+        let mut fill = applied_fill(&leg, None);
+        fill.reconciliation = true;
+        registry.hydrate_fill(&fill);
+
+        let admitted = AdmittedTrade {
+            venue_trade_id: NEX_TRADE.to_string(),
+            status: PolymarketTradeStatus::Matched,
+            legs: vec![leg.clone()],
+        };
+
+        let actions = registry.admit_stream_trade(&admitted);
+        registry.begin_session();
+
+        assert!(actions.is_empty());
+        assert!(registry.pending_resolutions().is_empty());
+        let inner = registry.inner.lock();
+        assert_eq!(inner.leg_trade_ids[&leg.trade_id], NEX_TRADE);
+        assert_eq!(inner.records[NEX_TRADE].admitted_session, 0);
     }
 
     #[rstest]
@@ -3903,10 +4459,12 @@ pub(crate) mod tests {
         let leg = applied_taker(&registry);
         let order_id = leg.venue_order_id;
         registry.admit_stream_trade(&trade(PolymarketTradeStatus::Failed, vec![leg.clone()]));
+
         let rest_leg = AdmittedLeg {
             last_qty: Quantity::from("9.00"),
             ..leg
         };
+
         let extra = maker_leg("0xuncopied");
         let extra_order_id = extra.venue_order_id;
         let confirmed = registry.admit_rest_result(&trade(
@@ -3980,7 +4538,6 @@ pub(crate) mod tests {
     fn test_session_change_skips_settled_and_hydrated_trades(#[case] hydrated: bool) {
         let registry = live_registry();
         let leg = taker_leg();
-
         if hydrated {
             registry.hydrate_fill(&applied_fill(&leg, Some(TRADE)));
         } else {
@@ -4057,7 +4614,6 @@ pub(crate) mod tests {
         let venue_order_id = VenueOrderId::from("0xuncertain");
         let instrument_id = InstrumentId::from("TOKEN-A.POLYMARKET");
         registry.note_order_uncertain(venue_order_id, instrument_id, UnixNanos::from(7_u64));
-
         if closed {
             registry.note_uncertain_submit_closed(&venue_order_id);
         }
@@ -4194,6 +4750,7 @@ pub(crate) mod tests {
             registry.knows_trade(&taker_trade),
             registry.knows_trade(&maker_trade),
         );
+
         registry.note_order_submitted(taker.venue_order_id);
         registry.admit_stream_trade(&trade(PolymarketTradeStatus::Matched, vec![taker]));
         registry.observe_fill_applied(&applied_fill(&maker, None));
@@ -4407,6 +4964,45 @@ pub(crate) mod tests {
     }
 
     #[rstest]
+    fn test_restored_nex_fill_binds_at_registry_capacity(#[values(false, true)] rest: bool) {
+        let registry = SettlementRegistry::new(AccountId::from("POLYMARKET-001"));
+        let leg = nex_taker_leg();
+        registry.mark_hydrating();
+        registry.hydrate_fill(&applied_fill(&leg, None));
+        registry.begin_session();
+        registry.mark_live();
+        for index in 0..MAX_SETTLEMENT_RECORDS {
+            registry.quarantine_invalid_trade(&format!("live-{index}"));
+        }
+
+        let status = if rest {
+            PolymarketTradeStatus::Confirmed
+        } else {
+            PolymarketTradeStatus::Matched
+        };
+
+        let admitted = AdmittedTrade {
+            venue_trade_id: NEX_TRADE.to_string(),
+            status,
+            legs: vec![leg.clone()],
+        };
+
+        let actions = if rest {
+            registry.admit_rest_result(&admitted)
+        } else {
+            registry.admit_stream_trade(&admitted)
+        };
+
+        assert!(actions.is_empty());
+        assert!(!registry.client_faulted());
+        assert_eq!(registry.record_count(), MAX_SETTLEMENT_RECORDS + 1);
+        let inner = registry.inner.lock();
+        assert!(inner.unbound_legs.is_empty());
+        assert_eq!(inner.leg_trade_ids[&leg.trade_id], NEX_TRADE);
+        assert_eq!(inner.records[NEX_TRADE].admitted_session, 0);
+    }
+
+    #[rstest]
     fn test_capacity_exhaustion_after_hydration_faults_client() {
         let registry = SettlementRegistry::new(AccountId::from("POLYMARKET-001"));
         registry.mark_hydrating();
@@ -4417,7 +5013,6 @@ pub(crate) mod tests {
         }
 
         registry.mark_live();
-
         for index in 0..MAX_SETTLEMENT_RECORDS {
             registry.quarantine_invalid_trade(&format!("live-{index}"));
         }

@@ -22,16 +22,17 @@ use pyo3::{basic::CompareOp, prelude::*, types::PyDict};
 use crate::{
     events::OrderPendingUpdate,
     identifiers::{AccountId, ClientOrderId, InstrumentId, StrategyId, TraderId, VenueOrderId},
+    types::Quantity,
 };
 
-#[pymethods]
 #[pyo3_stub_gen::derive::gen_stub_pymethods]
+#[pymethods]
 impl OrderPendingUpdate {
     /// Represents an event where an `ModifyOrder` command has been sent to the
     /// trading venue.
     #[expect(clippy::too_many_arguments)]
     #[new]
-    #[pyo3(signature = (trader_id, strategy_id, instrument_id, client_order_id, account_id, event_id, ts_event, ts_init, reconciliation, venue_order_id=None))]
+    #[pyo3(signature = (trader_id, strategy_id, instrument_id, client_order_id, account_id, event_id, ts_event, ts_init, reconciliation, venue_order_id=None, quantity=None))]
     fn py_new(
         trader_id: TraderId,
         strategy_id: StrategyId,
@@ -43,6 +44,7 @@ impl OrderPendingUpdate {
         ts_init: u64,
         reconciliation: bool,
         venue_order_id: Option<VenueOrderId>,
+        quantity: Option<Quantity>,
     ) -> Self {
         Self::new(
             trader_id,
@@ -55,6 +57,7 @@ impl OrderPendingUpdate {
             ts_init.into(),
             reconciliation,
             venue_order_id,
+            quantity,
         )
     }
 
@@ -78,6 +81,12 @@ impl OrderPendingUpdate {
     #[pyo3(name = "causation_id")]
     fn py_causation_id(&self) -> Option<UUID4> {
         self.causation_id
+    }
+
+    #[getter]
+    #[pyo3(name = "quantity")]
+    fn py_quantity(&self) -> Option<Quantity> {
+        self.quantity
     }
 
     #[staticmethod]
@@ -158,6 +167,7 @@ impl OrderPendingUpdate {
             Some(account_id) => dict.set_item("account_id", account_id.to_string())?,
             None => dict.set_item("account_id", py.None())?,
         }
+
         dict.set_item("event_id", self.event_id.to_string())?;
         dict.set_item("ts_event", self.ts_event.as_u64())?;
         dict.set_item("ts_init", self.ts_init.as_u64())?;
@@ -171,6 +181,12 @@ impl OrderPendingUpdate {
             Some(causation_id) => dict.set_item("causation_id", causation_id.to_string())?,
             None => dict.set_item("causation_id", py.None())?,
         }
+
+        match self.quantity {
+            Some(quantity) => dict.set_item("quantity", quantity.to_string())?,
+            None => dict.set_item("quantity", py.None())?,
+        }
+
         Ok(dict.into())
     }
 }

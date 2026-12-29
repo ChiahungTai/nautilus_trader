@@ -51,10 +51,10 @@ use nautilus_core::{
 };
 use nautilus_model::{
     data::BarType,
-    enums::{AssetClass, MarketStatusAction},
-    identifiers::{AccountId, InstrumentId},
+    enums::{AssetClass, MarketStatusAction, OrderSide},
+    identifiers::{AccountId, InstrumentId, VenueOrderId},
     instruments::{Instrument, InstrumentAny},
-    types::Quantity,
+    types::{Price, Quantity},
 };
 use nautilus_network::http::HttpClient;
 use parking_lot::Mutex;
@@ -236,7 +236,11 @@ async fn handle_position_risk(
     json_response(&load_fixture("position_risk.json"))
 }
 
-async fn handle_order_post(headers: HeaderMap, State(state): State<TestServerState>) -> Response {
+async fn handle_order_post(
+    headers: HeaderMap,
+    State(state): State<TestServerState>,
+    RawQuery(query): RawQuery,
+) -> Response {
     if !has_auth_headers(&headers) {
         return unauthorized_response();
     }
@@ -244,6 +248,8 @@ async fn handle_order_post(headers: HeaderMap, State(state): State<TestServerSta
     if state.increment_and_check() {
         return rate_limit_response();
     }
+
+    *state.last_query.lock() = query;
     json_response(&load_fixture("order_response.json"))
 }
 
@@ -362,20 +368,25 @@ async fn handle_all_orders(headers: HeaderMap, State(state): State<TestServerSta
 async fn handle_open_interest_hist(raw_query: RawQuery) -> Response {
     let query = raw_query.0.unwrap_or_default();
     let params: HashMap<String, String> = serde_urlencoded::from_str(&query).unwrap_or_default();
-
     if params
         .get("symbol")
         .is_some_and(|symbol| symbol == "BTCUSDT")
         && params.get("period").is_some_and(|period| period == "5m")
     {
-        return json_response(&json!([
-            {
-                "symbol": "BTCUSDT",
-                "sumOpenInterest": "100.0",
-                "sumOpenInterestValue": "1000.0",
-                "timestamp": 1_700_000_000_000_i64
-            }
-        ]));
+        let valid = json!({
+            "symbol": "BTCUSDT",
+            "sumOpenInterest": "100.0",
+            "sumOpenInterestValue": "1000.0",
+            "timestamp": 1_700_000_000_000_i64
+        });
+
+        if params.get("limit").is_some_and(|limit| limit == "2") {
+            let mut malformed = valid.clone();
+            malformed["sumOpenInterest"] = serde_json::Value::Null;
+            return json_response(&json!([valid, malformed]));
+        }
+
+        return json_response(&json!([valid]));
     }
 
     (
@@ -855,7 +866,8 @@ async fn test_depth() {
 async fn test_open_interest_hist_public_path() {
     let addr = start_test_server(TestServerState::default()).await.unwrap();
     let client = create_raw_client(&addr, None, None);
-    let params = BinanceOpenInterestHistParams {
+
+    let mut params = BinanceOpenInterestHistParams {
         symbol: Some("BTCUSDT".to_string()),
         pair: None,
         contract_type: None,
@@ -865,18 +877,19 @@ async fn test_open_interest_hist_public_path() {
         limit: Some(1),
     };
 
-    let result: serde_json::Value = client
-        .get(
-            "/futures/data/openInterestHist",
-            Some(&params),
-            false,
-            false,
-        )
-        .await
-        .unwrap();
+    let rows = client.open_interest_hist(&params).await.unwrap();
+    assert_eq!(rows.len(), 1);
+    assert_eq!(rows[0].symbol, Some(Ustr::from("BTCUSDT")));
+    assert_eq!(rows[0].sum_open_interest, "100.0");
+    assert_eq!(rows[0].sum_open_interest_value, "1000.0");
+    assert_eq!(rows[0].timestamp, 1_700_000_000_000);
 
-    assert_eq!(result[0]["symbol"], "BTCUSDT");
-    assert_eq!(result[0]["sumOpenInterest"], "100.0");
+    params.limit = Some(2);
+    let error = client.open_interest_hist(&params).await.unwrap_err();
+    assert!(
+        matches!(&error, BinanceFuturesHttpError::JsonError(reason) if reason.contains("invalid type: null")),
+        "{error}"
+    );
 }
 
 #[rstest]
@@ -1161,6 +1174,62 @@ async fn test_order_submission() {
         .await
         .unwrap();
     assert!(result["orderId"].as_i64().is_some());
+}
+
+#[rstest]
+#[tokio::test]
+async fn test_modify_order_omits_reduce_only() {
+    let state = TestServerState::default();
+    let addr = start_test_server(state.clone()).await.unwrap();
+    let client = BinanceFuturesHttpClient::new(
+        BinanceProductType::UsdM,
+        BinanceEnvironment::Live,
+        get_atomic_clock_realtime(),
+        Some("test-key".to_string()),
+        Some("test-secret".to_string()),
+        Some(format!("http://{addr}")),
+        None,
+        Some(60),
+        None,
+        false,
+    )
+    .unwrap();
+    client.request_instruments().await.unwrap();
+
+    let account_id = AccountId::from("BINANCE-001");
+    let instrument_id = InstrumentId::from("BTCUSDT-PERP.BINANCE");
+    let venue_order_id = VenueOrderId::from("12345678");
+    let quantity = Quantity::from("0.001");
+    let price = Price::from("50000.00");
+
+    let report = client
+        .modify_order(
+            account_id,
+            instrument_id,
+            Some(venue_order_id),
+            None,
+            OrderSide::Buy,
+            quantity,
+            price,
+        )
+        .await
+        .unwrap();
+
+    let query = state.last_query.lock().clone().unwrap();
+    let params = serde_urlencoded::from_str::<HashMap<String, String>>(&query).unwrap();
+
+    assert_eq!(params.get("reduceOnly"), None);
+    assert_eq!(params.get("origClientOrderId"), None);
+    assert_eq!(params["symbol"], "BTCUSDT");
+    assert_eq!(params["orderId"], venue_order_id.as_str());
+    assert_eq!(params["side"], "BUY");
+    assert_eq!(params["quantity"], quantity.to_string());
+    assert_eq!(params["price"], price.to_string());
+    assert_eq!(report.account_id, account_id);
+    assert_eq!(report.instrument_id, instrument_id);
+    assert_eq!(report.venue_order_id, venue_order_id);
+    assert_eq!(report.quantity, quantity);
+    assert_eq!(report.price, Some(price));
 }
 
 #[rstest]

@@ -26,10 +26,7 @@ use std::{
 };
 
 use nautilus_common::{
-    clock::Clock,
-    enums::Environment,
-    live::block_on_nautilus_with,
-    python::{cache::PyCache, clock::PyClock},
+    clock::Clock, enums::Environment, live::block_on_nautilus_with, python::clock::PyClock,
 };
 use nautilus_core::python::to_pyvalue_err;
 use nautilus_model::{
@@ -52,8 +49,11 @@ use pyo3::{exceptions::PyIOError, prelude::*};
 
 use crate::{
     common::{
-        paths::{environment_from_directory, local_writer_directory, normalize_path_separators},
-        storage::{StorageBackend, create_storage_backend_from_path},
+        paths::{
+            environment_from_directory, local_writer_directory, normalize_path_separators,
+            validate_writer_storage_directory,
+        },
+        storage::{StorageBackend, create_writer_storage},
     },
     config::RotationConfig,
     python::{
@@ -61,7 +61,7 @@ use crate::{
         config::PyRotationConfig,
     },
     writer::{
-        factory::{WriterConnectConfig, replace_existing_writer_data},
+        factory::{WriterConnectConfig, replace_existing_writer_storage_data},
         feather::{FeatherWriter, WriterClock, recover_partial_feather_files},
         run::RunStatus,
         subscription::StreamingSinkSubscription,
@@ -73,14 +73,13 @@ type ClockBridge = (Rc<RefCell<dyn Clock>>, Arc<AtomicU64>);
 
 /// Python binding for the Rust `FeatherWriter`.
 ///
-/// This provides a streaming writer of Nautilus objects into feather files with rotation
-/// capabilities, matching the interface of Python's `StreamingFeatherWriter`.
+/// Streams Nautilus objects to Feather files with optional file rotation.
+#[pyo3_stub_gen::derive::gen_stub_pyclass(module = "nautilus_trader.persistence")]
 #[pyclass(
     name = "StreamingFeatherWriter",
     module = "nautilus_trader.persistence",
     unsendable
 )]
-#[pyo3_stub_gen::derive::gen_stub_pyclass(module = "nautilus_trader.persistence")]
 pub struct PyStreamingFeatherWriter {
     writer: Rc<RefCell<FeatherWriter>>,
     handler: Option<StreamingSinkSubscription>,
@@ -93,15 +92,14 @@ pub struct PyStreamingFeatherWriter {
     clock_bridge: Option<ClockBridge>,
 }
 
-#[pymethods]
 #[pyo3_stub_gen::derive::gen_stub_pymethods]
+#[pymethods]
 impl PyStreamingFeatherWriter {
     /// Creates a new `StreamingFeatherWriter` instance.
     ///
     /// # Parameters
     ///
     /// - `path`: The local directory to append the stream files to.
-    /// - `cache`: The cache for query info (`PyCache`).
     /// - `clock`: The clock to use for time-related operations (`PyClock`).
     /// - `include_types`: Optional data or record types to include, as `NautilusDataType` or
     ///   `NautilusRecordType` values.
@@ -112,7 +110,6 @@ impl PyStreamingFeatherWriter {
     #[new]
     #[pyo3(signature = (
         path,
-        cache,
         clock,
         include_types=None,
         record_types=None,
@@ -128,7 +125,6 @@ impl PyStreamingFeatherWriter {
     )]
     pub fn py_new(
         path: String,
-        cache: PyCache,
         clock: PyClock,
         include_types: Option<Vec<Bound<'_, PyAny>>>,
         record_types: Option<&Bound<'_, PyAny>>,
@@ -139,20 +135,23 @@ impl PyStreamingFeatherWriter {
     ) -> PyResult<Self> {
         let directory =
             local_writer_directory(&path).map_err(|e| PyIOError::new_err(e.to_string()))?;
+        validate_writer_storage_directory(&directory)
+            .map_err(|e| PyIOError::new_err(e.to_string()))?;
         let rotation_config = rotation_config
             .map_or(RotationConfig::NoRotation, Into::into)
             .to_writer_rotation_config()
             .map_err(to_pyvalue_err)?;
 
         if replace {
-            replace_existing_writer_data(&WriterConnectConfig::new(path.clone(), None)).map_err(
-                |e| PyIOError::new_err(format!("Failed to replace existing files: {e}")),
-            )?;
+            replace_existing_writer_storage_data(&WriterConnectConfig::new(path.clone(), None))
+                .map_err(|e| {
+                    PyIOError::new_err(format!("Failed to replace existing files: {e}"))
+                })?;
         }
 
         recover_partial_feather_files(&directory);
 
-        let storage = create_storage_backend_from_path(&path, None)
+        let storage = create_writer_storage(&path)
             .map_err(|e| PyIOError::new_err(format!("Failed to create storage backend: {e}")))?;
 
         let run_manifest = if let Some((environment, instance_id)) =
@@ -193,9 +192,6 @@ impl PyStreamingFeatherWriter {
         // test clocks are bridged through a shared atomic)
         let clock_rc = clock.clock_rc();
         let (writer_clock, shared_time) = WriterClock::from_shared_clock(&clock_rc);
-        // Note: Cache parameter is kept for API compatibility with Python StreamingFeatherWriter
-        // but is not directly used by FeatherWriter
-        let _cache = cache;
 
         // Create FeatherWriter
         let writer = FeatherWriter::new(

@@ -4,13 +4,13 @@ During a run, NautilusTrader queues the callbacks of actors, strategies, and exe
 delivers them at boundary points, in publication order. A **callback** is one call of an `on_*`
 handler with one event. This guide explains what a handler can assume about state, when the callbacks
 caused by its own calls run, and how a delivery failure ends a run. The [scenarios](#scenarios) show
-these rules in worked backtests.
+these rules in backtest and live runs.
 
 A **run** lasts for the duration of one of these calls:
 
 - **Backtest**: `BacktestEngine` `run()` or `end()`.
 - **Live**: `LiveNode` `run()`, or the coroutine from `run_async()` while it runs (`run` or
-  `run_with_mode` in Rust).
+  `run_with_mode` in Rust). A sandbox node uses the same live delivery rules.
 
 Outside a run, [delivery is synchronous](#synchronous-delivery).
 
@@ -20,10 +20,10 @@ When an engine or component publishes an event, each subscribed component receiv
 The runtime delivers pending callbacks at the next **boundary point**, where the operation that
 published the event has completed.
 
-| Runtime  | Boundary points                                                         | Delivery at each point                                  |
-| -------- | ----------------------------------------------------------------------- | ------------------------------------------------------- |
-| Backtest | After each data point, each venue settling pass, and each timer handler | Every pending callback, before simulated time advances  |
-| Live     | Once on each turn of the event loop                                     | Up to 1,024 callbacks. The rest continue on later turns |
+| Runtime  | Boundary points                                                               | Delivery at each point                                 |
+| -------- | ----------------------------------------------------------------------------- | ------------------------------------------------------ |
+| Backtest | After each data point, each venue settling pass, and each timer handler       | Every pending callback, before simulated time advances |
+| Live     | At the start of each loop turn, with extra passes during order reconciliation | Up to 1,024 callback slots per drain pass              |
 
 Both runtimes follow these rules:
 
@@ -84,24 +84,32 @@ Read the source that answers the question:
 | What should the strategy do now? | The cache and portfolio                              | `order.is_closed`, `portfolio.net_position()` |
 
 Do not infer what an event did from cached state. A fill handler can find its order closed by a
-later cancel. A handler that tracks a running total must count each event once. Add the quantity of
-its own event, as below. If it refreshes the total from the cache instead, the handler of each later
-event must find no difference left to add. A [price restatement](events/order_filled.md) repeats
-the `trade_id` of an earlier fill at a new price and adds no quantity, so the example counts each
-trade once.
+later cancel. A handler that tracks a running total must use the quantity from its own fill event.
+If it refreshes the total from the cache instead, the handler of each later event must find no
+difference left to add. A [price restatement](events/order_filled.md) repeats the `trade_id` of an
+earlier fill at a new price and adds no quantity. Scan the order history up to the current event ID
+to identify restatements, even if the handler missed the earlier fill.
+
+This example covers fills whose order history remains in the cache until delivery. Synthetic
+spread-leg fills can arrive without a cached order. For those fills, count each
+`(client_order_id, trade_id)` once. If orders can be purged before delivery, retain the relevant
+fill history so the handler can identify restatements before adding quantity.
 
 ```python
 def on_order_filled(self, event: OrderFilled) -> None:
-    # Count each trade once: a price restatement repeats an earlier `trade_id`
-    trade = (event.client_order_id, event.trade_id)
-    if trade not in self.counted:
-        self.counted.add(trade)
-        # Add this fill only: `order.filled_qty` can already include later fills
-        self.filled += event.last_qty.as_decimal()
-
-    # Decide the next action from current state
     order = self.cache.order(event.client_order_id)
-    if order is not None and order.is_closed:
+    if order is None:
+        # This handler tracks fills for cached orders only
+        return
+
+    for earlier in order.events():
+        if earlier.event_id == event.event_id:
+            self.filled += event.last_qty.as_decimal()
+            break
+        if isinstance(earlier, OrderFilled) and earlier.trade_id == event.trade_id:
+            break
+
+    if order.is_closed:
         self.working.discard(event.client_order_id)
 ```
 
@@ -110,11 +118,10 @@ See [Order accepted and filled in one pass](#order-accepted-and-filled-in-one-pa
 
 ## Scenarios
 
-Each scenario is a backtest in which a strategy subscribes to quotes. The tables show selected hooks
-in the order they run, with the state that each reads from the cache. The simulated venue keeps the
-default `use_market_order_acks=False`, so it sends no `OrderAccepted` for a market order. A live node
-follows the same rules, with the [differences](#backtest-and-live-differences) in how far the cache
-runs ahead.
+In the backtest scenarios, a strategy subscribes to quotes. The tables show selected hooks in the
+order they run, with the state that each reads from the cache. The simulated venue keeps the default
+`use_market_order_acks=False`, so it sends no `OrderAccepted` for a market order. A live node follows
+the same rules, with [differences](#backtest-and-live-differences) in how far the cache runs ahead.
 
 ### Order accepted and filled in one pass
 
@@ -224,6 +231,13 @@ A strategy calls `stop()` from `on_order_filled`. The strategy does not set `man
 
 The position stays open in the cache, and `on_stop` can read it.
 
+### Order filled during a live run
+
+A strategy submits a market order from `on_quote` to open a position. When the venue reports the fill,
+the node updates the order and opens the position before it delivers `on_order_filled`. The strategy
+can read the position from that handler. If the strategy remains eligible, `on_position_opened`
+follows `on_order_filled` and runs before any callbacks produced by the fill handler.
+
 ## Synchronous delivery
 
 These paths call the handler before the publishing call returns:
@@ -247,12 +261,16 @@ not sizing guidance, and have no configuration:
 | Measured storage of pending events     | 128 MiB   | Pending callbacks that hold large payloads                                                                      |
 | Callbacks caused by one original event | 1,048,576 | Components that publish in response to each other without end                                                   |
 
-Each publication counts once for each subscriber.
+Each publication counts once for each subscriber. While a callback from the queue runs, its slot
+still counts toward the pending limit. With all other slots free, it can queue at most 65,535 more.
 
-A live node delivers at most 1,024 callbacks between two messages. If each message queues more, such
-as a quote stream with more than 1,024 subscribed components, the surplus accumulates while messages
-wait. A sustained backlog then reaches the pending limit. At or below 1,024 callbacks for each
-message, the queue does not grow.
+A live node processes up to 1,024 callback slots at the start of each steady-state loop turn. It
+then handles at most one ready channel message. When no message is ready, it can continue draining
+on later turns.
+
+The drain keeps pace when each message and the callbacks it causes add at most 1,024 slots in total
+and other work adds none. A sustained stream that adds more slots per message can fill the queue.
+One example is a quote stream with more than 1,024 subscribed components.
 
 A limit failure is fatal for the run:
 
@@ -274,9 +292,9 @@ Each runtime then stops its strategies without a market exit:
 A failure during live startup stops the node before the trader starts.
 
 :::warning
-After a fatal callback failure, a live node does not cancel orders or close positions. Orders and
-positions can remain open at the venue. Check the venue and manage that exposure before you restart
-the node.
+After a fatal callback failure, a live node stops without a market exit and discards commands sent
+from `on_stop`. Check the venue for open orders and positions and manage that exposure before you
+restart. [Dispose of the failed node on its owning thread](live.md#hosted-event-loops).
 :::
 
 For other failure messages, including `RuntimeError` messages that begin with `Cannot read` or
@@ -289,13 +307,12 @@ The delivery rules are the same in both runtimes. The boundary points differ:
 
 | Aspect                   | Backtest                                                                                                                          | Live                                                         |
 | ------------------------ | --------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------ |
-| Pending callbacks        | All delivered before simulated time advances                                                                                      | Up to 1,024 on each loop turn. A backlog delays delivery     |
+| Pending callbacks        | All delivered before simulated time advances                                                                                      | Up to 1,024 slots per drain pass. A backlog delays delivery  |
 | Cache ahead of the event | When the venue emits several events in one pass                                                                                   | When one operation applies several events, or callbacks wait |
 | Sequence                 | Publication order, driven by the replayed data. [Component order](#how-delivery-works) can change later publications between runs | Publication order. Independent inputs can interleave         |
 
 A live node applies several events in one operation when a venue report carries an order with its
-fills and when a batch cancel arrives. In other cases it handles one message on each loop turn and
-delivers up to 1,024 callbacks before the next message.
+fills and when a batch cancel arrives.
 
 A backtest therefore shows intermediate order states in the cache less often than a live venue. In
 the [first scenario](#order-accepted-and-filled-in-one-pass), the backtest handler finds the order

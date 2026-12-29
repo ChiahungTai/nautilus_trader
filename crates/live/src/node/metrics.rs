@@ -22,11 +22,7 @@ use std::{
 };
 
 use arc_swap::ArcSwapOption;
-use nautilus_common::{
-    live::dispatch::DispatchMessage,
-    messages::{DataEvent, ExecutionEvent, data::DataCommand},
-    runner::{SystemChannel, TimeEventMessage, TradingCommandMessage},
-};
+use nautilus_common::runner::SystemChannel;
 
 /// Primitive metrics for one `LiveNode::run` dispatch channel after startup.
 #[non_exhaustive]
@@ -85,6 +81,10 @@ pub struct RunnerMetricsSnapshot {
     pub elapsed_ns: u64,
     /// Latest final drain sample, cleared when the node enters `Starting`.
     pub final_drain: Option<FinalDrainSnapshot>,
+    /// Number of loop-top drains that delivered callbacks or returned a dispatch error.
+    pub callback_drains: u64,
+    /// Cumulative nanoseconds spent in the drain passes counted by `callback_drains`.
+    pub callback_drain_busy_ns: u64,
 }
 
 /// Derived deltas between two `LiveNode::run` runner metrics snapshots.
@@ -122,6 +122,10 @@ pub struct RunnerMetricsDelta {
     pub external_msgbus_busy_ns: u64,
     /// Monotonic nanoseconds elapsed during the sample window.
     pub elapsed_ns: u64,
+    /// Number of loop-top drains that delivered callbacks or returned a dispatch error.
+    pub callback_drains: u64,
+    /// Nanoseconds spent in the drain passes counted by `callback_drains` during the sample window.
+    pub callback_drain_busy_ns: u64,
 }
 
 impl RunnerMetricsDelta {
@@ -160,6 +164,10 @@ impl RunnerMetricsDelta {
                 .external_msgbus_busy_ns
                 .saturating_sub(before.external_msgbus_busy_ns),
             elapsed_ns: after.elapsed_ns.saturating_sub(before.elapsed_ns),
+            callback_drains: after.callback_drains.saturating_sub(before.callback_drains),
+            callback_drain_busy_ns: after
+                .callback_drain_busy_ns
+                .saturating_sub(before.callback_drain_busy_ns),
         }
     }
 
@@ -173,7 +181,7 @@ impl RunnerMetricsDelta {
             .saturating_add(self.data_commands)
     }
 
-    /// Returns dispatch busy time divided by elapsed time for the sample window.
+    /// Returns channel dispatch and callback drain time divided by the sample window's elapsed time.
     ///
     /// Returns `0.0` when the elapsed window is zero.
     #[must_use]
@@ -185,14 +193,14 @@ impl RunnerMetricsDelta {
         if self.elapsed_ns == 0 {
             0.0
         } else {
-            self.dispatch_busy_ns as f64 / self.elapsed_ns as f64
+            self.dispatch_and_callback_busy_ns() as f64 / self.elapsed_ns as f64
         }
     }
 
     /// Returns total timed runner-loop work divided by elapsed time for the sample window.
     ///
-    /// Total work includes dispatch, maintenance, reconciliation, and external message bus ingress
-    /// handling. Returns `0.0` when the elapsed window is zero.
+    /// Total work includes channel dispatch, callback drains, maintenance, reconciliation, and
+    /// external message bus ingress. Returns `0.0` when the elapsed window is zero.
     #[must_use]
     #[expect(
         clippy::cast_precision_loss,
@@ -206,7 +214,7 @@ impl RunnerMetricsDelta {
         }
     }
 
-    /// Returns mean dispatch time in nanoseconds for the sample window.
+    /// Returns mean dispatch time per runner channel message in nanoseconds for the sample window.
     ///
     /// Returns zero when no dispatches were recorded.
     #[must_use]
@@ -227,9 +235,14 @@ impl RunnerMetricsDelta {
     /// Returns the total nanoseconds spent in timed runner-loop work.
     #[must_use]
     pub const fn total_busy_ns(&self) -> u64 {
-        self.dispatch_busy_ns
+        self.dispatch_and_callback_busy_ns()
             .saturating_add(self.maintenance_busy_ns)
             .saturating_add(self.external_msgbus_busy_ns)
+    }
+
+    const fn dispatch_and_callback_busy_ns(&self) -> u64 {
+        self.dispatch_busy_ns
+            .saturating_add(self.callback_drain_busy_ns)
     }
 
     pub(super) fn channel_dispatch_stats(&self, channel: SystemChannel) -> (u64, u64) {
@@ -269,6 +282,8 @@ pub(crate) struct RunnerMetrics {
     external_msgbus_busy_ns: AtomicU64,
     elapsed_ns: AtomicU64,
     final_drain: ArcSwapOption<FinalDrainSnapshot>,
+    callback_drains: AtomicU64,
+    callback_drain_busy_ns: AtomicU64,
 }
 
 impl RunnerMetrics {
@@ -281,6 +296,8 @@ impl RunnerMetrics {
         self.maintenance_busy_ns.store(0, Ordering::Relaxed);
         self.external_msgbus_busy_ns.store(0, Ordering::Relaxed);
         self.elapsed_ns.store(0, Ordering::Relaxed);
+        self.callback_drains.store(0, Ordering::Relaxed);
+        self.callback_drain_busy_ns.store(0, Ordering::Relaxed);
     }
 
     pub(crate) fn snapshot(&self) -> RunnerMetricsSnapshot {
@@ -306,6 +323,8 @@ impl RunnerMetrics {
             external_msgbus_busy_ns: self.external_msgbus_busy_ns.load(Ordering::Relaxed),
             elapsed_ns: self.elapsed_ns.load(Ordering::Relaxed),
             final_drain: self.final_drain.load().as_deref().copied(),
+            callback_drains: self.callback_drains.load(Ordering::Relaxed),
+            callback_drain_busy_ns: self.callback_drain_busy_ns.load(Ordering::Relaxed),
         }
     }
 
@@ -349,6 +368,19 @@ impl RunnerMetrics {
         );
     }
 
+    pub(crate) fn record_callback_drain(
+        &self,
+        work_elapsed: Duration,
+        elapsed_since_start: Duration,
+    ) {
+        saturating_fetch_add(&self.callback_drains, 1);
+        self.record_loop_work(
+            &self.callback_drain_busy_ns,
+            work_elapsed,
+            elapsed_since_start,
+        );
+    }
+
     pub(crate) fn publish_queue_depths(
         &self,
         depths: RunnerChannelQueueDepths,
@@ -387,31 +419,11 @@ impl RunnerMetrics {
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub(crate) struct RunnerChannelQueueDepths {
-    time_events: usize,
-    exec_events: usize,
-    exec_commands: usize,
-    data_events: usize,
-    data_commands: usize,
-}
-
-impl RunnerChannelQueueDepths {
-    pub(crate) fn from_receivers(
-        time_events: &tokio::sync::mpsc::UnboundedReceiver<DispatchMessage<TimeEventMessage>>,
-        exec_events: &tokio::sync::mpsc::UnboundedReceiver<DispatchMessage<ExecutionEvent>>,
-        exec_commands: &tokio::sync::mpsc::UnboundedReceiver<
-            DispatchMessage<TradingCommandMessage>,
-        >,
-        data_events: &tokio::sync::mpsc::UnboundedReceiver<DispatchMessage<DataEvent>>,
-        data_commands: &tokio::sync::mpsc::UnboundedReceiver<DispatchMessage<DataCommand>>,
-    ) -> Self {
-        Self {
-            time_events: time_events.len(),
-            exec_events: exec_events.len(),
-            exec_commands: exec_commands.len(),
-            data_events: data_events.len(),
-            data_commands: data_commands.len(),
-        }
-    }
+    pub(super) time_events: usize,
+    pub(super) exec_events: usize,
+    pub(super) exec_commands: usize,
+    pub(super) data_events: usize,
+    pub(super) data_commands: usize,
 }
 
 #[derive(Debug, Default)]
@@ -467,25 +479,8 @@ fn saturating_fetch_add(atomic: &AtomicU64, value: u64) {
 mod tests {
     use std::time::Duration;
 
-    use nautilus_common::{
-        live::dispatch::DispatchMessage,
-        messages::{
-            data::{SubscribeCommand, subscribe::SubscribeInstruments},
-            execution::{QueryAccount, TradingCommand},
-            system::{QueueCondition, QueueState},
-        },
-        msgbus::MessagingSwitchboard,
-        timer::{TimeEvent, TimeEventCallback},
-    };
-    use nautilus_core::{UUID4, UnixNanos};
-    use nautilus_model::{
-        enums::AccountType,
-        events::account::state::AccountState,
-        identifiers::{AccountId, TraderId, Venue},
-        instruments::{InstrumentAny, stubs::crypto_perpetual_ethusdt},
-    };
+    use nautilus_common::messages::system::{QueueCondition, QueueState};
     use rstest::rstest;
-    use ustr::Ustr;
 
     use super::{
         super::queue::{QueueMonitor, QueueMonitorConfig, QueueStateTransition},
@@ -496,6 +491,40 @@ mod tests {
     fn test_runner_metrics_default_snapshot_is_zero() {
         let metrics = RunnerMetrics::default();
 
+        assert_eq!(metrics.snapshot(), RunnerMetricsSnapshot::default());
+    }
+
+    #[rstest]
+    fn test_runner_metrics_callback_drain_contributes_to_utilization() {
+        let metrics = RunnerMetrics::default();
+        metrics.record_callback_drain(Duration::from_nanos(10), Duration::from_nanos(20));
+        let before = metrics.snapshot();
+        metrics.record_dispatch(
+            SystemChannel::TimeEvents,
+            Duration::from_nanos(15),
+            Duration::from_nanos(40),
+        );
+        metrics.record_callback_drain(Duration::from_nanos(20), Duration::from_nanos(60));
+        metrics.record_callback_drain(Duration::from_nanos(25), Duration::from_nanos(85));
+        metrics.record_maintenance(Duration::from_nanos(10), Duration::from_nanos(120));
+        let after = metrics.snapshot();
+        let delta = RunnerMetricsDelta::from_snapshots(before, after);
+
+        assert_eq!(after.callback_drains, 3);
+        assert_eq!(after.callback_drain_busy_ns, 55);
+        assert_eq!(delta.callback_drains, 2);
+        assert_eq!(delta.callback_drain_busy_ns, 45);
+        assert_eq!(delta.dispatch_busy_ns, 15);
+        assert_eq!(delta.mean_dispatch_ns(), 15);
+        assert_eq!(delta.total_busy_ns(), 70);
+        assert!((delta.dispatch_utilization() - 0.6).abs() < f64::EPSILON);
+        assert!((delta.loop_utilization() - 0.7).abs() < f64::EPSILON);
+
+        metrics.reset();
+        assert_eq!(
+            RunnerMetricsDelta::from_snapshots(after, metrics.snapshot()),
+            RunnerMetricsDelta::default(),
+        );
         assert_eq!(metrics.snapshot(), RunnerMetricsSnapshot::default());
     }
 
@@ -878,66 +907,6 @@ mod tests {
         assert_eq!(metrics.snapshot(), RunnerMetricsSnapshot::default());
     }
 
-    #[rstest]
-    fn test_runner_metrics_queue_depths_use_receiver_lengths() {
-        let (time_tx, time_rx) =
-            tokio::sync::mpsc::unbounded_channel::<DispatchMessage<TimeEventMessage>>();
-        let (exec_evt_tx, exec_evt_rx) =
-            tokio::sync::mpsc::unbounded_channel::<DispatchMessage<ExecutionEvent>>();
-        let (exec_cmd_tx, exec_cmd_rx) =
-            tokio::sync::mpsc::unbounded_channel::<DispatchMessage<TradingCommandMessage>>();
-        let (data_evt_tx, data_evt_rx) =
-            tokio::sync::mpsc::unbounded_channel::<DispatchMessage<DataEvent>>();
-        let (data_cmd_tx, data_cmd_rx) =
-            tokio::sync::mpsc::unbounded_channel::<DispatchMessage<DataCommand>>();
-        let metrics = RunnerMetrics::default();
-
-        time_tx.send(stub_time_event_handler().into()).unwrap();
-
-        for _ in 0..2 {
-            exec_evt_tx.send((stub_exec_event()).into()).unwrap();
-        }
-
-        for _ in 0..3 {
-            exec_cmd_tx
-                .send(
-                    TradingCommandMessage::new(
-                        MessagingSwitchboard::exec_engine_execute(),
-                        stub_trading_command(),
-                    )
-                    .into(),
-                )
-                .unwrap();
-        }
-
-        for _ in 0..4 {
-            data_evt_tx.send((stub_data_event()).into()).unwrap();
-        }
-
-        for _ in 0..5 {
-            data_cmd_tx.send(stub_data_command().into()).unwrap();
-        }
-
-        metrics.publish_queue_depths(
-            RunnerChannelQueueDepths::from_receivers(
-                &time_rx,
-                &exec_evt_rx,
-                &exec_cmd_rx,
-                &data_evt_rx,
-                &data_cmd_rx,
-            ),
-            Duration::from_nanos(25),
-        );
-        let snapshot = metrics.snapshot();
-
-        assert_eq!(snapshot.time_events.queue_depth, 1);
-        assert_eq!(snapshot.exec_events.queue_depth, 2);
-        assert_eq!(snapshot.exec_commands.queue_depth, 3);
-        assert_eq!(snapshot.data_events.queue_depth, 4);
-        assert_eq!(snapshot.data_commands.queue_depth, 5);
-        assert_eq!(snapshot.elapsed_ns, 25);
-    }
-
     fn runner_snapshot(
         dispatched: [u64; 5],
         dispatch_busy_ns: [u64; 5],
@@ -971,7 +940,7 @@ mod tests {
             maintenance_busy_ns,
             external_msgbus_busy_ns,
             elapsed_ns,
-            final_drain: None,
+            ..Default::default()
         }
     }
 
@@ -1039,58 +1008,5 @@ mod tests {
             snapshot.data_events.last_dispatch_at_ns,
             snapshot.data_commands.last_dispatch_at_ns,
         ]
-    }
-
-    fn stub_time_event_handler() -> TimeEventMessage {
-        TimeEventMessage::new(
-            TimeEvent::new(
-                Ustr::from("test-timer"),
-                UUID4::new(),
-                UnixNanos::default(),
-                UnixNanos::default(),
-            ),
-            TimeEventCallback::from(|_| {}),
-        )
-    }
-
-    fn stub_exec_event() -> ExecutionEvent {
-        ExecutionEvent::Account(AccountState::new(
-            AccountId::from("TEST-001"),
-            AccountType::Cash,
-            vec![],
-            vec![],
-            true,
-            UUID4::new(),
-            UnixNanos::default(),
-            UnixNanos::default(),
-            None,
-        ))
-    }
-
-    fn stub_trading_command() -> TradingCommand {
-        TradingCommand::QueryAccount(QueryAccount::new(
-            TraderId::from("TESTER-001"),
-            None,
-            AccountId::from("TEST-001"),
-            UUID4::new(),
-            UnixNanos::default(),
-            None,
-            None,
-        ))
-    }
-
-    fn stub_data_event() -> DataEvent {
-        DataEvent::Data(InstrumentAny::CryptoPerpetual(crypto_perpetual_ethusdt()).into())
-    }
-
-    fn stub_data_command() -> DataCommand {
-        DataCommand::Subscribe(SubscribeCommand::Instruments(SubscribeInstruments::new(
-            None,
-            Venue::from("TEST"),
-            UUID4::new(),
-            UnixNanos::default(),
-            None,
-            None,
-        )))
     }
 }

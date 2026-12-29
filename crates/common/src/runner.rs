@@ -50,6 +50,10 @@ static NEXT_TIME_EVENT_CALLBACK_ID: AtomicU64 = AtomicU64::new(1);
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 #[cfg_attr(
     feature = "python",
+    pyo3_stub_gen::derive::gen_stub_pyclass_enum(module = "nautilus_trader.common")
+)]
+#[cfg_attr(
+    feature = "python",
     pyo3::pyclass(
         frozen,
         eq,
@@ -58,10 +62,6 @@ static NEXT_TIME_EVENT_CALLBACK_ID: AtomicU64 = AtomicU64::new(1);
         from_py_object,
         rename_all = "SCREAMING_SNAKE_CASE",
     )
-)]
-#[cfg_attr(
-    feature = "python",
-    pyo3_stub_gen::derive::gen_stub_pyclass_enum(module = "nautilus_trader.common")
 )]
 pub enum SystemChannel {
     TimeEvents,
@@ -99,11 +99,13 @@ impl TimeEventCallbackToken {
         let id = TimeEventCallbackId(
             NonZeroU64::new(raw_id).expect("time event callback IDs exhausted"),
         );
+
         let token = Self(Arc::new(TimeEventCallbackTokenInner {
             id,
             owner: thread::current().id(),
             state: AtomicUsize::new(0),
         }));
+
         TIME_EVENT_CALLBACKS.with(|callbacks| {
             let previous = callbacks.borrow_mut().insert(
                 id,
@@ -112,8 +114,10 @@ impl TimeEventCallbackToken {
                     token: Arc::downgrade(&token.0),
                 },
             );
+
             debug_assert!(previous.is_none());
         });
+
         token
     }
 
@@ -123,6 +127,7 @@ impl TimeEventCallbackToken {
             if state & CALLBACK_CLOSED != 0 {
                 return None;
             }
+
             let leases = state & CALLBACK_LEASES;
             assert!(
                 leases < CALLBACK_LEASES,
@@ -191,6 +196,7 @@ impl Drop for TimeEventCallbackLease {
     fn drop(&mut self) {
         let previous = self.0.state.fetch_sub(1, Ordering::AcqRel);
         debug_assert!(previous & CALLBACK_LEASES > 0);
+
         if previous == CALLBACK_CLOSED | 1 && self.0.owner == thread::current().id() {
             // As in `remove_on_owner_thread`, this final lease can drop during
             // thread-local teardown with `TIME_EVENT_CALLBACKS` already gone;
@@ -348,6 +354,7 @@ impl TimeEventMessage {
                     );
                     return false;
                 }
+
                 let callback = TIME_EVENT_CALLBACKS.with(|callbacks| {
                     callbacks
                         .borrow()
@@ -368,6 +375,7 @@ impl TimeEventMessage {
                 if lease.0.owner != thread::current().id() {
                     log::error!("Dropping timer cleanup message outside its callback owner thread");
                 }
+
                 false
             }
         }
@@ -427,23 +435,47 @@ impl DataCommandSender for SyncDataCommandSender {
 ///
 /// Panics if a command handler panics; remaining commands in the collected batch are then dropped.
 pub fn drain_data_cmd_queue() {
+    let _ = drain_data_cmd_queue_with(|| {}, |()| Ok(()));
+}
+
+/// Runs both hooks around each data command under that command's callback context.
+///
+/// Passes the first hook's return value to the settlement hook.
+///
+/// # Errors
+///
+/// Returns an error if the settlement hook fails, leaving undispatched commands queued.
+///
+/// # Panics
+///
+/// Panics if the command handler or either hook panics.
+#[doc(hidden)]
+pub fn drain_data_cmd_queue_with<T>(
+    mut before_dispatch: impl FnMut() -> T,
+    mut after_dispatch: impl FnMut(T) -> anyhow::Result<()>,
+) -> anyhow::Result<()> {
     DATA_CMD_QUEUE.with(|queue| {
+        let mut result = Ok(());
         DispatchQueue::drain(queue, |mut commands| {
             let endpoint = MessagingSwitchboard::data_engine_execute();
 
             while let Some(mut queued) = commands.next() {
-                if callback_failure().is_some() {
+                if result.is_err() || callback_failure().is_some() {
                     requeue_cmds(queue, queued, commands);
                     return;
                 }
 
                 let command = queued.command.take().expect("queued command is present");
-                queued
-                    .context
-                    .with_chain(|| msgbus::send_data_command(endpoint, command));
+                result = queued.context.with_chain(|| {
+                    let state = before_dispatch();
+                    msgbus::send_data_command(endpoint, command);
+                    after_dispatch(state)
+                });
             }
         });
-    });
+
+        result
+    })
 }
 
 struct QueuedDataCommand {
@@ -665,6 +697,26 @@ pub fn trading_cmd_is_dispatching() -> bool {
     TRADING_CMD_DISPATCHES.with(|dispatches| !dispatches.borrow().is_empty())
 }
 
+/// Runs an inline handler and dispatches captured trading commands after it returns.
+///
+/// An installed sender or an enclosing dispatch retains control of command delivery.
+/// If the handler panics, the commands captured by this scope are dropped.
+pub fn with_deferred_trading_commands(handler: impl FnOnce()) {
+    if EXEC_CMD_SENDER.with_borrow(Option::is_some) || trading_cmd_is_dispatching() {
+        handler();
+        return;
+    }
+
+    let guard = TradingCommandDispatchGuard::new(TradingCommandDispatch::Sync(Vec::new()));
+    handler();
+
+    let TradingCommandDispatch::Sync(pending) = guard.finish() else {
+        unreachable!("synchronous dispatch returns scoped commands");
+    };
+
+    dispatch_trading_children(pending, &mut |_| {});
+}
+
 /// Captures a trading command for dispatch after the current endpoint handler returns.
 ///
 /// # Panics
@@ -855,7 +907,14 @@ fn dispatch_trading_cmd(
     message: QueuedTradingCommand,
     before: &mut impl FnMut(&TradingCommandMessage),
 ) {
-    let mut pending = message.dispatch(before, Vec::new());
+    let pending = message.dispatch(before, Vec::new());
+    dispatch_trading_children(pending, before);
+}
+
+fn dispatch_trading_children(
+    mut pending: Vec<QueuedTradingCommand>,
+    before: &mut impl FnMut(&TradingCommandMessage),
+) {
     if pending.is_empty() {
         return;
     }
@@ -1123,7 +1182,6 @@ mod tests {
         let token = register_time_event_callback(local_callback(count.clone()));
         let lease = token.acquire().unwrap();
         let message = TimeEventMessage::registered(event("wrong-thread"), lease);
-
         let dispatched = std::thread::spawn(move || message.dispatch())
             .join()
             .unwrap();
@@ -1190,10 +1248,12 @@ mod tests {
     fn test_one_shot_callback_can_rearm_same_name_without_old_lease_removing_new_callback() {
         let replacement = Rc::new(RefCell::new(None));
         let replacement_slot = replacement.clone();
+
         let callback = TimeEventCallback::RustLocal(Rc::new(move |_| {
             let token = register_time_event_callback(TimeEventCallback::RustLocal(Rc::new(|_| {})));
             replacement_slot.replace(Some(token));
         }));
+
         let old = register_time_event_callback(callback);
         let message = TimeEventMessage::registered(event("rearm"), old.acquire().unwrap());
         old.close();
@@ -1287,6 +1347,7 @@ mod tests {
         let callback = TimeEventCallback::RustLocal(Rc::new(move |_| {
             assert_eq!(inner_lease.0.owner, std::thread::current().id());
         }));
+
         let outer = register_time_event_callback(callback);
         let outer_lease = via_final_lease.then(|| outer.acquire().unwrap());
         outer.close();
@@ -1394,6 +1455,7 @@ mod tests {
             set_data_cmd_sender(Arc::new(SyncDataCommandSender));
         })
         .join();
+
         assert!(result.is_err());
     }
 
@@ -1404,6 +1466,7 @@ mod tests {
             set_exec_cmd_sender(Arc::new(SyncTradingCommandSender));
         })
         .join();
+
         assert!(result.is_err());
     }
 
@@ -1414,6 +1477,7 @@ mod tests {
             set_time_event_sender(Arc::new(NoopTimeEventSender));
         })
         .join();
+
         assert!(result.is_err());
     }
 

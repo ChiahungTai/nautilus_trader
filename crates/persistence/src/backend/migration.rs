@@ -66,7 +66,10 @@ use crate::{
         record_path_prefix,
     },
     common::{
-        arrow::{catalog_record_schema, round_trip_batches, round_trip_catalog_record_batches},
+        arrow::{
+            catalog_record_schema, matches_record_schema, round_trip_batches,
+            round_trip_catalog_record_batches,
+        },
         paths::normalize_path_separators,
         storage::normalize_storage_location,
     },
@@ -679,10 +682,19 @@ fn resolve_candidate_schemas(
         futures::stream::iter(candidates)
             .map(|candidate| {
                 let object_store = object_store.clone();
+
                 async move {
-                    let schema =
-                        read_parquet_schema_from_object_store(object_store, &candidate.object_path)
-                            .await?;
+                    let schema = if candidate.object.size == 0 {
+                        None
+                    } else {
+                        let schema = read_parquet_schema_from_object_store(
+                            object_store,
+                            &candidate.object_path,
+                        )
+                        .await?;
+                        Some(schema)
+                    };
+
                     Ok::<_, anyhow::Error>((candidate, schema))
                 }
             })
@@ -695,7 +707,7 @@ fn resolve_candidate_schemas(
     let mut unresolved = Vec::new();
 
     for (mut candidate, schema) in resolved {
-        if candidate.object.size == 0 {
+        let Some(schema) = schema else {
             // Mirror the data-file inference so markers land beside their data files
             if candidate.target_type_name == "custom"
                 && let Some(inferred) = legacy_custom_type_name(&candidate.source_type_name)
@@ -715,7 +727,7 @@ fn resolve_candidate_schemas(
             });
 
             continue;
-        }
+        };
 
         // Resolve the custom target before normalization, so the preflight fingerprint
         // reflects the same type_name the execution path injects.
@@ -780,13 +792,14 @@ fn resolve_candidate_schemas(
             candidate.target_type_name.clone()
         };
 
+        let mut record_fingerprint = None;
+
         if let Ok(record_type) = candidate.target_type_name.parse::<NautilusRecordType>()
             && let Ok(current) = catalog_record_schema(record_type)
         {
             let expected = schema_without_identifier_column(&current);
             let actual = schema_without_identifier_column(&schema);
-
-            if schema_fingerprint(&actual) != schema_fingerprint(&expected) {
+            if !matches_record_schema(record_type, &actual, &expected) {
                 unresolved.push(UnresolvedSchema {
                     path: candidate.relative_path.clone(),
                     message: format!(
@@ -797,6 +810,9 @@ fn resolve_candidate_schemas(
 
                 continue;
             }
+
+            // Migration re-encodes records with every registered column
+            record_fingerprint = Some(schema_fingerprint(&expected));
         }
 
         if schema
@@ -823,7 +839,10 @@ fn resolve_candidate_schemas(
             Ok(resolution) => files.push(ResolvedCandidate {
                 candidate,
                 target_table,
-                resolution,
+                resolution: LegacySchemaResolution {
+                    target_fingerprint: record_fingerprint.unwrap_or(resolution.target_fingerprint),
+                    ..resolution
+                },
             }),
             Err(error @ LegacyArrowError::UnknownSchema { .. }) => {
                 unresolved.push(UnresolvedSchema {
@@ -1873,6 +1892,35 @@ mod tests {
     use tempfile::TempDir;
 
     use super::*;
+    use crate::{
+        backend::parquet::catalog::ParquetDataCatalog, common::storage::tests::RecordingStore,
+    };
+
+    #[rstest]
+    fn migration_preflight_uses_the_listed_size_for_an_empty_coverage_file() {
+        let directory = TempDir::new().unwrap();
+        let mut source = ParquetDataCatalog::builder()
+            .uri(directory.path())
+            .build()
+            .unwrap();
+        let store = Arc::new(RecordingStore::without_head_length());
+        source.object_store = store.clone();
+        source.base_path.clear();
+        let relative_path = "data/quotes/AUDUSD.SIM/2023-11-14T22-13-20-000000123Z_2023-11-14T22-13-20-000000126Z.parquet";
+        let path = ObjectPath::from(relative_path);
+        execute_async(|| async {
+            store.put(&path, Vec::<u8>::new().into()).await?;
+            Ok(())
+        })
+        .unwrap();
+
+        let plan = build_catalog_migration_plan(&source).unwrap();
+
+        assert_eq!(plan.files.len(), 1);
+        assert_eq!(plan.files[0].relative_path, relative_path);
+        assert_eq!(plan.files[0].size, 0);
+        assert!(store.reads().is_empty());
+    }
 
     #[rstest]
     fn storage_options_require_non_empty_key_and_value() {

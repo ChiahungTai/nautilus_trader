@@ -126,7 +126,6 @@ pub fn get_avg_px_qty_for_exposure(
 
     for (book_price, level) in levels {
         let price = book_price.value.as_f64();
-
         if price == 0.0 {
             continue;
         }
@@ -135,7 +134,6 @@ pub fn get_avg_px_qty_for_exposure(
         let level_exposure = price * level_size_raw as f64;
         let exposure_this_level = level_exposure.min(target_exposure_raw - cumulative_exposure);
         let size_this_level = (exposure_this_level / price).floor() as QuantityRaw;
-
         if size_this_level == 0 {
             continue;
         }
@@ -154,6 +152,7 @@ pub fn get_avg_px_qty_for_exposure(
     } else {
         let size_raw = cumulative_size_raw as f64;
         let avg_price = cumulative_exposure / size_raw;
+
         (
             avg_price,
             size_raw / raw_scale(precision) as f64,
@@ -212,12 +211,17 @@ fn scaled_quantity_raw(qty: Quantity, precision: u8) -> QuantityRaw {
 }
 
 fn scaled_level_size_raw(level: &BookLevel, precision: u8) -> QuantityRaw {
-    level
-        .iter()
-        .try_fold(0_u128, |total, order| {
-            total.checked_add(scaled_quantity_raw(order.size, precision))
-        })
+    scaled_level_size_raw_checked(level, precision)
         .expect("Overflow occurred when summing scaled order book size")
+}
+
+pub(crate) fn scaled_level_size_raw_checked(
+    level: &BookLevel,
+    precision: u8,
+) -> Option<QuantityRaw> {
+    level.iter().try_fold(0_u128, |total, order| {
+        total.checked_add(scaled_quantity_raw(order.size, precision))
+    })
 }
 
 fn exposure_raw_as_f64(exposure: Quantity, precision: u8) -> f64 {

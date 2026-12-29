@@ -36,6 +36,7 @@ pub(crate) mod access;
 mod dispatch;
 mod requests;
 mod storage;
+mod warmup_buffer;
 
 #[cfg(test)]
 pub(crate) mod tests;
@@ -51,6 +52,8 @@ pub(crate) use dispatch::{SendChainContext, collect_command_contexts};
 pub(crate) use requests::ResponseScope;
 #[doc(hidden)]
 pub use storage::Payload as CallbackPayload;
+#[cfg(feature = "python")]
+pub(crate) use warmup_buffer::{BarReplay, BarWarmupBuffer};
 
 pub use crate::component::Component;
 
@@ -71,6 +74,43 @@ pub use crate::component::Component;
 pub fn drain_callbacks(budget: usize) -> Result<bool, CallbackDispatchError> {
     let result = dispatch::drain_at_boundary(budget)?;
     Ok(result.status == dispatch::DrainStatus::BudgetExhausted)
+}
+
+/// Returns whether [`drain_callbacks`] would return `Ok(false)` at this boundary without processing
+/// slots or latching a failure.
+///
+/// Follow the caller requirements of [`drain_callbacks`] and use the result immediately.
+#[doc(hidden)]
+#[inline]
+#[must_use]
+pub fn can_skip_callback_drain() -> bool {
+    dispatch::boundary_is_idle()
+}
+
+/// Drains callback slots under the same contract as [`drain_callbacks`] and observes the pass.
+///
+/// Calls `start` after checking for an idle dispatcher and before processing any slots. The
+/// returned closure runs if the pass delivers a callback or returns an error. The closures
+/// must not access the dispatcher.
+///
+/// # Errors
+///
+/// Returns an error if delivery cannot safely enter, encounters an unfinished reservation, or fails
+/// as described in [`drain_callbacks`].
+#[doc(hidden)]
+pub fn drain_callbacks_observed<F: FnOnce()>(
+    budget: usize,
+    start: impl FnOnce() -> F,
+) -> Result<bool, CallbackDispatchError> {
+    let mut finish = None;
+    let result = dispatch::drain_at_boundary_with_start(budget, || finish = Some(start()));
+    if let Some(finish) = finish
+        && !matches!(result, Ok(dispatch::DrainResult { delivered: 0, .. }))
+    {
+        finish();
+    }
+
+    Ok(result?.status == dispatch::DrainStatus::BudgetExhausted)
 }
 
 /// Selects queued delivery of canonical actor callbacks on this thread until dropped.
@@ -147,10 +187,13 @@ pub fn clear_callbacks() -> Result<(), CallbackDispatchError> {
 pub trait Actor: Any + Debug {
     /// The unique identifier for the actor.
     fn id(&self) -> Ustr;
+
     /// Handles the `msg`.
     fn handle(&mut self, msg: &dyn Any);
+
     /// Returns a reference to `self` as `Any`, for downcasting support.
     fn as_any(&self) -> &dyn Any;
+
     /// Returns a mutable reference to `self` as `Any`, for downcasting support.
     ///
     /// Default implementation simply coerces `&mut Self` to `&mut dyn Any`.

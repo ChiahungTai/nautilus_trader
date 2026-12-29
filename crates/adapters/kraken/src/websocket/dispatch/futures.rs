@@ -17,7 +17,8 @@
 //!
 //! Routes `OpenOrdersDelta`, `OpenOrdersCancel`, and `FillsDelta` messages to
 //! typed order events (for tracked orders) or status / fill reports (for
-//! external orders) under the two-tier dispatch contract.
+//! external orders) under the two-tier dispatch contract. `OpenOrdersSnapshot` emits nothing: it
+//! only fills the caches a cancel-only message reads.
 
 use std::sync::Arc;
 
@@ -42,8 +43,8 @@ use crate::{
     common::{lookup_instrument_in_snapshot, parse::parse_venue_order_id},
     websocket::futures::{
         messages::{
-            KrakenFuturesFill, KrakenFuturesFillsDelta, KrakenFuturesOpenOrdersCancel,
-            KrakenFuturesOpenOrdersDelta,
+            KrakenFuturesFill, KrakenFuturesFillsDelta, KrakenFuturesOpenOrder,
+            KrakenFuturesOpenOrdersCancel, KrakenFuturesOpenOrdersDelta,
         },
         parse::{
             parse_futures_ws_fill_report, parse_futures_ws_order_quantity,
@@ -52,7 +53,7 @@ use crate::{
     },
 };
 
-/// Dispatches a Kraken Futures `OpenOrdersDelta` message.
+/// Dispatches a Kraken Futures `OpenOrdersDelta` message after the fills feed is ready.
 ///
 /// Fill-driven cancel deltas (`is_cancel=true` with reason `full_fill`) are
 /// skipped - the corresponding `FillsDelta` carries the real fill, so emitting
@@ -72,6 +73,35 @@ pub fn open_orders_delta(
     account_id: AccountId,
     ts_init: UnixNanos,
 ) {
+    open_orders_delta_with_fills_ready(
+        delta,
+        state,
+        emitter,
+        instruments,
+        truncated_id_map,
+        order_instrument_map,
+        venue_client_map,
+        venue_order_qty,
+        account_id,
+        ts_init,
+        true,
+    );
+}
+
+#[expect(clippy::too_many_arguments)]
+pub(crate) fn open_orders_delta_with_fills_ready(
+    delta: &KrakenFuturesOpenOrdersDelta,
+    state: &WsDispatchState,
+    emitter: &ExecutionEventEmitter,
+    instruments: &Arc<AtomicMap<InstrumentId, InstrumentAny>>,
+    truncated_id_map: &Arc<AtomicMap<String, ClientOrderId>>,
+    order_instrument_map: &Arc<AtomicMap<String, InstrumentId>>,
+    venue_client_map: &Arc<AtomicMap<String, ClientOrderId>>,
+    venue_order_qty: &Arc<AtomicMap<String, Quantity>>,
+    account_id: AccountId,
+    ts_init: UnixNanos,
+    fills_ready: bool,
+) {
     if delta.is_fill_driven_cancel() && !delta.is_partial_fill_removal() {
         log::debug!(
             "Skipping fill-driven open_orders delta: order_id={}, reason={:?}",
@@ -83,6 +113,7 @@ pub fn open_orders_delta(
 
     let product_id = delta.order.instrument.as_str();
     let instruments = instruments.load();
+
     let Some(instrument) = lookup_instrument_in_snapshot(&instruments, product_id) else {
         log::warn!("No instrument for product_id: {product_id}");
         return;
@@ -109,11 +140,22 @@ pub fn open_orders_delta(
     order_instrument_map.insert(delta.order.order_id.clone(), instrument.id());
     venue_order_qty.insert(delta.order.order_id.clone(), qty);
 
-    let resolved_id = delta
+    let echoed_id = delta
         .order
         .cli_ord_id
         .as_ref()
-        .map(|id| resolve_client_order_id(id, truncated_id_map));
+        .and_then(|id| resolve_client_order_id(id, truncated_id_map));
+
+    let resolved_id = echoed_id.or_else(|| {
+        resolve_linked_client_order_id(
+            delta,
+            venue_order_id,
+            qty,
+            state,
+            &venue_client_map.load(),
+            fills_ready,
+        )
+    });
 
     // Stale-report suppression: an order that already reached the filled
     // terminal state should not produce more events even if a late delta
@@ -129,27 +171,16 @@ pub fn open_orders_delta(
         return;
     }
 
-    if let Some(client_order_id) = resolved_id {
+    if let Some(client_order_id) = echoed_id {
         venue_client_map.insert(delta.order.order_id.clone(), client_order_id);
-        if let Some(identity) = state.lookup_identity(&client_order_id) {
-            if delta.is_cancel {
-                cancel_tracked(
-                    delta,
-                    client_order_id,
-                    venue_order_id,
-                    &identity,
-                    instrument,
-                    state,
-                    emitter,
-                    account_id,
-                    ts_init,
-                );
-                return;
-            }
+    }
 
-            delta_tracked(
+    if let Some(client_order_id) = resolved_id
+        && let Some(identity) = state.lookup_identity(&client_order_id)
+    {
+        if delta.is_cancel {
+            cancel_tracked(
                 delta,
-                qty,
                 client_order_id,
                 venue_order_id,
                 &identity,
@@ -159,9 +190,24 @@ pub fn open_orders_delta(
                 account_id,
                 ts_init,
             );
-
             return;
         }
+
+        delta_tracked(
+            delta,
+            qty,
+            client_order_id,
+            venue_order_id,
+            &identity,
+            instrument,
+            state,
+            emitter,
+            account_id,
+            ts_init,
+            fills_ready,
+        );
+
+        return;
     }
 
     if delta.is_partial_fill_removal() {
@@ -182,13 +228,41 @@ pub fn open_orders_delta(
         ts_init,
     ) {
         Ok(mut report) => {
-            if let Some(cid) = resolved_id {
+            if let Some(cid) = echoed_id {
                 report = report.with_client_order_id(cid);
             }
+
             emitter.send_order_status_report(report);
         }
         Err(e) => log::error!("Failed to parse futures order status report: {e}"),
     }
+}
+
+fn resolve_linked_client_order_id(
+    delta: &KrakenFuturesOpenOrdersDelta,
+    venue_order_id: VenueOrderId,
+    qty: Quantity,
+    state: &WsDispatchState,
+    venue_clients: &AHashMap<String, ClientOrderId>,
+    fills_ready: bool,
+) -> Option<ClientOrderId> {
+    if delta.is_cancel || !fills_ready {
+        return None;
+    }
+
+    let client_order_id = venue_clients.get(delta.order.order_id.as_str()).copied()?;
+    let mut snapshot = state.delta_snapshots.get_mut(&client_order_id)?;
+    if snapshot.venue_order_id != Some(venue_order_id) {
+        return None;
+    }
+
+    // The tracked snapshot cannot account for updates that go through reconciliation
+    if delta.order.qty.is_zero() || qty < snapshot.qty {
+        snapshot.venue_order_id = None;
+        return None;
+    }
+
+    Some(client_order_id)
 }
 
 #[expect(clippy::too_many_arguments)]
@@ -203,8 +277,10 @@ fn delta_tracked(
     emitter: &ExecutionEventEmitter,
     account_id: AccountId,
     ts_init: UnixNanos,
+    fills_ready: bool,
 ) {
     let ts_event = millis_to_nanos(delta.order.last_update_time);
+
     let Ok(new_filled) = Quantity::from_decimal_dp(delta.order.filled, instrument.size_precision())
     else {
         log::error!("Failed to parse filled quantity: {}", delta.order.filled);
@@ -223,28 +299,37 @@ fn delta_tracked(
         ts_init,
     );
 
-    let snapshot = DeltaSnapshot::new(
+    let mut snapshot = DeltaSnapshot::new(
+        venue_order_id,
         qty,
         new_filled,
         delta.order.limit_price,
         delta.order.stop_price,
     );
 
+    let previous = state.previous_delta_snapshot(&client_order_id);
+
+    // A first delta may reflect fills or amendments that preceded this stream
+    let unconfirmed_terms = !fills_ready
+        || delta.reason.as_deref() != Some("new_placed_order_by_user")
+        || !delta.order.filled.is_zero()
+        || qty != identity.quantity;
+
+    if previous.map_or(unconfirmed_terms, |previous| {
+        previous.venue_order_id != Some(venue_order_id)
+    }) {
+        snapshot.venue_order_id = None;
+    }
+
+    state.record_delta_snapshot(client_order_id, snapshot);
+
     if !already_accepted {
-        // First delta seen for this order: the placement Accepted is enough.
-        state.record_delta_snapshot(client_order_id, snapshot);
+        // First delta seen for this order: the placement Accepted is enough
         return;
     }
 
-    // Follow-up delta. The two emission-relevant signals are independent:
-    //   * filled increased       -> partial-fill notification (FillsDelta has it,
-    //                               nothing to emit from here)
-    //   * non-fill field changed -> modify acknowledgement (emit OrderUpdated)
-    // Both can be true simultaneously when a user amends a partially filled
-    // order, so check the modify branch regardless of fill movement.
-    let previous = state.previous_delta_snapshot(&client_order_id);
-    state.record_delta_snapshot(client_order_id, snapshot);
-
+    // A partial-fill notification alone emits nothing: FillsDelta carries the fill.
+    // A simultaneous change to the order terms still acknowledges an amendment.
     let non_fill_changed = previous.is_some_and(|prev| !snapshot.non_fill_fields_match(&prev));
     if !non_fill_changed {
         return;
@@ -253,6 +338,7 @@ fn delta_tracked(
     // Modify ack: refresh tracked quantity (size may have changed) and emit
     // OrderUpdated so the engine clears PendingUpdate.
     state.update_identity_quantity(&client_order_id, qty);
+
     let price = match delta
         .order
         .limit_price
@@ -265,6 +351,7 @@ fn delta_tracked(
             return;
         }
     };
+
     let trigger_price = match delta
         .order
         .stop_price
@@ -295,6 +382,7 @@ fn delta_tracked(
         None,
         false,
     );
+
     emitter.send_order_event(OrderEventAny::Updated(updated));
 }
 
@@ -364,8 +452,51 @@ fn cancel_tracked(
         Some(account_id),
         delta.reason.as_deref().map(Ustr::from),
     );
+
     emitter.send_order_event(OrderEventAny::Canceled(canceled));
     state.cleanup_terminal(&client_order_id);
+}
+
+/// Caches the instrument and quantity of each order an `OpenOrdersSnapshot` lists.
+///
+/// A cancel-only message names neither, so an external order already resting when the feed
+/// subscribed needs them from here. REST reconciliation reports the order itself.
+pub fn open_orders_snapshot(
+    orders: &[KrakenFuturesOpenOrder],
+    instruments: &Arc<AtomicMap<InstrumentId, InstrumentAny>>,
+    order_instrument_map: &Arc<AtomicMap<String, InstrumentId>>,
+    venue_order_qty: &Arc<AtomicMap<String, Quantity>>,
+) {
+    let instruments = instruments.load();
+    let mut resting = Vec::with_capacity(orders.len());
+
+    for order in orders {
+        let order_id = &order.order_id;
+        let product_id = order.instrument.as_str();
+
+        let Some(instrument) = lookup_instrument_in_snapshot(&instruments, product_id) else {
+            log::warn!("No instrument for product_id: {product_id}, order_id={order_id}");
+            continue;
+        };
+
+        match parse_futures_ws_order_quantity(order, instrument.size_precision()) {
+            Ok(qty) => resting.push((order_id, instrument.id(), qty)),
+            Err(e) => {
+                log::warn!("Skipping open_orders snapshot order: {e:#}, order_id={order_id}");
+            }
+        }
+    }
+
+    order_instrument_map.rcu(|map| {
+        for (order_id, instrument_id, _) in &resting {
+            map.insert((*order_id).clone(), *instrument_id);
+        }
+    });
+    venue_order_qty.rcu(|map| {
+        for (order_id, _, qty) in &resting {
+            map.insert((*order_id).clone(), *qty);
+        }
+    });
 }
 
 /// Dispatches a Kraken Futures `OpenOrdersCancel` (cancel-only) message.
@@ -402,10 +533,11 @@ pub fn open_orders_cancel(
     .inspect_err(|e| log::error!("{e}")) else {
         return;
     };
+
     let resolved_id = cancel
         .cli_ord_id
         .as_ref()
-        .map(|id| resolve_client_order_id(id, truncated_id_map))
+        .and_then(|id| resolve_client_order_id(id, truncated_id_map))
         .or_else(|| venue_client_map.load().get(&cancel.order_id).copied());
 
     if let Some(client_order_id) = resolved_id
@@ -422,6 +554,7 @@ pub fn open_orders_cancel(
             ts_event,
             ts_init,
         );
+
         let canceled = OrderCanceled::new(
             emitter.trader_id(),
             identity.strategy_id,
@@ -435,6 +568,7 @@ pub fn open_orders_cancel(
             Some(account_id),
             cancel.reason.as_deref().map(Ustr::from),
         );
+
         emitter.send_order_event(OrderEventAny::Canceled(canceled));
         state.cleanup_terminal(&client_order_id);
         return;
@@ -444,7 +578,7 @@ pub fn open_orders_cancel(
     let Some(instrument_id) = order_instrument_map.load().get(&cancel.order_id).copied() else {
         log::warn!(
             "Cannot resolve instrument for cancel: order_id={}, \
-             order not seen in previous delta",
+             order not seen in a previous delta or snapshot",
             cancel.order_id
         );
         return;
@@ -474,6 +608,7 @@ pub fn open_orders_cancel(
         ts_init,
         None,
     );
+
     let report = if let Some(ref reason) = cancel.reason
         && !reason.is_empty()
     {
@@ -481,6 +616,7 @@ pub fn open_orders_cancel(
     } else {
         report
     };
+
     emitter.send_order_status_report(report);
 }
 
@@ -527,12 +663,16 @@ fn single_fill(
     let product_id = match &fill.instrument {
         Some(id) => id.as_str(),
         None => {
+            invalidate_fill_link(&fill.order_id, state, venue_client_map);
+
             log::warn!("Fill missing instrument field: fill_id={}", fill.fill_id);
             return;
         }
     };
 
     let Some(instrument) = lookup_instrument_in_snapshot(instruments, product_id) else {
+        invalidate_fill_link(&fill.order_id, state, venue_client_map);
+
         log::warn!("No instrument for product_id: {product_id}");
         return;
     };
@@ -540,6 +680,8 @@ fn single_fill(
     let mut report = match parse_futures_ws_fill_report(fill, instrument, account_id, ts_init) {
         Ok(report) => report,
         Err(e) => {
+            invalidate_fill_link(&fill.order_id, state, venue_client_map);
+
             log::error!("Failed to parse futures fill report: {e}");
             return;
         }
@@ -548,8 +690,7 @@ fn single_fill(
     let resolved_id = fill
         .cli_ord_id
         .as_deref()
-        .filter(|s| !s.is_empty())
-        .map(|id| resolve_client_order_id(id, truncated_id_map))
+        .and_then(|id| resolve_client_order_id(id, truncated_id_map))
         .or_else(|| venue_client_map.get(&fill.order_id).copied());
 
     if let Some(cid) = resolved_id
@@ -564,7 +705,6 @@ fn single_fill(
 
     if let Some(client_order_id) = resolved_id {
         report.client_order_id = Some(client_order_id);
-
         if let Some(identity) = state.lookup_identity(&client_order_id) {
             if state.check_and_insert_trade(report.trade_id) {
                 log::debug!(
@@ -573,6 +713,7 @@ fn single_fill(
                 );
                 return;
             }
+
             ensure_accepted_emitted(
                 client_order_id,
                 report.venue_order_id,
@@ -598,7 +739,6 @@ fn single_fill(
                 .unwrap_or_else(|| Quantity::zero(instrument.size_precision()));
             let cumulative = previous + report.last_qty;
             state.record_filled_qty(client_order_id, cumulative);
-
             if cumulative >= identity.quantity {
                 state.insert_filled(client_order_id);
                 state.cleanup_terminal(&client_order_id);
@@ -623,9 +763,11 @@ fn single_fill(
                     Some(account_id),
                     pending.reason.as_deref().map(Ustr::from),
                 );
+
                 emitter.send_order_event(OrderEventAny::Canceled(canceled));
                 state.cleanup_terminal(&client_order_id);
             }
+
             return;
         }
     }
@@ -638,10 +780,26 @@ fn single_fill(
         );
         return;
     }
+
     emitter.send_fill_report(report);
 }
 
 #[inline]
 fn millis_to_nanos(millis: i64) -> UnixNanos {
     UnixNanos::from((millis as u64) * 1_000_000)
+}
+
+fn invalidate_fill_link(
+    order_id: &str,
+    state: &WsDispatchState,
+    venue_client_map: &AHashMap<String, ClientOrderId>,
+) {
+    if let Some(client_order_id) = venue_client_map.get(order_id)
+        && let Some(mut snapshot) = state.delta_snapshots.get_mut(client_order_id)
+        && snapshot
+            .venue_order_id
+            .is_some_and(|venue_order_id| venue_order_id.as_str() == order_id)
+    {
+        snapshot.venue_order_id = None;
+    }
 }

@@ -36,13 +36,13 @@ use crate::{factories::OrderFactory, python::clock::PyClock};
 
 /// Wrapper providing shared access to [`OrderFactory`] from Python.
 #[allow(non_camel_case_types)]
+#[pyo3_stub_gen::derive::gen_stub_pyclass(module = "nautilus_trader.common")]
 #[pyo3::pyclass(
     module = "nautilus_trader.common",
     name = "OrderFactory",
     unsendable,
     from_py_object
 )]
-#[pyo3_stub_gen::derive::gen_stub_pyclass(module = "nautilus_trader.common")]
 #[derive(Clone, Debug)]
 pub struct PyOrderFactory(Rc<RefCell<OrderFactory>>);
 
@@ -60,8 +60,8 @@ impl PyOrderFactory {
     }
 }
 
-#[pymethods]
 #[pyo3_stub_gen::derive::gen_stub_pymethods]
+#[pymethods]
 #[expect(
     clippy::too_many_arguments,
     reason = "factory methods mirror the Python order factory API"
@@ -161,18 +161,20 @@ impl PyOrderFactory {
         client_order_id: Option<ClientOrderId>,
     ) -> PyResult<Py<PyAny>> {
         py_order_from_factory(py, || {
-            self.0.borrow_mut().try_market(
-                instrument_id,
-                order_side,
-                quantity,
-                time_in_force,
-                reduce_only,
-                quote_quantity,
-                exec_algorithm_id,
-                exec_algorithm_params.map(str_indexmap_to_ustr),
-                tags.map(strings_to_ustrs),
-                client_order_id,
-            )
+            self.0
+                .borrow_mut()
+                .try_market()
+                .instrument_id(instrument_id)
+                .order_side(order_side)
+                .quantity(quantity)
+                .maybe_time_in_force(time_in_force)
+                .maybe_reduce_only(reduce_only)
+                .maybe_quote_quantity(quote_quantity)
+                .maybe_exec_algorithm_id(exec_algorithm_id)
+                .maybe_exec_algorithm_params(exec_algorithm_params.map(str_indexmap_to_ustr))
+                .maybe_tags(tags.map(strings_to_ustrs))
+                .maybe_client_order_id(client_order_id)
+                .call()
         })
     }
 
@@ -826,6 +828,7 @@ impl PyOrderFactory {
                 .maybe_sl_client_order_id(sl_client_order_id)
                 .call()
         })?;
+
         let py_orders = orders
             .into_iter()
             .map(|order| order_any_to_pyobject(py, order))

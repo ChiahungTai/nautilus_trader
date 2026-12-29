@@ -141,6 +141,12 @@ where
         self.entries.contains_key(key)
     }
 
+    pub(crate) fn contains_acquisition(&self, key: &K, acquisition_id: UUID4) -> bool {
+        self.entries
+            .get(key)
+            .is_some_and(|entry| entry.acquisitions.contains(&acquisition_id))
+    }
+
     pub(crate) fn iter(&self) -> impl Iterator<Item = (&K, &ActiveSubscription<T>)> {
         self.entries.iter()
     }
@@ -254,15 +260,15 @@ pub(crate) fn split_unsubscribe(command: &UnsubscribeCommand) -> Vec<Unsubscribe
 
 #[cfg(test)]
 mod tests {
+    use nautilus_core::Params;
     use rstest::rstest;
+    use serde_json::json;
 
     use super::*;
 
-    #[rstest::rstest]
+    #[rstest]
     fn test_log_context_omits_custom_metadata() {
-        let metadata = nautilus_core::Params::new(
-            [("token".to_string(), serde_json::json!("SYN-secret"))].into(),
-        );
+        let metadata = Params::new([("token".to_string(), json!("SYN-secret"))].into());
 
         let data_type = DataType::new(
             "CustomTicks",

@@ -35,10 +35,11 @@ use nautilus_kraken::{
         },
     },
 };
+use nautilus_live::ExecutionEventEmitter;
 use nautilus_model::{
     enums::{LiquiditySide, OrderSide, OrderStatus, OrderType, TimeInForce, TriggerType},
     events::OrderEventAny,
-    identifiers::{ClientOrderId, InstrumentId, Symbol, TradeId},
+    identifiers::{ClientOrderId, InstrumentId, Symbol, TradeId, VenueOrderId},
     instruments::{Instrument, InstrumentAny, currency_pair::CurrencyPair},
     reports::{FillReport, OrderStatusReport},
     types::{Currency, Money, Price, Quantity},
@@ -357,6 +358,219 @@ fn test_spot_execution_drops_an_invalid_venue_order_id(
     assert!(state.lookup_identity(&cid).is_some());
 }
 
+fn run_spot_execution(
+    exec: &KrakenWsExecutionData,
+    state: &Arc<WsDispatchState>,
+    emitter: &ExecutionEventEmitter,
+    order_qty_cache: &Arc<AtomicMap<String, Decimal>>,
+) {
+    dispatch::spot::execution(
+        exec,
+        state,
+        emitter,
+        &instruments_with(make_spot_pair()),
+        &empty_string_map(),
+        order_qty_cache,
+        account_id(),
+        UnixNanos::default(),
+    );
+}
+
+/// The order status report among `events` for `venue_order_id`.
+fn status_report_for<'a>(
+    events: &'a [ExecutionEvent],
+    venue_order_id: &str,
+) -> &'a OrderStatusReport {
+    events
+        .iter()
+        .find_map(|event| match event {
+            ExecutionEvent::Report(
+                ExecutionReport::Order(report) | ExecutionReport::OrderWithFills(report, _),
+            ) if report.venue_order_id.as_str() == venue_order_id => Some(report.as_ref()),
+            _ => None,
+        })
+        .unwrap_or_else(|| panic!("no status report for {venue_order_id} in {events:?}"))
+}
+
+/// An execution echoing a client order id that is not a valid id, which another tool on the
+/// account may send, reports the order with no client order id.
+#[rstest]
+#[case::status_empty(KrakenExecType::New, "", None)]
+#[case::status_blank(KrakenExecType::New, "   ", None)]
+#[case::status_non_ascii(KrakenExecType::New, "ordre-\u{e9}t\u{e9}", None)]
+#[case::trade_empty(KrakenExecType::Trade, "", Some("trade-invalid-echo"))]
+#[case::trade_blank(KrakenExecType::Trade, "   ", Some("trade-invalid-echo"))]
+#[case::trade_non_ascii(
+    KrakenExecType::Trade,
+    "ordre-\u{e9}t\u{e9}",
+    Some("trade-invalid-echo")
+)]
+fn test_spot_execution_reports_an_invalid_client_order_id_as_absent(
+    #[case] exec_type: KrakenExecType,
+    #[case] cl_ord_id: &str,
+    #[case] exec_id: Option<&str>,
+) {
+    let (emitter, mut rx) = test_emitter();
+    let state = Arc::new(WsDispatchState::new());
+
+    let exec = make_spot_execution(exec_type, Some(cl_ord_id), "v-invalid-echo", exec_id);
+    run_spot_execution(&exec, &state, &emitter, &empty_decimal_map());
+
+    let events = drain_events(&mut rx);
+    assert_eq!(
+        status_report_for(&events, "v-invalid-echo").client_order_id,
+        None
+    );
+
+    let fills: Vec<_> = events
+        .iter()
+        .filter_map(|event| match event {
+            ExecutionEvent::Report(ExecutionReport::Fill(report)) => Some(report.client_order_id),
+            _ => None,
+        })
+        .collect();
+
+    let expected_fills: Vec<Option<ClientOrderId>> = exec_id.map(|_| None).into_iter().collect();
+    assert_eq!(fills, expected_fills, "{events:?}");
+}
+
+/// A tracked order's later execution echoing a client order id that is not a valid id still
+/// resolves through the client order id cached for its venue order id.
+#[rstest]
+#[case::status_blank(KrakenExecType::Canceled, "   ", None)]
+#[case::status_non_ascii(KrakenExecType::Canceled, "ordre-\u{e9}t\u{e9}", None)]
+#[case::trade_blank(KrakenExecType::Trade, "   ", Some("trade-cached"))]
+#[case::trade_non_ascii(KrakenExecType::Trade, "ordre-\u{e9}t\u{e9}", Some("trade-cached"))]
+fn test_spot_execution_with_an_invalid_client_order_id_uses_the_cached_one(
+    #[case] exec_type: KrakenExecType,
+    #[case] cl_ord_id: &str,
+    #[case] exec_id: Option<&str>,
+) {
+    let (emitter, mut rx) = test_emitter();
+    let state = Arc::new(WsDispatchState::new());
+    let cid = ClientOrderId::new("uuid-spot-cached");
+    state.register_identity(
+        cid,
+        make_identity(SPOT_INSTRUMENT_ID, OrderSide::Buy, OrderType::Limit),
+    );
+    let placement = make_spot_execution(
+        KrakenExecType::New,
+        Some("uuid-spot-cached"),
+        "v-cached",
+        None,
+    );
+    run_spot_execution(&placement, &state, &emitter, &empty_decimal_map());
+    drain_events(&mut rx);
+
+    let exec = make_spot_execution(exec_type, Some(cl_ord_id), "v-cached", exec_id);
+    run_spot_execution(&exec, &state, &emitter, &empty_decimal_map());
+
+    let events = drain_events(&mut rx);
+
+    let tracked = events.iter().any(|event| match event {
+        ExecutionEvent::Order(OrderEventAny::Canceled(e)) => e.client_order_id == cid,
+        ExecutionEvent::Order(OrderEventAny::Filled(e)) => e.client_order_id == cid,
+        _ => false,
+    });
+
+    assert!(tracked, "{events:?}");
+}
+
+/// An execution naming its instrument by an empty symbol finds no instrument and emits nothing,
+/// while the same frame with the listed symbol reports.
+#[rstest]
+#[case::empty_symbol("", false)]
+#[case::listed_symbol(SPOT_SYMBOL, true)]
+fn test_spot_execution_with_an_empty_symbol_emits_nothing(
+    #[case] symbol: &str,
+    #[case] reports: bool,
+) {
+    let (emitter, mut rx) = test_emitter();
+    let state = Arc::new(WsDispatchState::new());
+
+    let mut exec = make_spot_execution(KrakenExecType::New, None, "v-symbol", None);
+    exec.symbol = Some(symbol.to_string());
+    run_spot_execution(&exec, &state, &emitter, &empty_decimal_map());
+
+    assert_eq!(!drain_events(&mut rx).is_empty(), reports);
+}
+
+/// An untracked order's later execution without `order_qty` takes the quantity cached under its
+/// venue order id.
+#[rstest]
+fn test_spot_execution_caches_quantity_under_its_venue_order_id() {
+    let (emitter, mut rx) = test_emitter();
+    let state = Arc::new(WsDispatchState::new());
+    let order_qty_cache = empty_decimal_map();
+
+    let mut placement = make_spot_execution(KrakenExecType::New, Some("ext-qty-1"), "v-qty", None);
+    placement.order_qty = Some(dec!(0.0003));
+    run_spot_execution(&placement, &state, &emitter, &order_qty_cache);
+    assert_eq!(
+        order_qty_cache.load().get("v-qty").copied(),
+        Some(dec!(0.0003))
+    );
+
+    let mut trade = make_spot_execution(
+        KrakenExecType::Trade,
+        Some("ext-qty-1"),
+        "v-qty",
+        Some("trade-qty"),
+    );
+    trade.order_qty = None;
+    trade.cum_qty = Some(dec!(0.0001));
+    run_spot_execution(&trade, &state, &emitter, &order_qty_cache);
+
+    let events = drain_events(&mut rx);
+
+    let quantities: Vec<Quantity> = events
+        .iter()
+        .filter_map(|event| match event {
+            ExecutionEvent::Report(
+                ExecutionReport::Order(report) | ExecutionReport::OrderWithFills(report, _),
+            ) => Some(report.quantity),
+            _ => None,
+        })
+        .collect();
+
+    assert_eq!(
+        quantities.last(),
+        Some(&Quantity::from("0.0003")),
+        "{events:?}"
+    );
+}
+
+/// Two untracked orders echoing the same client order id, valid or not, do not share a quantity.
+#[rstest]
+fn test_spot_execution_orders_echoing_one_client_order_id_keep_their_own_quantity(
+    #[values("   ", "ext-shared")] cl_ord_id: &str,
+) {
+    let (emitter, mut rx) = test_emitter();
+    let state = Arc::new(WsDispatchState::new());
+    let order_qty_cache = empty_decimal_map();
+
+    let mut first = make_spot_execution(KrakenExecType::New, Some(cl_ord_id), "v-first", None);
+    first.order_qty = Some(dec!(0.0003));
+    run_spot_execution(&first, &state, &emitter, &order_qty_cache);
+
+    let mut second = make_spot_execution(
+        KrakenExecType::Trade,
+        Some(cl_ord_id),
+        "v-second",
+        Some("trade-second"),
+    );
+    second.order_qty = None;
+    second.cum_qty = Some(dec!(0.0001));
+    run_spot_execution(&second, &state, &emitter, &order_qty_cache);
+
+    let events = drain_events(&mut rx);
+    assert_eq!(
+        status_report_for(&events, "v-second").quantity,
+        Quantity::from("0.0001")
+    );
+    assert_eq!(order_qty_cache.load().get("v-second"), None);
+}
+
 #[rstest]
 fn test_spot_execution_new_external_emits_status_report() {
     let (emitter, mut rx) = test_emitter();
@@ -449,9 +663,11 @@ fn test_spot_execution_triggered_again_emits_no_second_trigger() {
             ExecutionEvent::Order(OrderEventAny::Triggered(_)),
         ]
     ));
+
     let [ExecutionEvent::Order(OrderEventAny::Updated(updated))] = events[1].as_slice() else {
         panic!("expected the restatement alone, received {:?}", events[1]);
     };
+
     assert_eq!(
         (updated.client_order_id, updated.quantity, updated.price),
         (cid, Quantity::from("0.0001"), Some(Price::from("70000.0"))),
@@ -563,12 +779,33 @@ fn test_spot_execution_filled_marker_cleans_up_state() {
     assert!(state.filled_orders.contains(&cid));
 }
 
+/// A late frame of a tracked order that closed, echoing its client order id, emits nothing.
 #[rstest]
 fn test_spot_execution_stale_after_terminal_is_skipped() {
     let (emitter, mut rx) = test_emitter();
     let state = Arc::new(WsDispatchState::new());
     let cid = ClientOrderId::new("uuid-spot-stale");
-    state.insert_filled(cid);
+    state.register_identity(
+        cid,
+        make_identity(SPOT_INSTRUMENT_ID, OrderSide::Buy, OrderType::Limit),
+    );
+    let placement = make_spot_execution(
+        KrakenExecType::New,
+        Some("uuid-spot-stale"),
+        "v-spot-stale",
+        None,
+    );
+    let canceled = make_spot_execution_delta(
+        KrakenExecType::Canceled,
+        "v-spot-stale",
+        KrakenWsOrderStatus::Canceled,
+    );
+
+    for frame in [&placement, &canceled] {
+        run_spot_execution(frame, &state, &emitter, &empty_decimal_map());
+    }
+
+    drain_events(&mut rx);
 
     let exec = make_spot_execution(
         KrakenExecType::New,
@@ -656,10 +893,12 @@ fn test_spot_filled_frame_in_line_with_the_stream_reports_nothing(
             ..make_identity(SPOT_INSTRUMENT_ID, OrderSide::Buy, OrderType::Limit)
         },
     );
+
     let mut amended = make_spot_execution(KrakenExecType::Amended, None, "v-in-line", None);
     amended.order_qty = Some(dec!(0.0001));
     let mut filled = make_spot_execution(KrakenExecType::Filled, None, "v-in-line", None);
     filled.cum_qty = cum_qty;
+
     let frames = [
         make_spot_execution(
             KrakenExecType::New,
@@ -970,16 +1209,12 @@ fn test_spot_tracked_delta_new_without_cl_ord_id_emits_order_accepted() {
 }
 
 #[rstest]
-fn test_spot_terminal_eviction_runs_on_missing_instrument_early_return() {
-    // Terminal cleanup must run regardless of which early return the inner
-    // dispatch hits. Here `lookup_instrument` bails because no instruments
-    // are registered, but the outer eviction still clears both venue-id
-    // caches for the terminal exec type.
+fn test_spot_terminal_replay_recovers_after_missing_instrument() {
     let state = Arc::new(WsDispatchState::new());
-    let (emitter, _rx) = test_emitter();
+    let (emitter, mut rx) = test_emitter();
     let cid = ClientOrderId::new("uuid-spot-orphan");
 
-    state.cache_order_symbol("v-spot-orphan", "FOO/BAR");
+    state.cache_order_symbol("v-spot-orphan", SPOT_SYMBOL);
     state.cache_order_client_id("v-spot-orphan", cid);
 
     let empty_instruments: Arc<AtomicMap<InstrumentId, InstrumentAny>> = Arc::new(AtomicMap::new());
@@ -999,8 +1234,32 @@ fn test_spot_terminal_eviction_runs_on_missing_instrument_early_return() {
         UnixNanos::default(),
     );
 
-    assert!(state.lookup_order_symbol("v-spot-orphan").is_none());
-    assert!(state.lookup_order_client_id("v-spot-orphan").is_none());
+    assert!(drain_events(&mut rx).is_empty());
+    assert_eq!(
+        state.lookup_order_symbol("v-spot-orphan").as_deref(),
+        Some(SPOT_SYMBOL)
+    );
+    assert_eq!(state.lookup_order_client_id("v-spot-orphan"), Some(cid));
+
+    run_spot_execution(&canceled, &state, &emitter, &empty_decimal_map());
+
+    let events = drain_events(&mut rx);
+    let (report, fills) = single_report(&events);
+    assert_eq!(
+        (
+            report.client_order_id,
+            report.venue_order_id,
+            report.order_status
+        ),
+        (
+            Some(cid),
+            VenueOrderId::new("v-spot-orphan"),
+            OrderStatus::Canceled
+        ),
+    );
+    assert!(fills.is_empty());
+    assert_eq!(state.lookup_order_symbol("v-spot-orphan"), None);
+    assert_eq!(state.lookup_order_client_id("v-spot-orphan"), None);
 }
 
 #[rstest]
@@ -1008,6 +1267,10 @@ fn test_spot_terminal_exec_type_evicts_symbol_cache() {
     let state = Arc::new(WsDispatchState::new());
     let (emitter, _rx) = test_emitter();
     let instruments = instruments_with(make_spot_pair());
+    state.register_identity(
+        ClientOrderId::new("uuid-spot-evict"),
+        make_identity(SPOT_INSTRUMENT_ID, OrderSide::Buy, OrderType::Limit),
+    );
 
     let pending = make_spot_execution(
         KrakenExecType::PendingNew,
@@ -1085,6 +1348,7 @@ fn external_stop_pending_new(venue_order_id: &str) -> KrakenWsExecutionData {
         price: Some(dec!(69000)),
         price_type: Some("static".to_string()),
     });
+
     exec
 }
 
@@ -1095,6 +1359,7 @@ fn patched(exec: &KrakenWsExecutionData, patch: &str) -> KrakenWsExecutionData {
     for (key, field) in fields {
         value[key] = field;
     }
+
     serde_json::from_value(value).unwrap()
 }
 
@@ -1177,6 +1442,7 @@ fn test_spot_external_captured_orders_report_each_frame(
             ),
         );
     }
+
     let reported: Vec<_> = reports.iter().map(|(r, _)| r.order_status).collect();
     assert_eq!(reported, statuses);
 
@@ -1211,8 +1477,9 @@ fn test_spot_external_captured_orders_report_each_frame(
 }
 
 /// A trade on an order seen placed reports its status and fill together, the status carrying the
-/// order quantity from `pending_new`, so the engine never infers the fill the trade carries. Both
-/// carry the client order ID the other client gave the order, if any.
+/// order quantity from `pending_new`, so the engine never infers the fill the trade carries.
+/// Neither carries a `cl_ord_id` the other client gave the order, which can be the ID of an order of
+/// this client that closed or was rejected.
 #[rstest]
 fn test_spot_external_partial_trade_reports_status_with_its_fill(
     #[values(None, Some("other-client-1"))] cl_ord_id: Option<&str>,
@@ -1220,6 +1487,7 @@ fn test_spot_external_partial_trade_reports_status_with_its_fill(
     let state = WsDispatchState::new();
     let mut pending = external_pending_new("v-ext-partial");
     pending.cl_ord_id = cl_ord_id.map(str::to_string);
+
     let frames = [
         pending,
         external_trade("v-ext-partial", "T-ext-partial", dec!(0.0001)),
@@ -1228,7 +1496,6 @@ fn test_spot_external_partial_trade_reports_status_with_its_fill(
     let events = dispatch_spot_frames(&frames, &state, &make_spot_pair());
 
     let (report, fills) = single_report(&events[1]);
-    let client_order_id = cl_ord_id.map(ClientOrderId::new);
     assert_eq!(
         (
             report.order_status,
@@ -1242,13 +1509,13 @@ fn test_spot_external_partial_trade_reports_status_with_its_fill(
             Quantity::from("0.00020000"),
             Quantity::from("0.00010000"),
             Some(Price::from("70000.0")),
-            client_order_id,
+            None,
         ),
     );
     assert_eq!(fills.len(), 1);
     assert_eq!(
         (fills[0].trade_id, fills[0].client_order_id),
-        (TradeId::from("T-ext-partial"), client_order_id)
+        (TradeId::from("T-ext-partial"), None)
     );
 }
 
@@ -1279,6 +1546,7 @@ fn test_spot_external_terminal_after_partial_fill_keeps_order_quantity(
     let (exec_type, order_status, expected_status) = terminal;
     let mut terminal = make_spot_execution_delta(exec_type, "v-ext-terminal", order_status);
     terminal.cum_qty = terminal_cum_qty;
+
     let frames = [
         external_pending_new("v-ext-terminal"),
         external_trade("v-ext-terminal", "T-ext-terminal", dec!(0.0001)),
@@ -1314,10 +1582,10 @@ fn test_spot_external_amend_carries_new_terms_forward(
     amend.order_qty = Some(dec!(0.0003));
     amend.limit_price = Some(dec!(71000));
     let mut frames = vec![external_pending_new("v-ext-amend")];
-
     if partially_filled {
         frames.push(external_trade("v-ext-amend", "T-ext-amend", dec!(0.0001)));
     }
+
     frames.push(amend);
     frames.push(make_spot_execution_delta(
         KrakenExecType::New,
@@ -1384,6 +1652,7 @@ fn test_spot_external_new_frame_after_trigger_reports_triggered_until_filled(
         trade.order_type = Some(KrakenOrderType::StopLossLimit);
         frames.push(trade);
     }
+
     let mut new =
         make_spot_execution_delta(KrakenExecType::New, "v-ext-stop", KrakenWsOrderStatus::New);
     new.order_status = new_status;
@@ -1488,12 +1757,12 @@ fn test_spot_external_amended_to_unbuildable_reports_trade_with_its_fill(
     assert_eq!(fills[0].trade_id, TradeId::from("T-ext-amended"));
 }
 
-/// A terminal frame forgets the order's shape, so a later frame reports only what it states.
+/// A delivered close suppresses later status frames for its external venue order.
 #[rstest]
 #[case::filled(KrakenExecType::Filled, KrakenWsOrderStatus::Filled)]
 #[case::canceled(KrakenExecType::Canceled, KrakenWsOrderStatus::Canceled)]
 #[case::expired(KrakenExecType::Expired, KrakenWsOrderStatus::Expired)]
-fn test_spot_external_terminal_frame_forgets_order_shape(
+fn test_spot_external_terminal_frame_suppresses_late_status(
     #[case] exec_type: KrakenExecType,
     #[case] order_status: KrakenWsOrderStatus,
 ) {
@@ -1503,19 +1772,57 @@ fn test_spot_external_terminal_frame_forgets_order_shape(
         KrakenWsOrderStatus::New,
     );
     late.symbol = Some(SPOT_SYMBOL.to_string());
-    let frames = [
-        external_pending_new("v-ext-forget"),
-        make_spot_execution_delta(exec_type, "v-ext-forget", order_status),
-        late,
-    ];
+    let mut frames = vec![external_pending_new("v-ext-forget")];
+    let mut close = make_spot_execution_delta(exec_type, "v-ext-forget", order_status);
+
+    if exec_type == KrakenExecType::Filled {
+        let mut fill = external_trade("v-ext-forget", "T-ext-forget", dec!(0.0002));
+        fill.last_qty = Some(dec!(0.0002));
+        frames.push(fill);
+        close.cum_qty = Some(dec!(0.0002));
+    }
+
+    frames.extend([close, late]);
 
     let events = dispatch_spot_frames(&frames, &WsDispatchState::new(), &make_spot_pair());
 
-    let (report, _) = single_report(&events[2]);
+    let (terminal, fills) = single_report(&events[frames.len() - 2]);
     assert_eq!(
-        (report.order_side, report.quantity),
-        (None, Quantity::from("0.00000000"))
+        (terminal.venue_order_id, terminal.order_status),
+        (VenueOrderId::new("v-ext-forget"), order_status.into()),
     );
+    assert!(fills.is_empty());
+    assert!(events.last().unwrap().is_empty());
+}
+
+#[rstest]
+fn test_spot_external_filled_replay_reports_missed_quantity() {
+    let venue_id = "v-ext-missed-fill";
+    let mut filled = make_spot_execution_delta(
+        KrakenExecType::Filled,
+        venue_id,
+        KrakenWsOrderStatus::Filled,
+    );
+    filled.cum_qty = Some(dec!(0.0002));
+
+    let frames = [external_pending_new(venue_id), filled.clone(), filled];
+    let events = dispatch_spot_frames(&frames, &WsDispatchState::new(), &make_spot_pair());
+    let (first, _) = single_report(&events[1]);
+    let (replay, fills) = single_report(&events[2]);
+    assert_eq!(first.order_status, OrderStatus::PartiallyFilled);
+    assert_eq!(
+        (
+            replay.venue_order_id,
+            replay.order_status,
+            replay.filled_qty
+        ),
+        (
+            VenueOrderId::new(venue_id),
+            OrderStatus::Filled,
+            Quantity::from("0.00020000")
+        ),
+    );
+    assert!(fills.is_empty());
 }
 
 /// A tracked order's frames keep no shape, so once its tracking ends a later frame reports only
@@ -1582,5 +1889,6 @@ fn test_spot_tracked_amended_carries_static_trigger(
     let [ExecutionEvent::Order(OrderEventAny::Updated(updated))] = events[1].as_slice() else {
         panic!("expected one OrderUpdated, received {:?}", events[1]);
     };
+
     assert_eq!(updated.trigger_price, Some(Price::from("69000.0")));
 }
